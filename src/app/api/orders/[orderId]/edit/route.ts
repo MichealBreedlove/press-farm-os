@@ -255,24 +255,19 @@ export async function PUT(
           );
         }
         size = wanted;
-        // Re-freeze the price only when a per-size price is involved; any
-        // other line keeps the price it was ordered at.
-        const sizePrices = (item?.size_prices ?? null) as Record<string, number> | null;
-        const touchesSizePrice =
-          !!sizePrices &&
-          ((!!curSize && typeof sizePrices[curSize] === "number") ||
-            (!!wanted && typeof sizePrices[wanted] === "number"));
-        if (touchesSizePrice) {
-          price = resolveOrderUnitPrice(
-            {
-              unitPrices: (item?.unit_prices ?? {}) as Record<string, number>,
-              defaultPrice: typeof item?.default_price === "number" ? item.default_price : null,
-              sizePrices,
-            },
-            cur.unit_type ?? null,
-            wanted,
-          );
-        }
+        // A size change re-prices the line at today's catalog price for the
+        // new size (size_prices[size] → unit_prices[unit] → default_price),
+        // per Micheal 2026-11-30. A line whose size is untouched keeps the
+        // price it was ordered at.
+        price = resolveOrderUnitPrice(
+          {
+            unitPrices: (item?.unit_prices ?? {}) as Record<string, number>,
+            defaultPrice: typeof item?.default_price === "number" ? item.default_price : null,
+            sizePrices: (item?.size_prices ?? null) as Record<string, number> | null,
+          },
+          cur.unit_type ?? null,
+          wanted,
+        );
       }
     }
     const itemId: string | undefined = cur.availability_item?.item_id;
