@@ -39,6 +39,26 @@ export default async function AdminLayout({
 }) {
   const supabase = await createClient();
 
+  // The two nav badges don't depend on who is signed in, so they start now
+  // and run alongside the sign-in check instead of after it. This layout is
+  // the last thing every admin page waits for; in series it added four
+  // round-trips to the database (2–4 s on a slow day, measured 2026-11-30).
+  // Nothing is shown from them unless the admin check below passes.
+  // Tolerant to the tables not existing yet (returns 0).
+  const admin = createAdminClient();
+  const badges = Promise.all([
+    getInboxUnreadCount(admin),
+    (async () => {
+      try {
+        const { data: farms } = await admin.from("farms").select("id").limit(1);
+        const farmId = farms?.[0]?.id;
+        return farmId ? await getOpenTaskCount(admin, farmId) : 0;
+      } catch {
+        return 0; // migration 062 not applied yet
+      }
+    })(),
+  ]).catch(() => [0, 0] as [number, number]);
+
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -58,23 +78,7 @@ export default async function AdminLayout({
     redirect("/order");
   }
 
-  const admin = createAdminClient();
-  // Both badges on every admin navigation — fetched together, not in series.
-  // Tasks badge resolves the single farm row inline; tolerant to the
-  // farm_tasks table not existing yet (returns 0) so deploying before
-  // migration 062 runs doesn't crash every admin page.
-  const [inboxUnreadCount, tasksOpenCount] = await Promise.all([
-    getInboxUnreadCount(admin),
-    (async () => {
-      try {
-        const { data: farms } = await admin.from("farms").select("id").limit(1);
-        const farmId = farms?.[0]?.id;
-        return farmId ? await getOpenTaskCount(admin, farmId) : 0;
-      } catch {
-        return 0; // migration 062 not applied yet
-      }
-    })(),
-  ]);
+  const [inboxUnreadCount, tasksOpenCount] = await badges;
 
   return (
     <div className="min-h-screen bg-farm-cream">

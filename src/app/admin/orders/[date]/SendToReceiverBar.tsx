@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { usePickAdjusted } from "./pick-events";
 
 interface Props {
   date: string;
@@ -25,7 +26,13 @@ interface Props {
  * with a clear reason is preferable to hiding it — admin should
  * always know where the workflow ends.
  */
-export function SendToReceiverBar({ date, totalLines, resolvedLines, submittedOrderCount }: Props) {
+export function SendToReceiverBar({ date, totalLines, resolvedLines: serverResolvedLines, submittedOrderCount }: Props) {
+  // Follows pick ticks live. A shorted line was already resolved, so
+  // ticking it doesn't move this count.
+  const resolvedLines = Math.max(
+    0,
+    Math.min(totalLines, usePickAdjusted(serverResolvedLines, (c) => (c.shorted ? 0 : c.delta))),
+  );
   const router = useRouter();
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<

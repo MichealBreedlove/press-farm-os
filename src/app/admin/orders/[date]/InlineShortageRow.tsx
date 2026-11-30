@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { announcePickChange } from "./pick-events";
 import { AlertTriangle, Check, X, Repeat } from "lucide-react";
 import { formatQty } from "@/lib/utils";
 import { UNIT_LABELS } from "@/lib/constants";
@@ -120,7 +121,10 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
         body: JSON.stringify({ order_item_id: orderItem.id, picked: next }),
       });
       if (!res.ok) throw new Error("Failed to update");
-      router.refresh();
+      // No router.refresh(): the tick is saved and shown already, and the
+      // counters follow through pick-events.ts. Reloading the whole page per
+      // tick took 7–9 s in the field and could blank the page.
+      announcePickChange({ orderId, delta: next ? 1 : -1, shorted: Boolean(isShorted) });
     } catch {
       setPickedLocal(!next);
     } finally {

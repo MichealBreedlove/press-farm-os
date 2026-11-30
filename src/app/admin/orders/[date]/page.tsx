@@ -5,6 +5,7 @@ import { LaneBadge } from "@/components/shared/LaneBadge";
 import { CATEGORY_ORDER, CATEGORY_LABELS } from "@/lib/constants";
 import { FulfillButton } from "./FulfillButton";
 import { EditOrderLink } from "./EditOrderLink";
+import { PickProgressBadge } from "./PickProgressBadge";
 import { DeleteOrderButton } from "./DeleteOrderButton";
 import { InlineShortageRow } from "./InlineShortageRow";
 import { AddExtraRow } from "./AddExtraRow";
@@ -258,7 +259,6 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
           const totalItems = order.order_items?.length ?? 0;
           const shortedItems = order.order_items?.filter((i: any) => i.is_shorted) ?? [];
           const progress = orderProgress.get(order.id) ?? { picked: 0, total: 0, shorted: 0 };
-          const resolved = progress.picked + progress.shorted;
 
           return (
             <section key={order.id} className={cn("card overflow-hidden border-l-2", laneStyle(order.restaurant?.name).border)}>
@@ -298,20 +298,12 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
                       harvest run. Includes shortages because they're
                       "resolved" lines too (admin doesn't pick them but
                       they don't block hand-off). */}
-                  {progress.total > 0 && (
-                    <span
-                      className={`text-[11px] font-semibold tabular-nums px-2 py-1 rounded-full ${
-                        resolved === progress.total
-                          ? "bg-farm-green/15 text-farm-green"
-                          : resolved > 0
-                            ? "bg-pf-master-violet/10 text-pf-master-violet"
-                            : "bg-farm-cream text-farm-muted"
-                      }`}
-                      title={`${progress.picked} picked · ${progress.shorted} shorted · ${progress.total - resolved} remaining`}
-                    >
-                      {resolved}/{progress.total}
-                    </span>
-                  )}
+                  <PickProgressBadge
+                    orderId={order.id}
+                    picked={progress.picked}
+                    shorted={progress.shorted}
+                    total={progress.total}
+                  />
                   <StatusPill status={order.status as OrderStatus} />
                 </div>
               </div>
