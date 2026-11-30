@@ -4,6 +4,7 @@ import { laneStyle } from "@/lib/lanes";
 import { LaneBadge } from "@/components/shared/LaneBadge";
 import { CATEGORY_ORDER, CATEGORY_LABELS } from "@/lib/constants";
 import { FulfillButton } from "./FulfillButton";
+import { EditOrderLink } from "./EditOrderLink";
 import { DeleteOrderButton } from "./DeleteOrderButton";
 import { InlineShortageRow } from "./InlineShortageRow";
 import { AddExtraRow } from "./AddExtraRow";
@@ -18,7 +19,6 @@ import { EditorialHero } from "@/components/shared/EditorialHero";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { OrderActivity } from "@/components/shared/OrderActivity";
 import Link from "next/link";
-import { Pencil } from "lucide-react";
 import type { ItemCategory, OrderStatus, OrderAudit } from "@/types";
 
 interface AdminOrdersByDatePageProps {
@@ -425,13 +425,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
                   <span />
                 )}
                 <div className="flex items-center gap-4">
-                  <Link
-                    href={`/admin/orders/${date}/${order.id}/edit`}
-                    className="flex items-center gap-1.5 text-xs text-pf-master-blue hover:text-pf-master-blue/80 transition-colors min-h-0"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    Edit
-                  </Link>
+                  <EditOrderLink href={`/admin/orders/${date}/${order.id}/edit`} />
                   <DeleteOrderButton orderId={order.id} restaurantName={order.restaurant?.name ?? "this"} />
                 </div>
               </div>
