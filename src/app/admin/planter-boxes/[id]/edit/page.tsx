@@ -3,6 +3,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { BoxForm } from "@/components/admin/planter-boxes/BoxForm";
 
+// Always read live data. This page only uses the service-role client (no
+// cookies), so without this Next's data cache replays the first load —
+// a second edit then started from the copy taken before the first one.
+export const dynamic = "force-dynamic";
+
 export default async function EditPlanterBoxPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const admin = createAdminClient();

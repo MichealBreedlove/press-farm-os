@@ -6,6 +6,11 @@ import { YIELD_UNITS, YIELD_UNIT_LABELS } from "@/lib/microgreens/types";
 import { HARVEST_STAGE_LABELS, HARVEST_STAGE_CHIP_CLASS } from "@/lib/microgreens/constants";
 import type { MicrogreenCrop } from "@/types/database";
 
+// Always read live data. This page only uses the service-role client (no
+// cookies), so without this Next's data cache replays the first load —
+// a second edit then started from the copy taken before the first one.
+export const dynamic = "force-dynamic";
+
 function formatYield(crop: MicrogreenCrop): string {
   const yp = (crop.yield_per_tray ?? {}) as Record<string, number>;
   const parts = YIELD_UNITS.filter((u) => yp[u] != null).map((u) => `${yp[u]} ${YIELD_UNIT_LABELS[u]}`);

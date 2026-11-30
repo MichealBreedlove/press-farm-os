@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2, Plus, X } from "lucide-react";
+import { formatSizeLabel } from "@/lib/leaf-sizes";
 
 export interface EditorLine {
   id: string;
@@ -10,6 +11,8 @@ export interface EditorLine {
   category: string;
   unit: string;
   sizeLabel: string | null;
+  /** The item's full size list (empty = the item has no sizes). */
+  sizeOptions: string[];
   isEvent: boolean;
   quantity: number;
 }
@@ -19,6 +22,7 @@ export interface CatalogItem {
   name: string;
   category: string;
   unit_type: string; // comma-separated unit codes
+  sizes: string[];
   default_price: number | null;
   unit_prices: Record<string, number> | null;
 }
@@ -33,7 +37,47 @@ interface NewLine {
   tempId: string;
   item: CatalogItem;
   unit: string;
+  size: string | null;
   quantity: string;
+}
+
+/** Size chips — tap a size to pick it, tap it again to clear. */
+function SizeChips({
+  options,
+  value,
+  category,
+  onChange,
+}: {
+  options: string[];
+  value: string | null;
+  category: string;
+  onChange: (size: string | null) => void;
+}) {
+  // A size saved on the line that is no longer on the item's list still shows.
+  const all = value && !options.includes(value) ? [value, ...options] : options;
+  if (all.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-farm-muted">
+        Size
+      </span>
+      {all.map((s) => (
+        <button
+          key={s}
+          type="button"
+          aria-pressed={value === s}
+          onClick={() => onChange(value === s ? null : s)}
+          className={`px-2.5 py-1.5 rounded-md text-[11px] font-medium min-h-0 transition-colors ${
+            value === s
+              ? "bg-pf-master-blue text-white"
+              : "bg-white text-farm-dark/80 border border-farm-dark/10"
+          }`}
+        >
+          {formatSizeLabel(s, category)}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 interface Props {
@@ -91,6 +135,10 @@ export function AdminOrderEditor({
     );
   }
 
+  function setLineSize(id: string, size: string | null) {
+    setLines((prev) => prev.map((l) => (l.id === id ? { ...l, sizeLabel: size } : l)));
+  }
+
   function removeLine(id: string) {
     setLines((prev) => prev.filter((l) => l.id !== id));
   }
@@ -99,7 +147,7 @@ export function AdminOrderEditor({
     const firstUnit = item.unit_type.split(",").map((u) => u.trim()).filter(Boolean)[0] ?? "ea";
     setNewLines((prev) => [
       ...prev,
-      { tempId: `${item.id}-${Date.now()}`, item, unit: firstUnit, quantity: "1" },
+      { tempId: `${item.id}-${Date.now()}`, item, unit: firstUnit, size: null, quantity: "1" },
     ]);
     setSearch("");
     setPickerOpen(false);
@@ -118,12 +166,13 @@ export function AdminOrderEditor({
 
     const kept_lines = lines
       .filter((l) => l.quantity > 0)
-      .map((l) => ({ id: l.id, quantity_requested: l.quantity }));
+      .map((l) => ({ id: l.id, quantity_requested: l.quantity, size_label: l.sizeLabel }));
 
     const new_lines = newLines
       .map((nl) => ({
         item_id: nl.item.id,
         unit_type: nl.unit,
+        size_label: nl.size,
         quantity_requested: nl.quantity === "" ? 0 : parseFloat(nl.quantity),
       }))
       .filter((nl) => Number.isFinite(nl.quantity_requested) && nl.quantity_requested > 0);
@@ -142,6 +191,9 @@ export function AdminOrderEditor({
           delivery_date: deliveryDate,
           freeform_notes: notes.trim() || null,
           kept_lines,
+          // Every line this page loaded — the server keeps any line that is
+          // not on this list (added since) instead of deleting it.
+          known_line_ids: initialLines.map((l) => l.id),
           new_lines,
         }),
       });
@@ -149,8 +201,8 @@ export function AdminOrderEditor({
       if (!res.ok) throw new Error(json.error ?? "Failed to save order");
       // The order may have moved (and merged) — land on the target date's detail.
       const landedDate = json.data?.delivery_date ?? deliveryDate;
-      router.push(`/admin/orders/${landedDate}`);
       router.refresh();
+      router.push(`/admin/orders/${landedDate}`);
     } catch (err: any) {
       setError(err.message ?? "Failed to save order");
       setSaving(false);
@@ -208,8 +260,14 @@ export function AdminOrderEditor({
                   )}
                 </p>
                 <p className="text-[11px] text-farm-muted uppercase tracking-wider">
-                  {[l.unit, l.sizeLabel].filter(Boolean).join(" · ") || "—"}
+                  {l.unit || "—"}
                 </p>
+                <SizeChips
+                  options={l.sizeOptions}
+                  value={l.sizeLabel}
+                  category={l.category}
+                  onChange={(size) => setLineSize(l.id, size)}
+                />
               </div>
               <input
                 type="number"
@@ -259,6 +317,12 @@ export function AdminOrderEditor({
                       </button>
                     ))}
                   </div>
+                  <SizeChips
+                    options={nl.item.sizes}
+                    value={nl.size}
+                    category={nl.item.category}
+                    onChange={(size) => setNewLineField(nl.tempId, { size })}
+                  />
                 </div>
                 <input
                   type="number"

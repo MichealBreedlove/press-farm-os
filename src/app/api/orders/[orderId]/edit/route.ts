@@ -6,6 +6,14 @@ import { recordOrderAudit } from "@/lib/order-audit";
 import { resolveOrderUnitPrice } from "@/lib/pricing";
 import { planOrderItemMerge, type ExistingOrderLine } from "@/lib/orders";
 
+/** An item's master size list ("Baby, Small, Medium" → ["Baby", "Small", "Medium"]). */
+function itemSizes(item: { size?: string | null } | null | undefined): string[] {
+  return String(item?.size ?? "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
 /**
  * PUT /api/orders/[orderId]/edit — Admin full order editor.
  *
@@ -31,9 +39,16 @@ import { planOrderItemMerge, type ExistingOrderLine } from "@/lib/orders";
  *   {
  *     delivery_date: "YYYY-MM-DD",            // target date (may equal current)
  *     freeform_notes?: string | null,
- *     kept_lines: [{ id, quantity_requested }],   // existing lines to keep (qty may change); omit to delete
+ *     kept_lines: [{ id, quantity_requested, size_label? }],  // existing lines to keep (qty / size may change); omit to delete
+ *     known_line_ids?: string[],              // every line id the editor loaded
  *     new_lines?: [{ item_id, unit_type?, size_label?, quantity_requested }],
  *   }
+ *
+ * `known_line_ids` guards against a stale editor: a line the editor never
+ * loaded (added by an earlier save, or by the chef, after the page was
+ * rendered) is KEPT as it is rather than deleted for being absent from
+ * `kept_lines`. On 2026-11-30 a second edit made from a stale page wiped the
+ * seven lines the first edit had just added.
  */
 export async function PUT(
   request: Request,
@@ -47,6 +62,8 @@ export async function PUT(
   interface KeptLine {
     id: string;
     quantity_requested: number;
+    /** undefined = leave the size alone; null / "" = clear it. */
+    size_label?: string | null;
   }
   interface NewLine {
     item_id: string;
@@ -58,6 +75,7 @@ export async function PUT(
     delivery_date?: string;
     freeform_notes?: string | null;
     kept_lines?: KeptLine[];
+    known_line_ids?: string[];
     new_lines?: NewLine[];
   };
   try {
@@ -85,7 +103,10 @@ export async function PUT(
       order_items(
         id, availability_item_id, quantity_requested, unit_price_at_order,
         unit_type, size_label, color_key, variety_key, menu_section, notes,
-        availability_item:availability_items(id, item_id)
+        availability_item:availability_items(
+          id, item_id,
+          item:items(id, name, unit_type, size, default_price, unit_prices, size_prices)
+        )
       )
     `,
     )
@@ -126,7 +147,7 @@ export async function PUT(
   if (newItemIds.length > 0) {
     const { data: items } = await (admin as any)
       .from("items")
-      .select("id, unit_type, default_price, unit_prices, size_prices")
+      .select("id, name, unit_type, size, default_price, unit_prices, size_prices")
       .in("id", newItemIds);
     for (const it of items ?? []) itemInfo.set(it.id, it);
   }
@@ -197,11 +218,63 @@ export async function PUT(
   }
   const desiredLines: DesiredLine[] = [];
 
-  for (const kept of body.kept_lines ?? []) {
+  // Lines the editor never loaded are carried through untouched (see the
+  // `known_line_ids` note above). Absent list = old client: every current
+  // line counts as known, i.e. the previous behaviour.
+  const knownIds = Array.isArray(body.known_line_ids) ? new Set(body.known_line_ids) : null;
+  const submittedIds = new Set((body.kept_lines ?? []).map((k) => k.id));
+  const keptLines: KeptLine[] = [...(body.kept_lines ?? [])];
+  if (knownIds) {
+    for (const l of currentLines) {
+      if (!knownIds.has(l.id) && !submittedIds.has(l.id)) {
+        keptLines.push({ id: l.id, quantity_requested: Number(l.quantity_requested ?? 0) });
+      }
+    }
+  }
+
+  for (const kept of keptLines) {
     const cur = currentById.get(kept.id);
     if (!cur) continue;
     const qty = Number(kept.quantity_requested);
     if (!Number.isFinite(qty) || qty <= 0) continue; // zeroed-out = removed
+
+    // Size change (admin picks from the item's full size list — the per-cycle
+    // override only limits what chefs see).
+    const curSize: string | null = (cur.size_label ?? "").trim() || null;
+    let size: string | null = curSize;
+    let price: number =
+      typeof cur.unit_price_at_order === "number" ? cur.unit_price_at_order : 0;
+    if (kept.size_label !== undefined) {
+      const wanted = (kept.size_label ?? "").trim() || null;
+      if (wanted !== curSize) {
+        const item = cur.availability_item?.item;
+        if (wanted && !itemSizes(item).includes(wanted)) {
+          return NextResponse.json(
+            { error: `${item?.name ?? "That item"} doesn't come in size "${wanted}".` },
+            { status: 400 },
+          );
+        }
+        size = wanted;
+        // Re-freeze the price only when a per-size price is involved; any
+        // other line keeps the price it was ordered at.
+        const sizePrices = (item?.size_prices ?? null) as Record<string, number> | null;
+        const touchesSizePrice =
+          !!sizePrices &&
+          ((!!curSize && typeof sizePrices[curSize] === "number") ||
+            (!!wanted && typeof sizePrices[wanted] === "number"));
+        if (touchesSizePrice) {
+          price = resolveOrderUnitPrice(
+            {
+              unitPrices: (item?.unit_prices ?? {}) as Record<string, number>,
+              defaultPrice: typeof item?.default_price === "number" ? item.default_price : null,
+              sizePrices,
+            },
+            cur.unit_type ?? null,
+            wanted,
+          );
+        }
+      }
+    }
     const itemId: string | undefined = cur.availability_item?.item_id;
     let availId: string = cur.availability_item_id;
     if (dateChanged && itemId) {
@@ -211,13 +284,12 @@ export async function PUT(
     desiredLines.push({
       availability_item_id: availId,
       unit_type: cur.unit_type ?? null,
-      size_label: cur.size_label ?? null,
+      size_label: size,
       color_key: cur.color_key ?? null,
       variety_key: cur.variety_key ?? null,
       menu_section: cur.menu_section ?? null,
       quantity_requested: qty,
-      unit_price_at_order:
-        typeof cur.unit_price_at_order === "number" ? cur.unit_price_at_order : 0,
+      unit_price_at_order: price,
       notes: cur.notes ?? null,
       _existingId: kept.id,
     });
@@ -232,6 +304,13 @@ export async function PUT(
       (nl.unit_type ?? "").trim() ||
       String(info.unit_type ?? "").split(",")[0]?.trim() ||
       null;
+    const newSize = (nl.size_label ?? "").trim() || null;
+    if (newSize && !itemSizes(info).includes(newSize)) {
+      return NextResponse.json(
+        { error: `${info.name ?? "That item"} doesn't come in size "${newSize}".` },
+        { status: 400 },
+      );
+    }
     const availId = await ensureAvailabilityItem(nl.item_id, targetDate);
     if (!availId) {
       return NextResponse.json(
@@ -242,7 +321,7 @@ export async function PUT(
     desiredLines.push({
       availability_item_id: availId,
       unit_type: unit,
-      size_label: nl.size_label ?? null,
+      size_label: newSize,
       color_key: null,
       variety_key: null,
       menu_section: null,
@@ -255,7 +334,7 @@ export async function PUT(
           sizePrices: (info.size_prices ?? null) as Record<string, number> | null,
         },
         unit,
-        nl.size_label ?? null,
+        newSize,
       ),
     });
   }
@@ -394,13 +473,15 @@ export async function PUT(
         .update({
           quantity_requested: d.quantity_requested,
           availability_item_id: d.availability_item_id,
+          size_label: d.size_label,
+          unit_price_at_order: d.unit_price_at_order,
         })
         .eq("id", d._existingId);
     }
 
     const newOnes = desiredLines.filter((d) => !d._existingId);
     if (newOnes.length > 0) {
-      await (admin as any).from("order_items").insert(
+      const { error: insertError } = await (admin as any).from("order_items").insert(
         newOnes.map((d) => ({
           order_id: orderId,
           availability_item_id: d.availability_item_id,
@@ -414,6 +495,12 @@ export async function PUT(
           created_by: auth.user.id,
         })),
       );
+      if (insertError) {
+        return NextResponse.json(
+          { error: `The new items could not be saved: ${insertError.message}` },
+          { status: 500 },
+        );
+      }
     }
 
     await (admin as any)

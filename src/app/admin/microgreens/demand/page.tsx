@@ -2,6 +2,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { DemandGrid } from "@/components/admin/microgreens/DemandGrid";
 
+// Always read live data. This page only uses the service-role client (no
+// cookies), so without this Next's data cache replays the first load —
+// a second edit then started from the copy taken before the first one.
+export const dynamic = "force-dynamic";
+
 export default async function DemandPage() {
   const admin = createAdminClient();
   const [{ data: crops }, { data: restaurants }, { data: demand }] = await Promise.all([

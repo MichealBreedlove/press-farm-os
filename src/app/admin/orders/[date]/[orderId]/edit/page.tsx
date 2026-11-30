@@ -4,6 +4,11 @@ import { formatDeliveryDate, todayPacific } from "@/lib/utils";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { AdminOrderEditor, type EditorLine, type CatalogItem, type DeliveryDateOption } from "./AdminOrderEditor";
 
+// Always read live data. This page only uses the service-role client (no
+// cookies), so without this Next's data cache replays the first load —
+// a second edit then started from the copy taken before the first one.
+export const dynamic = "force-dynamic";
+
 interface PageProps {
   params: Promise<{ date: string; orderId: string }>;
 }
@@ -33,7 +38,7 @@ export default async function AdminOrderEditPage({ params }: PageProps) {
         order_items(
           id, quantity_requested, unit_type, size_label, color_key, menu_section,
           availability_item:availability_items(
-            id, item:items(id, name, category, unit_type)
+            id, item:items(id, name, category, unit_type, size)
           )
         )
       `,
@@ -42,7 +47,7 @@ export default async function AdminOrderEditPage({ params }: PageProps) {
       .single(),
     (admin as any)
       .from("items")
-      .select("id, name, category, unit_type, default_price, unit_prices")
+      .select("id, name, category, unit_type, size, default_price, unit_prices")
       .eq("is_archived", false)
       .order("name"),
     // Delivery dates for the move picker: a small window around today plus the
@@ -56,6 +61,12 @@ export default async function AdminOrderEditPage({ params }: PageProps) {
   ]);
 
   if (!order) notFound();
+
+  const splitSizes = (value: unknown): string[] =>
+    String(value ?? "")
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
 
   const lines: EditorLine[] = (order.order_items ?? []).map((oi: any) => {
     const item = oi.availability_item?.item;
@@ -72,6 +83,7 @@ export default async function AdminOrderEditPage({ params }: PageProps) {
       category: item?.category ?? "other",
       unit,
       sizeLabel: oi.size_label ?? null,
+      sizeOptions: splitSizes(item?.size),
       isEvent: oi.menu_section === "events",
       quantity: Number(oi.quantity_requested ?? 0),
     };
@@ -82,6 +94,7 @@ export default async function AdminOrderEditPage({ params }: PageProps) {
     name: it.name,
     category: it.category,
     unit_type: it.unit_type ?? "",
+    sizes: splitSizes(it.size),
     default_price: it.default_price ?? null,
     unit_prices: it.unit_prices ?? null,
   }));
