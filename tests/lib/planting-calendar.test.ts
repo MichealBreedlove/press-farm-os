@@ -12,6 +12,7 @@ import {
   findRowOverlaps,
   freeRowsOn,
   isIsoDate,
+  isPlantingTask,
   laneKeysFor,
   nextAction,
   packTracks,
@@ -613,5 +614,31 @@ describe("replan", () => {
   it("does nothing without a sow date", () => {
     const blank = { ...draft, sow_date: "" };
     expect(replan(blank, "daysToMaturity")).toBe(blank);
+  });
+});
+
+describe("isPlantingTask", () => {
+  const custom = (title: string) => ({ type: "custom", title });
+
+  it("takes sow / transplant / terminate tasks whatever they are called", () => {
+    expect(isPlantingTask({ type: "sow", title: "Radish (recurring every 14d)" })).toBe(true);
+    expect(isPlantingTask({ type: "transplant", title: "Move the Salanova lettuce out of trays into the ground" })).toBe(true);
+    expect(isPlantingTask({ type: "terminate", title: "Take the tomatoes out" })).toBe(true);
+  });
+
+  it("reads the title of tasks typed custom — how the task form saves most of them", () => {
+    expect(isPlantingTask(custom("Plant society garlic"))).toBe(true);
+    expect(isPlantingTask(custom("Transplant broccoli when ready"))).toBe(true);
+    expect(isPlantingTask(custom("Transplant Cauliflowers to corn field"))).toBe(true);
+    expect(isPlantingTask(custom("Seed broccoli trays : 6 EA"))).toBe(true);
+    expect(isPlantingTask(custom("Remove bean plants from the bean trellis"))).toBe(true);
+  });
+
+  it("leaves other field work out — whole words only", () => {
+    expect(isPlantingTask({ type: "maintenance", title: "Put frost cloth over the succulent planter boxes" })).toBe(false);
+    expect(isPlantingTask(custom("De-weed broccoli rows"))).toBe(false);
+    expect(isPlantingTask(custom("Remove any weeds from the mustard/kale rows"))).toBe(false);
+    expect(isPlantingTask(custom("Clean walkways of farm"))).toBe(false);
+    expect(isPlantingTask(custom("Remove grape trellis"))).toBe(false);
   });
 });

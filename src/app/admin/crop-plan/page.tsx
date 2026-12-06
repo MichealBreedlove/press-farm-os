@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
+import { isPlantingTask } from "@/lib/planting-calendar";
 import type { PlantingRow } from "@/lib/planting-calendar";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { CropRecommendations } from "./CropRecommendations";
@@ -50,7 +51,8 @@ export default async function PlantingCalendarPage() {
       .from("farm_tasks")
       .select("id, title, type, due_date, location_place, location_quadrant, location_rows")
       .eq("status", "open")
-      .in("type", ["sow", "transplant", "terminate"])
+      // No type filter: tasks made on the task form are mostly typed "custom"
+      // ("Transplant broccoli when ready"), so isPlantingTask reads the title too.
       .neq("source", "microgreens-auto")
       .is("microgreen_crop_id", null)
       .is("microgreen_batch_id", null)
@@ -98,7 +100,7 @@ export default async function PlantingCalendarPage() {
     indoor_start_weeks: i.indoor_start_weeks,
   }));
 
-  const fieldTasks: FieldTask[] = (tasksRes.data ?? []).map((t) => ({
+  const fieldTasks: FieldTask[] = (tasksRes.data ?? []).filter(isPlantingTask).map((t) => ({
     id: t.id,
     title: t.title,
     type: t.type,

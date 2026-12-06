@@ -567,6 +567,22 @@ export function expandSuccession<T extends Partial<Record<(typeof DATE_FIELDS)[n
   });
 }
 
+const PLANTING_TASK_TYPES = ["sow", "transplant", "terminate"];
+const PLANTING_WORDS = /\b(sow|sowing|seed|seeding|reseed|plant|planting|replant|transplant|transplanting)\b/i;
+const PULL_OUT_WORDS = /\bpull(ing)? (out|up)\b|\bremove\b.*\bplants\b/i;
+
+/**
+ * True for a task-list entry that is planting work: typed sow / transplant /
+ * terminate, or — because tasks made on the task form are mostly typed
+ * "custom" — titled like one ("Plant society garlic", "Seed broccoli trays",
+ * "Transplant broccoli when ready"). Whole words only, so "planter boxes" and
+ * "de-weed" do not count.
+ */
+export function isPlantingTask(task: { type: string; title: string }): boolean {
+  if (PLANTING_TASK_TYPES.includes(task.type)) return true;
+  return PLANTING_WORDS.test(task.title) || PULL_OUT_WORDS.test(task.title);
+}
+
 /** Catalog category → the `plantings.category` value the table accepts. */
 export function plantingCategoryForItem(itemCategory: string | null | undefined): string {
   if (itemCategory === "flowers") return "flowers";
