@@ -166,12 +166,14 @@ export function PlantingCalendar({ initialPlantings, items, fieldTasks, todayIso
     return {
       inGround: active.filter((p) => within(fieldSpan(p), todayIso)).length,
       inHarvest: active.filter((p) => p.status === "harvesting" || within(harvestWindow(p), todayIso)).length,
-      due: actions.length,
-      late: actions.filter((a) => a.overdue).length,
+      // Counts what the Coming up list below shows — plantings and task-list
+      // entries — so the tile and the list never disagree.
+      due: actions.length + tasksSoon.length,
+      late: actions.filter((a) => a.overdue).length + tasksSoon.filter((t) => t.due_date < todayIso).length,
       freeRows: Object.values(freeToday).reduce((n, v) => n + v, 0),
       totalRows,
     };
-  }, [live, laneGroups, actions, freeToday, todayIso]);
+  }, [live, laneGroups, actions, tasksSoon, freeToday, todayIso]);
 
   // ── Sheet + saves ────────────────────────────────────────────────────
   const openNew = useCallback(

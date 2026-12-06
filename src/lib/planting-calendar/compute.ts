@@ -240,12 +240,15 @@ export function plantingWhere(
   return [area, base].filter(Boolean).join(" · ") || null;
 }
 
-/** "Q3 R5-6" — the tight form for bar labels. */
+/** "Q3 R5-6" — the tight form for bar labels. A named spot keeps its name: "Q3 Corn Field". */
 export function plantingWhereShort(
   p: Pick<PlantingRow, "location" | "location_place" | "location_quadrant" | "location_rows">,
 ): string | null {
   const rows = p.location_rows?.trim();
-  if (p.location_quadrant) return `Q${p.location_quadrant}${rows ? ` R${rows.replace(/\s+/g, "")}` : ""}`;
+  if (p.location_quadrant) {
+    if (!rows) return `Q${p.location_quadrant}`;
+    return /\d/.test(rows) ? `Q${p.location_quadrant} R${rows.replace(/\s+/g, "")}` : `Q${p.location_quadrant} ${rows}`;
+  }
   if (p.location?.trim()) return p.location.trim();
   const place = placeOf(p);
   if (place === "greenhouse") return "Greenhouse";

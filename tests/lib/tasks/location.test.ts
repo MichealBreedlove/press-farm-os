@@ -26,6 +26,11 @@ describe("formatLocation", () => {
     expect(formatLocation({ location_place: "greenhouse" }, "es")).toBe("Invernadero");
     expect(formatLocation({})).toBeNull();
   });
+  it("shows a named spot in the rows box as written", () => {
+    const l = { location_place: "farm" as const, location_quadrant: 3, location_rows: "Corn Field" };
+    expect(formatLocation(l)).toBe("Farm · Quadrant 3 · Corn Field");
+    expect(formatLocation(l, "es")).toBe("Granja · Cuadrante 3 · Corn Field");
+  });
 });
 
 import { parseLocationFromText } from "@/lib/tasks/location";

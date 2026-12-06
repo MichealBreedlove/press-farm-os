@@ -354,6 +354,11 @@ describe("rows and lanes", () => {
     expect(plantingWhere(planting())).toBeNull();
     expect(plantingWhereShort(tomatoes)).toBe("Q4 R1-3");
     expect(plantingWhereShort(planting({ location: "Back wall" }))).toBe("Back wall");
+    // A named spot in the rows box is not a row number.
+    const cornField = planting({ location_place: "farm", location_quadrant: 3, location_rows: "Corn Field" });
+    expect(plantingWhereShort(cornField)).toBe("Q3 Corn Field");
+    expect(plantingWhere(cornField)).toBe("Farm · Quadrant 3 · Corn Field");
+    expect(plantingWhereShort(planting({ location_quadrant: 2 }))).toBe("Q2");
   });
 });
 

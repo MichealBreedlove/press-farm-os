@@ -35,16 +35,26 @@ export function hasLocation(l: Partial<TaskLocation>): boolean {
   return !!(l.location_place || l.location_quadrant || l.location_rows);
 }
 
-/** "Farm · Quadrant 3 · Rows 5-6" / "Granja · Cuadrante 3 · Hileras 5-6". Null when empty. */
+/**
+ * "Farm · Quadrant 3 · Rows 5-6" / "Granja · Cuadrante 3 · Hileras 5-6". Null
+ * when empty. The rows box also takes a named spot with no row numbers ("Corn
+ * Field") — that is shown as written, not as "Rows Corn Field".
+ */
 export function formatLocation(l: Partial<TaskLocation>, lang: "en" | "es" = "en"): string | null {
   const parts: string[] = [];
   if (l.location_place) parts.push(PLACE_LABELS[lang][l.location_place]);
   if (l.location_quadrant) parts.push(`${lang === "es" ? "Cuadrante" : "Quadrant"} ${l.location_quadrant}`);
   if (l.location_rows) {
-    const single = /^\d+$/.test(l.location_rows);
-    parts.push(
-      lang === "es" ? `${single ? "Hilera" : "Hileras"} ${l.location_rows}` : `${single ? "Row" : "Rows"} ${l.location_rows}`,
-    );
+    if (!/\d/.test(l.location_rows)) {
+      parts.push(l.location_rows);
+    } else {
+      const single = /^\d+$/.test(l.location_rows);
+      parts.push(
+        lang === "es"
+          ? `${single ? "Hilera" : "Hileras"} ${l.location_rows}`
+          : `${single ? "Row" : "Rows"} ${l.location_rows}`,
+      );
+    }
   }
   return parts.length ? parts.join(" · ") : null;
 }
