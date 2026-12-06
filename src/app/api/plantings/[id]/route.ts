@@ -2,16 +2,12 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { sanitizePlantingInput } from "@/lib/planting-calendar";
+import type { Database } from "@/types/database";
 
-/** Keep only the columns a client may set — a stray id / farm_id / created_at
- *  key from a buggy client must not land in the row. */
-function pick(body: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const k of keys) if (k in body) out[k] = body[k];
-  return out;
-}
-const PLANTING_FIELDS = ["crop_name","variety","category","item_id","seed_id","location","growing_location","beds","bed_feet","container_type","quantity","quantity_unit","planting_stock","sowing_method","sow_date","transplant_date","harvest_start","harvest_end","termination_date","days_to_maturity","harvest_unit","avg_yield","avg_price","projected_revenue","season","status","notes"] as const;
+type RowUpdate = Database["public"]["Tables"]["plantings"]["Update"];
 
+/** PATCH /api/plantings/[id] — change any of a planting's fields (known columns only). */
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -21,11 +17,15 @@ export async function PATCH(
   const auth = await requireAdmin(supabase);
   if (!auth.ok) return auth.response;
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  const { values, error: invalid } = sanitizePlantingInput(body, { partial: true });
+  if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
+  if (Object.keys(values).length === 0) return NextResponse.json({ error: "Nothing to change." }, { status: 400 });
+
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("plantings")
-    .update(pick(body, PLANTING_FIELDS))
+    .update(values as RowUpdate)
     .eq("id", id)
     .select()
     .single();

@@ -2,16 +2,10 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { plantingRowsFromBody } from "@/lib/planting-calendar";
+import { todayPacific } from "@/lib/utils";
 import type { Database } from "@/types/database";
 
-/** Keep only the columns a client may set — a stray id / farm_id / created_at
- *  key from a buggy client must not land in the row. */
-function pick(body: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const k of keys) if (k in body) out[k] = body[k];
-  return out;
-}
-const PLANTING_FIELDS = ["crop_name","variety","category","item_id","seed_id","location","growing_location","beds","bed_feet","container_type","quantity","quantity_unit","planting_stock","sowing_method","sow_date","transplant_date","harvest_start","harvest_end","termination_date","days_to_maturity","harvest_unit","avg_yield","avg_price","projected_revenue","season","status","notes"] as const;
 type RowInsert = Database["public"]["Tables"]["plantings"]["Insert"];
 
 export async function GET(request: Request) {
@@ -33,18 +27,38 @@ export async function GET(request: Request) {
   return NextResponse.json({ data });
 }
 
+/**
+ * POST /api/plantings — add a planting, or several at once.
+ *
+ * The body is cleaned by `plantingRowsFromBody` (known columns only). With
+ * `repeat: { everyDays, count }` it becomes that many sowings spaced apart,
+ * inserted together. Returns `{ data: rows[] }`.
+ *
+ * `farm_id` is looked up here, never taken from the client. (Until
+ * 2026-12-05 the column whitelist dropped the client's `farm_id` and nothing
+ * replaced it, so every insert failed the NOT NULL check and the form's Save
+ * silently did nothing — the table stayed empty.)
+ */
 export async function POST(request: Request) {
   const supabase = await createClient();
   const auth = await requireAdmin(supabase);
   if (!auth.ok) return auth.response;
 
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  const { rows, error: invalid } = plantingRowsFromBody(body, {
+    fallbackYear: Number(todayPacific().slice(0, 4)),
+  });
+  if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
+
   const admin = createAdminClient();
+  const { data: farms } = await admin.from("farms").select("id").limit(1);
+  const farmId = farms?.[0]?.id;
+  if (!farmId) return NextResponse.json({ error: "No farm is set up." }, { status: 500 });
+
   const { data, error } = await admin
     .from("plantings")
-    .insert(pick(body, PLANTING_FIELDS) as RowInsert)
-    .select()
-    .single();
+    .insert(rows.map((row) => ({ ...row, farm_id: farmId })) as RowInsert[])
+    .select();
 
   // NOTE: a former block here auto-inserted into `planting_tasks` — that table
   // was dropped in migration 062 (superseded by farm_tasks), so the insert had

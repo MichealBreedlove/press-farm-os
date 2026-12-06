@@ -246,7 +246,7 @@ export function SeedDetailClient({ seed, sowings, germTests, items, plantings }:
                     </p>
                     {sw.planting && (
                       // No per-planting detail route exists — link to the
-                      // crop-plan timeline where the planting lives.
+                      // planting calendar where the planting lives.
                       <Link
                         href="/admin/crop-plan"
                         className="inline-flex text-xs text-farm-green hover:underline mt-0.5"

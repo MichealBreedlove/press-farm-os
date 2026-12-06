@@ -6,14 +6,14 @@ export type GrowingTab = "overview" | "crop-plan" | "planter-boxes" | "seeds" | 
 
 export const GROWING_TABS: { key: GrowingTab; label: string; href: string }[] = [
   { key: "overview", label: "Overview", href: "/admin/growing" },
-  { key: "crop-plan", label: "Crop Plan", href: "/admin/crop-plan" },
+  { key: "crop-plan", label: "Planting Calendar", href: "/admin/crop-plan" },
   { key: "planter-boxes", label: "Planter Boxes", href: "/admin/planter-boxes" },
   ...(SEEDS_ENABLED ? [{ key: "seeds" as GrowingTab, label: "Seeds", href: "/admin/seeds" }] : []),
   { key: "microgreens", label: "Microgreens", href: "/admin/microgreens" },
 ];
 
 /**
- * Tab strip shared by every "what's growing" page, so Crop Plan, Planter
+ * Tab strip shared by every "what's growing" page, so the Planting Calendar, Planter
  * Boxes, Seeds and Microgreens read as one section with one entry point
  * (/admin/growing). Plain links — each tab is its own server-rendered page.
  */

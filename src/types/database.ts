@@ -1753,6 +1753,9 @@ export type Database = {
           id: string
           item_id: string | null
           location: string | null
+          location_place: string | null
+          location_quadrant: number | null
+          location_rows: string | null
           notes: string | null
           planting_stock: string | null
           projected_revenue: number | null
@@ -1786,6 +1789,9 @@ export type Database = {
           id?: string
           item_id?: string | null
           location?: string | null
+          location_place?: string | null
+          location_quadrant?: number | null
+          location_rows?: string | null
           notes?: string | null
           planting_stock?: string | null
           projected_revenue?: number | null
@@ -1819,6 +1825,9 @@ export type Database = {
           id?: string
           item_id?: string | null
           location?: string | null
+          location_place?: string | null
+          location_quadrant?: number | null
+          location_rows?: string | null
           notes?: string | null
           planting_stock?: string | null
           projected_revenue?: number | null

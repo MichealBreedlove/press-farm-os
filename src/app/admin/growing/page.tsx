@@ -26,7 +26,7 @@ const IN_FLIGHT: MicrogreenTrayStatus[] = ["soaking", "blackout", "light", "harv
 
 /**
  * /admin/growing — one entry point for everything that's in the ground or
- * on a rack: field plantings (Crop Plan), chef-harvested beds (Planter
+ * on a rack: field plantings (Planting Calendar), chef-harvested beds (Planter
  * Boxes), seed stock, and the microgreens rack. Each area keeps its own
  * page; this hub shows the live picture and links across.
  */
@@ -50,7 +50,9 @@ export default async function GrowingHubPage() {
     admin
       .from("plantings")
       .select("id, crop_name, variety, status, location, harvest_start, harvest_end, sow_date, transplant_date, items(name)")
-      .eq("season", season)
+      // The season is the year a planting was sown; a November sowing is still
+      // in the ground the next January, so last year's rows stay in view.
+      .gte("season", season - 1)
       .order("harvest_start", { ascending: true, nullsFirst: false })
       .limit(400),
     admin.from("planter_boxes").select("id, name, is_active, planter_box_plantings(id, end_date)").limit(200),
@@ -96,9 +98,9 @@ export default async function GrowingHubPage() {
   const cards: { href: string; title: string; stat: string; caption: string; flower: string; warn?: boolean }[] = [
     {
       href: "/admin/crop-plan",
-      title: "Crop Plan",
+      title: "Planting Calendar",
       stat: `${active.length}`,
-      caption: `planting${active.length === 1 ? "" : "s"} this season · ${inHarvest.length} in harvest${plannedCount ? ` · ${plannedCount} planned` : ""}`,
+      caption: `planting${active.length === 1 ? "" : "s"} live · ${inHarvest.length} in harvest${plannedCount ? ` · ${plannedCount} planned` : ""}`,
       flower: "squash-bud",
     },
     {
@@ -166,7 +168,7 @@ export default async function GrowingHubPage() {
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-[11px] tracking-[0.18em] uppercase text-farm-muted font-semibold">In harvest now</h3>
             <Link href="/admin/crop-plan" className="text-xs font-medium text-farm-green hover:underline">
-              Crop plan →
+              Planting calendar →
             </Link>
           </div>
           {inHarvest.length === 0 ? (

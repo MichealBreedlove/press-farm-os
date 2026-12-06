@@ -1,0 +1,548 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { shiftMonth } from "@/lib/calendar";
+import {
+  applyMilestone,
+  buildLaneGroups,
+  comingUp,
+  eventsByDate,
+  fieldSpan,
+  findRowOverlaps,
+  freeRowsOn,
+  harvestWindow,
+  packTracks,
+  plantingLabel,
+  plantingSegments,
+  plantingSpan,
+  plantingWhere,
+  plantingWhereShort,
+  supplyGaps,
+  timelineWindow,
+} from "@/lib/planting-calendar";
+import type { DateSpan, MilestoneKind, PlantingRow } from "@/lib/planting-calendar";
+import { addDaysISO, cn } from "@/lib/utils";
+import { ComingUp } from "./ComingUp";
+import { PlantingMonth } from "./PlantingMonth";
+import { PlantingSheet } from "./PlantingSheet";
+import { PlantingTimeline, type TimelineBar, type TimelineGroup, type TimelineLane } from "./PlantingTimeline";
+import { monthDay } from "./format";
+import type { CatalogItem, FieldTask, SheetDefaults } from "./types";
+
+type View = "month" | "rows" | "crops";
+const VIEWS: { key: View; label: string }[] = [
+  { key: "month", label: "Month" },
+  { key: "rows", label: "Rows" },
+  { key: "crops", label: "Crops" },
+];
+const VIEW_STORAGE_KEY = "pf-planting-calendar-view";
+const HORIZON_DAYS = 14;
+
+type SheetState =
+  | { mode: "new"; planting: PlantingRow | null; defaults?: SheetDefaults; nonce: number }
+  | { mode: "edit"; planting: PlantingRow; defaults?: undefined; nonce: number };
+
+interface Props {
+  initialPlantings: PlantingRow[];
+  items: CatalogItem[];
+  fieldTasks: FieldTask[];
+  todayIso: string;
+  /** False until migration 112 (quadrant / rows on plantings) has run. */
+  locationReady: boolean;
+}
+
+function within(span: DateSpan | null, date: string): boolean {
+  return !!span && span.start <= date && date <= span.end;
+}
+
+function barTitle(p: PlantingRow): string {
+  const span = plantingSpan(p);
+  const harvest = harvestWindow(p);
+  return [
+    plantingLabel(p),
+    plantingWhere(p),
+    span ? `${monthDay(span.start)} – ${monthDay(span.end)}` : null,
+    harvest ? `harvest ${monthDay(harvest.start)} – ${monthDay(harvest.end)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Bars for one lane, stacked so plantings that share days sit on separate tracks. */
+function laneBars(
+  list: PlantingRow[],
+  label: (p: PlantingRow) => string,
+  warn?: (p: PlantingRow) => boolean,
+): { bars: TimelineBar[]; trackCount: number } {
+  const spans = list.flatMap((p) => {
+    const span = plantingSpan(p);
+    return span ? [{ id: p.id, ...span }] : [];
+  });
+  const { tracks, count } = packTracks(spans);
+  const byId = new Map(list.map((p) => [p.id, p]));
+  const bars = spans.map((s): TimelineBar => {
+    const p = byId.get(s.id)!;
+    return {
+      id: p.id,
+      label: label(p),
+      title: barTitle(p),
+      segments: plantingSegments(p),
+      span: { start: s.start, end: s.end },
+      track: tracks[s.id] ?? 0,
+      warn: warn?.(p),
+      faded: p.status === "terminated",
+    };
+  });
+  return { bars, trackCount: count };
+}
+
+/**
+ * The planting calendar — plan and track every sowing in one place.
+ *
+ *  - Month: what happens on which day (sow / transplant / first harvest / pull).
+ *  - Rows: the field as a timeline, one lane per numbered row, so free ground
+ *    and double-booked rows show.
+ *  - Crops: each crop's sowings on one lane, with breaks in harvest flagged.
+ *
+ * All three read the same `plantings` rows through src/lib/planting-calendar.
+ * Saves update local state from the API response — no page reload, which
+ * matters on a phone in the field.
+ */
+export function PlantingCalendar({ initialPlantings, items, fieldTasks, todayIso, locationReady }: Props) {
+  const [rows, setRows] = useState<PlantingRow[]>(initialPlantings);
+  const [view, setView] = useState<View>("month");
+  const todayYear = Number(todayIso.slice(0, 4));
+  const todayMonth = Number(todayIso.slice(5, 7));
+  const [cursor, setCursor] = useState({ year: todayYear, month: todayMonth });
+  const [winStart, setWinStart] = useState(() => shiftMonth(todayYear, todayMonth, -1));
+  const [winMonths, setWinMonths] = useState<6 | 12>(12);
+  const [everyRow, setEveryRow] = useState(false);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<SheetState | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
+      if (saved === "month" || saved === "rows" || saved === "crops") setView(saved);
+    } catch {
+      // localStorage unavailable — the default view stands
+    }
+  }, []);
+
+  const chooseView = (next: View) => {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+  };
+
+  // ── Derived ──────────────────────────────────────────────────────────
+  const live = useMemo(() => rows.filter((p) => p.status !== "cancelled"), [rows]);
+  const byId = useMemo(() => new Map(rows.map((p) => [p.id, p])), [rows]);
+  const laneGroups = useMemo(() => buildLaneGroups(live), [live]);
+  const overlaps = useMemo(() => findRowOverlaps(live, laneGroups), [live, laneGroups]);
+  const freeToday = useMemo(() => freeRowsOn(live, laneGroups, todayIso), [live, laneGroups, todayIso]);
+  const actions = useMemo(() => comingUp(live, todayIso, HORIZON_DAYS), [live, todayIso]);
+  const events = useMemo(() => eventsByDate(live), [live]);
+  const win = useMemo(() => timelineWindow(winStart.year, winStart.month, winMonths), [winStart, winMonths]);
+  const undated = useMemo(() => live.filter((p) => !plantingSpan(p)), [live]);
+
+  const tasksByDate = useMemo(() => {
+    const out: Record<string, FieldTask[]> = {};
+    for (const t of fieldTasks) (out[t.due_date] ??= []).push(t);
+    return out;
+  }, [fieldTasks]);
+  const tasksSoon = useMemo(() => {
+    const until = addDaysISO(todayIso, HORIZON_DAYS);
+    return fieldTasks.filter((t) => t.due_date <= until);
+  }, [fieldTasks, todayIso]);
+
+  const stats = useMemo(() => {
+    const active = live.filter((p) => p.status !== "terminated");
+    const totalRows = laneGroups.reduce((n, g) => n + g.lanes.filter((l) => l.isRow).length, 0);
+    return {
+      inGround: active.filter((p) => within(fieldSpan(p), todayIso)).length,
+      inHarvest: active.filter((p) => p.status === "harvesting" || within(harvestWindow(p), todayIso)).length,
+      due: actions.length,
+      late: actions.filter((a) => a.overdue).length,
+      freeRows: Object.values(freeToday).reduce((n, v) => n + v, 0),
+      totalRows,
+    };
+  }, [live, laneGroups, actions, freeToday, todayIso]);
+
+  // ── Sheet + saves ────────────────────────────────────────────────────
+  const openNew = useCallback(
+    (defaults?: SheetDefaults) => setSheet({ mode: "new", planting: null, defaults, nonce: Date.now() }),
+    [],
+  );
+  const openEdit = useCallback(
+    (id: string) => {
+      const planting = byId.get(id);
+      if (planting) setSheet({ mode: "edit", planting, nonce: Date.now() });
+    },
+    [byId],
+  );
+
+  const upsert = (saved: PlantingRow[]) =>
+    setRows((prev) => {
+      const map = new Map(prev.map((p) => [p.id, p]));
+      for (const row of saved) if (row?.id) map.set(row.id, row);
+      return Array.from(map.values());
+    });
+
+  function handleSaved(saved: PlantingRow[]) {
+    const wasNew = sheet?.mode === "new";
+    upsert(saved);
+    setSheet(null);
+    // A new planting usually starts in a month that isn't on screen — go there.
+    const first = saved[0];
+    const start = first ? plantingSpan(first)?.start : null;
+    if (wasNew && start) {
+      setCursor({ year: Number(start.slice(0, 4)), month: Number(start.slice(5, 7)) });
+      setSelectedDay(null);
+    }
+  }
+
+  async function markDone(planting: PlantingRow, kind: MilestoneKind, date: string): Promise<string | null> {
+    try {
+      const res = await fetch(`/api/plantings/${planting.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(applyMilestone(planting, kind, date)),
+      });
+      const json = await res.json().catch(() => ({}));
+      // A signed-out session answers 200 with the login page, not JSON.
+      if (!res.ok || !json.data?.id) return json.error ?? "That didn't save. Sign in again if this keeps happening.";
+      upsert([json.data]);
+      return null;
+    } catch {
+      return "Couldn't reach the server. Check your connection and try again.";
+    }
+  }
+
+  // ── Timeline lanes ───────────────────────────────────────────────────
+  const rowGroups = useMemo((): TimelineGroup[] => {
+    const shared = new Set(overlaps.flatMap((o) => [`${o.laneKey}|${o.a}`, `${o.laneKey}|${o.b}`]));
+    return laneGroups.map((group) => {
+      const quadrant = /^q\d+$/.test(group.key) ? Number(group.key.slice(1)) : null;
+      const lanes = group.lanes.map((lane): TimelineLane => {
+        const list = lane.plantingIds.flatMap((id) => byId.get(id) ?? []);
+        const { bars, trackCount } = laneBars(list, plantingLabel, (p) => shared.has(`${lane.key}|${p.id}`));
+        const rowNumber = lane.isRow ? Number(lane.key.split(":r")[1]) : null;
+        return {
+          key: lane.key,
+          label: lane.label,
+          rows: quadrant && rowNumber ? { quadrant, from: rowNumber, to: rowNumber } : undefined,
+          bars,
+          trackCount,
+          onLabelClick:
+            quadrant && rowNumber
+              ? () => openNew({ location_quadrant: quadrant, location_rows: String(rowNumber) })
+              : undefined,
+          labelHint: quadrant && rowNumber ? `Add a planting in quadrant ${quadrant}, row ${rowNumber}` : undefined,
+        };
+      });
+      const rowCount = group.lanes.filter((l) => l.isRow).length;
+      return {
+        key: group.key,
+        label: group.label,
+        meta: rowCount > 0 ? `${freeToday[group.key] ?? 0}/${rowCount} free today` : undefined,
+        lanes,
+      };
+    });
+  }, [laneGroups, overlaps, byId, freeToday, openNew]);
+
+  /**
+   * Fifty-five rows is a long scroll on a phone, so runs of rows with nothing
+   * in them for the months on screen fold into one line ("Rows 6–12"). The
+   * ground still shows as open, and tapping the line starts a planting there.
+   */
+  const rowGroupsShown = useMemo((): TimelineGroup[] => {
+    if (everyRow) return rowGroups;
+    return rowGroups.map((group) => {
+      const lanes: TimelineLane[] = [];
+      let run: TimelineLane[] = [];
+      const flush = () => {
+        const first = run[0]?.rows;
+        const last = run[run.length - 1]?.rows;
+        if (first && last) {
+          const range = first.from === last.to ? `${first.from}` : `${first.from}-${last.to}`;
+          lanes.push({
+            key: `${group.key}:open:${range}`,
+            label: first.from === last.to ? `Row ${first.from}` : `Rows ${first.from}–${last.to}`,
+            sub: "nothing planned",
+            subTone: "good",
+            bars: [],
+            trackCount: 1,
+            onLabelClick: () => openNew({ location_quadrant: first.quadrant, location_rows: range }),
+            labelHint: `Add a planting in quadrant ${first.quadrant}, row${first.from === last.to ? "" : "s"} ${range}`,
+          });
+        }
+        run = [];
+      };
+      for (const lane of group.lanes) {
+        const open = lane.rows && !lane.bars.some((b) => b.span.start <= win.end && b.span.end >= win.start);
+        if (open) run.push(lane);
+        else {
+          flush();
+          lanes.push(lane);
+        }
+      }
+      flush();
+      return { ...group, lanes };
+    });
+  }, [rowGroups, everyRow, win, openNew]);
+
+  const cropGroups = useMemo((): TimelineGroup[] => {
+    const byCrop = new Map<string, PlantingRow[]>();
+    for (const p of live) {
+      const key = p.crop_name.trim().toLowerCase();
+      byCrop.set(key, [...(byCrop.get(key) ?? []), p]);
+    }
+    const lanes = Array.from(byCrop.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, list]): TimelineLane => {
+        const gaps = supplyGaps(list);
+        const { bars, trackCount } = laneBars(list, (p) => p.variety ?? plantingWhereShort(p) ?? "");
+        return {
+          key,
+          label: list[0]!.crop_name,
+          sub: `${list.length} sowing${list.length === 1 ? "" : "s"}${gaps.length ? ` · ${gaps.length} gap${gaps.length === 1 ? "" : "s"}` : ""}`,
+          subTone: gaps.length > 0 ? "warn" : undefined,
+          bars,
+          trackCount,
+          gaps,
+        };
+      });
+    return lanes.length > 0 ? [{ key: "crops", label: "Crop", meta: `${lanes.length} planned`, lanes }] : [];
+  }, [live]);
+
+  const windowLabel = `${win.months[0]!.label} ${win.months[0]!.year} – ${win.months[win.months.length - 1]!.label} ${win.months[win.months.length - 1]!.year}`;
+  const step = winMonths === 12 ? 3 : 1;
+
+  return (
+    <div className="px-4 py-6 max-w-5xl mx-auto space-y-6">
+      {/* Stats */}
+      <div className="grid grid-cols-4 gap-2">
+        {[
+          { value: String(stats.inGround), label: "In the ground" },
+          { value: String(stats.inHarvest), label: "In harvest" },
+          { value: String(stats.due), label: stats.late > 0 ? `Due · ${stats.late} late` : "Due in 14 days", warn: stats.late > 0 },
+          { value: `${stats.freeRows}/${stats.totalRows}`, label: "Rows free" },
+        ].map((s) => (
+          <div key={s.label} className="card px-2 py-3 text-center">
+            <p className={cn("text-lg font-bold tabular-nums", s.warn ? "text-red-700" : "text-farm-dark")}>{s.value}</p>
+            <p className="text-[10px] leading-tight text-farm-muted mt-0.5">{s.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {!locationReady && (
+        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-700/15 rounded-xl px-4 py-3">
+          The row map switches on once migration 112 has run. Plantings can be added now; they will sit under
+          &ldquo;No location yet&rdquo; until then.
+        </p>
+      )}
+
+      <ComingUp actions={actions} plantings={byId} tasks={tasksSoon} todayIso={todayIso} onOpen={openEdit} onDone={markDone} />
+
+      {overlaps.length > 0 && (
+        <section className="rounded-xl border border-amber-700/20 bg-amber-50 px-4 py-3">
+          <h3 className="text-[11px] tracking-[0.18em] uppercase text-amber-800 font-semibold">
+            {overlaps.length} shared row{overlaps.length === 1 ? "" : "s"} — two crops, same days
+          </h3>
+          <ul className="mt-1.5 space-y-1">
+            {overlaps.slice(0, 4).map((o) => (
+              <li key={`${o.laneKey}-${o.a}-${o.b}`}>
+                <button type="button" onClick={() => openEdit(o.b)} className="text-left text-xs text-amber-900 hover:underline min-h-[32px]">
+                  {o.laneLabel}: {byId.get(o.a)?.crop_name} and {byId.get(o.b)?.crop_name}, {monthDay(o.span.start)} –{" "}
+                  {monthDay(o.span.end)}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {overlaps.length > 4 && <p className="mt-1 text-[11px] text-amber-800">+{overlaps.length - 4} more on the Rows view, outlined.</p>}
+        </section>
+      )}
+
+      {/* View switch + add */}
+      <div className="flex items-center gap-2">
+        <div className="flex-1 grid grid-cols-3 rounded-xl border border-farm-dark/10 bg-white p-1" role="tablist" aria-label="Calendar view">
+          {VIEWS.map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              role="tab"
+              aria-selected={view === v.key}
+              onClick={() => chooseView(v.key)}
+              className={cn(
+                "min-h-[40px] rounded-lg text-sm font-medium transition-colors",
+                view === v.key ? "bg-farm-green text-white" : "text-farm-muted hover:text-farm-dark",
+              )}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={() => openNew()} className="btn-primary inline-flex items-center gap-1.5 px-4">
+          <Plus className="w-4 h-4" /> Add
+        </button>
+      </div>
+
+      {view === "month" && (
+        <PlantingMonth
+          year={cursor.year}
+          month={cursor.month}
+          todayIso={todayIso}
+          events={events}
+          tasks={tasksByDate}
+          plantings={byId}
+          selected={selectedDay}
+          onSelect={setSelectedDay}
+          onPrev={() => {
+            setCursor((c) => shiftMonth(c.year, c.month, -1));
+            setSelectedDay(null);
+          }}
+          onNext={() => {
+            setCursor((c) => shiftMonth(c.year, c.month, 1));
+            setSelectedDay(null);
+          }}
+          onToday={() => {
+            setCursor({ year: todayYear, month: todayMonth });
+            setSelectedDay(todayIso);
+          }}
+          onOpen={openEdit}
+          onAdd={(date) => openNew({ sow_date: date })}
+        />
+      )}
+
+      {view !== "month" && (
+        <div className="bg-white rounded-2xl border border-farm-dark/5 shadow-sm overflow-hidden">
+          <div className="flex items-center justify-between px-2 py-2 border-b border-farm-dark/5 bg-farm-cream/40">
+            <button
+              type="button"
+              onClick={() => setWinStart((w) => shiftMonth(w.year, w.month, -step))}
+              aria-label="Earlier"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-farm-muted hover:text-farm-dark rounded-xl"
+            >
+              <ChevronLeft className="w-5 h-5" strokeWidth={2} />
+            </button>
+            <p className="font-display text-base text-farm-dark leading-none">{windowLabel}</p>
+            <button
+              type="button"
+              onClick={() => setWinStart((w) => shiftMonth(w.year, w.month, step))}
+              aria-label="Later"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-farm-muted hover:text-farm-dark rounded-xl"
+            >
+              <ChevronRight className="w-5 h-5" strokeWidth={2} />
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-3 px-3 py-1.5 border-b border-farm-dark/5">
+            <div className="inline-flex rounded-lg border border-farm-dark/10 p-0.5" role="group" aria-label="Months shown">
+              {([6, 12] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={winMonths === n}
+                  onClick={() => setWinMonths(n)}
+                  className={cn(
+                    "min-h-[32px] px-3 rounded-md text-xs font-medium",
+                    winMonths === n ? "bg-farm-cream text-farm-dark" : "text-farm-muted",
+                  )}
+                >
+                  {n} mo
+                </button>
+              ))}
+            </div>
+            {view === "rows" && (
+              <button
+                type="button"
+                aria-pressed={everyRow}
+                onClick={() => setEveryRow((v) => !v)}
+                className={cn(
+                  "min-h-[32px] px-3 rounded-lg border text-xs font-medium",
+                  everyRow ? "bg-farm-cream border-farm-dark/15 text-farm-dark" : "border-farm-dark/10 text-farm-muted",
+                )}
+              >
+                Every row
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setWinStart(shiftMonth(todayYear, todayMonth, -1))}
+              className="text-[10px] tracking-[0.18em] uppercase text-farm-green hover:underline min-h-[32px] px-1"
+            >
+              Today
+            </button>
+          </div>
+
+          {view === "crops" && cropGroups.length === 0 ? (
+            <p className="px-4 py-10 text-center text-sm text-farm-muted">
+              No plantings yet. Add the first one and its sowings line up here, with any break in harvest marked.
+            </p>
+          ) : (
+            <PlantingTimeline
+              groups={view === "rows" ? rowGroupsShown : cropGroups}
+              window={win}
+              todayIso={todayIso}
+              labelWidth={view === "rows" ? 112 : 124}
+              onBarClick={openEdit}
+            />
+          )}
+        </div>
+      )}
+
+      {view === "rows" && (
+        <p className="text-[11px] text-farm-muted leading-relaxed px-1">
+          Scroll sideways for later months. Tap a row&apos;s name to add a planting there. Rows with nothing planned in
+          these months fold into one line — &ldquo;Every row&rdquo; lists them one by one. A bar outlined in amber shares
+          its row with a different crop on the same days; sowings of the same crop sharing a row are left alone.
+        </p>
+      )}
+      {view === "crops" && cropGroups.length > 0 && (
+        <p className="text-[11px] text-farm-muted leading-relaxed px-1">
+          Scroll sideways for later months. A dashed red block is a stretch with no harvest between two sowings of the
+          same crop — the days the kitchen would need the substitute.
+        </p>
+      )}
+
+      {undated.length > 0 && (
+        <section>
+          <h3 className="text-[11px] tracking-[0.18em] uppercase text-farm-muted font-semibold mb-2">No dates yet</h3>
+          <ul className="bg-white rounded-2xl border border-farm-dark/5 shadow-sm divide-y divide-farm-dark/5 overflow-hidden">
+            {undated.map((p) => (
+              <li key={p.id}>
+                <button type="button" onClick={() => openEdit(p.id)} className="w-full min-h-[44px] px-4 py-2 text-left hover:bg-farm-cream/40">
+                  <span className="block text-sm text-farm-dark truncate">{plantingLabel(p)}</span>
+                  <span className="block text-[11px] text-farm-muted truncate">{plantingWhere(p) ?? "No location yet"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {sheet && (
+        <PlantingSheet
+          key={sheet.nonce}
+          mode={sheet.mode}
+          planting={sheet.planting}
+          defaults={sheet.defaults}
+          items={items}
+          todayIso={todayIso}
+          locationReady={locationReady}
+          onClose={() => setSheet(null)}
+          onSaved={handleSaved}
+          onDeleted={(id) => {
+            setRows((prev) => prev.filter((p) => p.id !== id));
+            setSheet(null);
+          }}
+          onCopy={(planting) => setSheet({ mode: "new", planting, nonce: Date.now() })}
+        />
+      )}
+    </div>
+  );
+}
