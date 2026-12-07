@@ -10,14 +10,20 @@ import {
   buildLaneGroups,
   comingUp,
   eventsByDate,
+  feetText,
   fieldSpan,
-  findRowOverlaps,
+  findRowOverflows,
   freeRowsOn,
   harvestWindow,
   hasKnownEnd,
   matchesFilter,
   packTracks,
   placeOptions,
+  quadrantFill,
+  rowUseOn,
+  rowsByQuadrant,
+  rowsWithRoom,
+  spanGeometry,
   plantingLabel,
   plantingSegments,
   plantingSpan,
@@ -27,9 +33,10 @@ import {
   timelineWindow,
   yearOptions,
 } from "@/lib/planting-calendar";
-import type { DateSpan, FrostDates, MilestoneKind, PlantingFilter, PlantingRow } from "@/lib/planting-calendar";
+import type { DateSpan, FieldLayout, FrostDates, MilestoneKind, PlantingFilter, PlantingRow } from "@/lib/planting-calendar";
 import { addDaysISO, cn } from "@/lib/utils";
 import { ComingUp } from "./ComingUp";
+import { FieldLayoutSettings } from "./FieldLayoutSettings";
 import { FrostSettings } from "./FrostSettings";
 import { PlantingFilters } from "./PlantingFilters";
 import { PlantingList } from "./PlantingList";
@@ -60,6 +67,8 @@ interface Props {
   todayIso: string;
   /** First and last frost (MM-DD) for the band on the timelines. */
   frost: FrostDates;
+  /** Rows per quadrant and row length. */
+  layout: FieldLayout;
   /** False until migration 112 (quadrant / rows on plantings) has run. */
   locationReady: boolean;
 }
@@ -125,10 +134,19 @@ function laneBars(
  * Saves update local state from the API response — no page reload, which
  * matters on a phone in the field.
  */
-export function PlantingCalendar({ initialPlantings, items, fieldTasks, todayIso, frost: initialFrost, locationReady }: Props) {
+export function PlantingCalendar({
+  initialPlantings,
+  items,
+  fieldTasks,
+  todayIso,
+  frost: initialFrost,
+  layout: initialLayout,
+  locationReady,
+}: Props) {
   const [rows, setRows] = useState<PlantingRow[]>(initialPlantings);
   const [filter, setFilter] = useState<PlantingFilter>(NO_FILTER);
   const [frost, setFrost] = useState<FrostDates>(initialFrost);
+  const [layout, setLayout] = useState<FieldLayout>(initialLayout);
   const [view, setView] = useState<View>("month");
   const todayYear = Number(todayIso.slice(0, 4));
   const todayMonth = Number(todayIso.slice(5, 7));
@@ -160,9 +178,15 @@ export function PlantingCalendar({ initialPlantings, items, fieldTasks, todayIso
   // ── Derived ──────────────────────────────────────────────────────────
   const live = useMemo(() => rows.filter((p) => p.status !== "cancelled"), [rows]);
   const byId = useMemo(() => new Map(rows.map((p) => [p.id, p])), [rows]);
-  const laneGroups = useMemo(() => buildLaneGroups(live), [live]);
-  const overlaps = useMemo(() => findRowOverlaps(live, laneGroups), [live, laneGroups]);
+  const laneGroups = useMemo(() => buildLaneGroups(live, rowsByQuadrant(layout)), [live, layout]);
+  // Rows with more booked than they are long (or, with no feet on record, two crops on the same days).
+  const overflows = useMemo(() => findRowOverflows(live, laneGroups, layout), [live, laneGroups, layout]);
   const freeToday = useMemo(() => freeRowsOn(live, laneGroups, todayIso), [live, laneGroups, todayIso]);
+  const useToday = useMemo(() => rowUseOn(live, laneGroups, layout, todayIso), [live, laneGroups, layout, todayIso]);
+  const findRows = useCallback(
+    (span: DateSpan, feet: number | null, excludeId?: string) => rowsWithRoom(live, laneGroups, layout, span, feet, excludeId),
+    [live, laneGroups, layout],
+  );
   const actions = useMemo(() => comingUp(live, todayIso, HORIZON_DAYS), [live, todayIso]);
   const filtering = activeFilterCount(filter) > 0;
   const shown = useMemo(
@@ -269,16 +293,24 @@ export function PlantingCalendar({ initialPlantings, items, fieldTasks, todayIso
 
   // ── Timeline lanes ───────────────────────────────────────────────────
   const rowGroups = useMemo((): TimelineGroup[] => {
-    const shared = new Set(overlaps.flatMap((o) => [`${o.laneKey}|${o.a}`, `${o.laneKey}|${o.b}`]));
+    const shared = new Set(overflows.flatMap((o) => o.plantingIds.map((id) => `${o.laneKey}|${id}`)));
+    const over = new Set(overflows.map((o) => o.laneKey));
     return laneGroups.map((group) => {
       const quadrant = /^q\d+$/.test(group.key) ? Number(group.key.slice(1)) : null;
       const lanes = group.lanes.map((lane): TimelineLane => {
         const list = lane.plantingIds.flatMap((id) => (shownIds.has(id) ? (byId.get(id) ?? []) : []));
         const { bars, trackCount } = laneBars(list, plantingLabel, (p) => shared.has(`${lane.key}|${p.id}`));
         const rowNumber = lane.isRow ? Number(lane.key.split(":r")[1]) : null;
+        const use = useToday[lane.key];
         return {
           key: lane.key,
           label: lane.label,
+          sub: over.has(lane.key)
+            ? "over its length"
+            : use?.rowFeet
+              ? `${feetText(use.used)} of ${feetText(use.rowFeet)} ft`
+              : undefined,
+          subTone: over.has(lane.key) ? "warn" : undefined,
           rows: quadrant && rowNumber ? { quadrant, from: rowNumber, to: rowNumber } : undefined,
           bars,
           trackCount,
@@ -294,10 +326,18 @@ export function PlantingCalendar({ initialPlantings, items, fieldTasks, todayIso
         key: group.key,
         label: group.label,
         meta: rowCount > 0 ? `${freeToday[group.key] ?? 0}/${rowCount} free today` : undefined,
+        // The band under the ruler: how much of the quadrant's row feet is in use, week by week.
+        fill:
+          rowCount > 0
+            ? quadrantFill(live, group, layout, win).flatMap((s, i, all) => {
+                const g = spanGeometry({ start: s.date, end: addDaysISO(all[i + 1]?.date ?? addDaysISO(win.end, 1), -1) }, win);
+                return g && s.share > 0 ? [{ ...g, share: s.share }] : [];
+              })
+            : undefined,
         lanes,
       };
     });
-  }, [laneGroups, overlaps, byId, shownIds, freeToday, openNew]);
+  }, [laneGroups, overflows, byId, shownIds, freeToday, useToday, live, layout, win, openNew]);
 
   /**
    * Fifty-five rows is a long scroll on a phone, so runs of rows with nothing
@@ -393,22 +433,31 @@ export function PlantingCalendar({ initialPlantings, items, fieldTasks, todayIso
 
       <ComingUp actions={actions} plantings={byId} tasks={tasksSoon} todayIso={todayIso} onOpen={openEdit} onDone={markDone} />
 
-      {overlaps.length > 0 && (
+      {overflows.length > 0 && (
         <section className="rounded-xl border border-amber-700/20 bg-amber-50 px-4 py-3">
           <h3 className="text-[11px] tracking-[0.18em] uppercase text-amber-800 font-semibold">
-            {overlaps.length} shared row{overlaps.length === 1 ? "" : "s"} — two crops, same days
+            {overflows.length} row{overflows.length === 1 ? "" : "s"} with more booked than fits
           </h3>
           <ul className="mt-1.5 space-y-1">
-            {overlaps.slice(0, 4).map((o) => (
-              <li key={`${o.laneKey}-${o.a}-${o.b}`}>
-                <button type="button" onClick={() => openEdit(o.b)} className="text-left text-xs text-amber-900 hover:underline min-h-[32px]">
-                  {o.laneLabel}: {byId.get(o.a)?.crop_name} and {byId.get(o.b)?.crop_name}, {monthDay(o.span.start)} –{" "}
-                  {monthDay(o.span.end)}
-                </button>
-              </li>
-            ))}
+            {overflows.slice(0, 4).map((o) => {
+              const crops = Array.from(new Set(o.plantingIds.map((id) => byId.get(id)?.crop_name).filter(Boolean)));
+              const last = o.plantingIds[o.plantingIds.length - 1];
+              return (
+                <li key={o.laneKey}>
+                  <button
+                    type="button"
+                    onClick={() => last && openEdit(last)}
+                    className="text-left text-xs text-amber-900 hover:underline min-h-[32px]"
+                  >
+                    {o.laneLabel}:{" "}
+                    {o.rowFeet ? `${feetText(o.used)} ft booked in a ${feetText(o.rowFeet)} ft row` : "two crops on the same days"},{" "}
+                    {monthDay(o.span.start)} – {monthDay(o.span.end)} ({crops.join(", ")})
+                  </button>
+                </li>
+              );
+            })}
           </ul>
-          {overlaps.length > 4 && <p className="mt-1 text-[11px] text-amber-800">+{overlaps.length - 4} more on the Rows view, outlined.</p>}
+          {overflows.length > 4 && <p className="mt-1 text-[11px] text-amber-800">+{overflows.length - 4} more on the Rows view, outlined.</p>}
         </section>
       )}
 
@@ -559,8 +608,10 @@ export function PlantingCalendar({ initialPlantings, items, fieldTasks, todayIso
       {view === "rows" && (
         <p className="text-[11px] text-farm-muted leading-relaxed px-1">
           Scroll sideways for later months. Tap a row&apos;s name to add a planting there. Rows with nothing planned in
-          these months fold into one line — &ldquo;Every row&rdquo; lists them one by one. A bar outlined in amber shares
-          its row with a different crop on the same days; sowings of the same crop sharing a row are left alone.
+          these months fold into one line — &ldquo;Every row&rdquo; lists them one by one. Under a row&apos;s name is how
+          much of it is taken today. A bar outlined in amber is in a row with more feet booked than the row has; with no
+          feet entered a planting counts as the whole row. The green band under each quadrant&apos;s months shows how
+          full its rows are, week by week.
         </p>
       )}
       {view === "crops" && cropGroups.length > 0 && (
@@ -576,6 +627,7 @@ export function PlantingCalendar({ initialPlantings, items, fieldTasks, todayIso
             numbers under the months are week numbers.
           </p>
           <FrostSettings frost={frost} onSaved={setFrost} />
+          {view === "rows" && <FieldLayoutSettings layout={layout} onSaved={setLayout} />}
         </>
       )}
 
@@ -604,6 +656,8 @@ export function PlantingCalendar({ initialPlantings, items, fieldTasks, todayIso
           items={items}
           todayIso={todayIso}
           frost={frost}
+          layout={layout}
+          findRows={findRows}
           locationReady={locationReady}
           onClose={() => setSheet(null)}
           onSaved={handleSaved}

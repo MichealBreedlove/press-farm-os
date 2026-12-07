@@ -42,6 +42,8 @@ export interface TimelineGroup {
   key: string;
   label: string;
   meta?: string;
+  /** How full the group's rows are along the window: a strip under the ruler, darker = fuller. */
+  fill?: { left: number; width: number; share: number }[];
   lanes: TimelineLane[];
 }
 
@@ -150,6 +152,17 @@ export function PlantingTimeline({
                         </div>
                       ))}
                     </div>
+                    {group.fill && (
+                      <div className="relative h-1.5 bg-farm-dark/[0.04]" aria-hidden="true">
+                        {group.fill.map((f) => (
+                          <span
+                            key={f.left}
+                            className="absolute inset-y-0 bg-farm-green"
+                            style={{ left: pct(f.left), width: pct(f.width), opacity: 0.15 + 0.75 * f.share }}
+                          />
+                        ))}
+                      </div>
+                    )}
                     <div className="relative h-3.5" aria-hidden="true">
                       {weeks.map((w, i) => (
                         <span

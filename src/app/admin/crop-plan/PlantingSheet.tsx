@@ -13,6 +13,8 @@ import {
   applyMilestone,
   diffDays,
   expandSuccession,
+  feetText,
+  fieldSpan,
   inFrost,
   isIsoDate,
   nextAction,
@@ -21,7 +23,7 @@ import {
   plantingLabel,
   replan,
 } from "@/lib/planting-calendar";
-import type { FrostDates, PlanAnchor, PlanDraft, PlanField, PlantingRow, PlantingStatus } from "@/lib/planting-calendar";
+import type { DateSpan, FieldLayout, FrostDates, PlanAnchor, PlanDraft, PlanField, PlantingRow, PlantingStatus, RowRoom } from "@/lib/planting-calendar";
 import { chipClass, monthDay, relativeDays, shortDate } from "./format";
 import type { CatalogItem, SheetDefaults } from "./types";
 
@@ -33,6 +35,9 @@ interface Props {
   items: CatalogItem[];
   todayIso: string;
   frost: FrostDates;
+  layout: FieldLayout;
+  /** Numbered rows with room for `feet` (null = a whole row) through `span`, leaving out the planting being edited. */
+  findRows: (span: DateSpan, feet: number | null, excludeId?: string) => RowRoom[];
   /** False until migration 112 has run — the quadrant / rows fields are then left out. */
   locationReady: boolean;
   onClose: () => void;
@@ -49,6 +54,8 @@ interface FormState extends PlanDraft {
   termination_date: string;
   where: TaskLocation | null;
   area: string;
+  /** Feet of each row it takes; "" = the whole row. */
+  bedFeet: string;
   quantity: string;
   quantity_unit: string;
   status: PlantingStatus;
@@ -92,6 +99,7 @@ function blankForm(todayIso: string, defaults?: SheetDefaults): FormState {
       ? { location_place: "farm", location_quadrant: defaults.location_quadrant, location_rows: defaults.location_rows ?? null }
       : null,
     area: "",
+    bedFeet: "",
     quantity: "",
     quantity_unit: "rows",
     status: "planned",
@@ -129,6 +137,7 @@ function formFromPlanting(p: PlantingRow): FormState {
         ? { location_place: place, location_quadrant: p.location_quadrant, location_rows: p.location_rows }
         : null,
     area: p.location ?? "",
+    bedFeet: typeof p.bed_feet === "number" && p.bed_feet > 0 ? feetText(p.bed_feet) : "",
     quantity: p.quantity === null || p.quantity === undefined ? "" : String(p.quantity),
     quantity_unit: p.quantity_unit ?? "rows",
     status: (STATUS_CHOICES as string[]).includes(p.status ?? "") ? (p.status as PlantingStatus) : "planned",
@@ -154,6 +163,8 @@ function toPayload(f: FormState, locationReady: boolean): Record<string, unknown
     quantity: f.quantity === "" ? null : Number(f.quantity),
     quantity_unit: f.quantity_unit,
     location: f.area,
+    // Only a planting in numbered rows has feet of row to count.
+    bed_feet: f.where?.location_quadrant && Number(f.bedFeet) > 0 ? Number(f.bedFeet) : null,
     status: f.status,
     notes: f.notes,
   };
@@ -182,6 +193,8 @@ export function PlantingSheet({
   items,
   todayIso,
   frost,
+  layout,
+  findRows,
   locationReady,
   onClose,
   onSaved,
@@ -237,6 +250,37 @@ export function PlantingSheet({
   // Tender summer crops are often picked until the first frost ends them.
   const frostEnd =
     isIsoDate(form.harvest_start) && !inFrost(form.harvest_start, frost) ? nextFirstFrost(form.harvest_start, frost) : null;
+
+  // ── Room in the rows ──────────────────────────────────────────────
+  const [showRows, setShowRows] = useState(false);
+  const quadrant = form.where?.location_quadrant ?? null;
+  const rowLength = quadrant ? (layout.quadrants[quadrant]?.rowFeet ?? null) : null;
+  const feetWanted = Number(form.bedFeet) > 0 ? Number(form.bedFeet) : null;
+  /** The days it is in the ground, as the dates on the form have it. */
+  const groundSpan = fieldSpan({
+    id: planting?.id ?? "draft",
+    crop_name: form.crop_name,
+    variety: null,
+    category: null,
+    item_id: null,
+    status: form.status,
+    planting_stock: null,
+    sow_date: form.sow_date || null,
+    transplant_date: form.transplant ? form.transplant_date : null,
+    harvest_start: form.harvest_start,
+    harvest_end: form.harvest_end,
+    termination_date: form.termination_date || null,
+    days_to_maturity: form.daysToMaturity || null,
+    quantity: null,
+    quantity_unit: null,
+    location: null,
+    location_place: null,
+    location_quadrant: null,
+    location_rows: null,
+    notes: null,
+  });
+  const roomyRows = showRows && groundSpan ? findRows(groundSpan, feetWanted, planting?.id) : [];
+  const roomyShown = quadrant ? roomyRows.filter((r) => r.quadrant === quadrant) : roomyRows;
 
   const pickedItem = form.item_id ? items.find((i) => i.id === form.item_id) : undefined;
   const suggestions = useMemo(() => {
@@ -574,6 +618,81 @@ export function PlantingSheet({
               <p className="text-xs text-amber-800 bg-amber-50 border border-amber-700/15 rounded-lg px-3 py-2">
                 Quadrant and row fields switch on once migration 112 has run. Until then, describe the spot below.
               </p>
+            )}
+            {locationReady && form.where?.location_place === "farm" && (
+              <div className="space-y-3">
+                {quadrant && (
+                  <div>
+                    <label className="form-label" htmlFor="pc-feet">
+                      Feet of each row <span className="normal-case tracking-normal text-farm-muted">· optional</span>
+                    </label>
+                    <input
+                      id="pc-feet"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={rowLength ?? 500}
+                      step={0.5}
+                      value={form.bedFeet}
+                      onChange={(e) => set({ bedFeet: e.target.value })}
+                      placeholder={rowLength ? `Whole row (${feetText(rowLength)} ft)` : "Whole row"}
+                      className="input-field"
+                    />
+                    <p className="mt-1 text-[11px] text-farm-muted leading-snug">
+                      Leave empty when it fills the row. With feet entered, other crops can share the row until it is full.
+                    </p>
+                  </div>
+                )}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowRows((v) => !v)}
+                    aria-expanded={showRows}
+                    className="min-h-[44px] px-3 rounded-md border border-pf-master-gold/30 text-sm text-farm-dark hover:bg-farm-cream"
+                  >
+                    {showRows ? "Hide rows with room" : "Find a row with room"}
+                  </button>
+                  {showRows && (
+                    <div className="mt-2">
+                      {!groundSpan ? (
+                        <p className="text-xs text-farm-muted">Set the dates first, so the rows can be checked for those days.</p>
+                      ) : roomyShown.length === 0 ? (
+                        <p className="text-xs text-amber-800">
+                          No row{quadrant ? ` in quadrant ${quadrant}` : ""} has {feetWanted ? `${feetText(feetWanted)} ft` : "a whole row"} free for{" "}
+                          {monthDay(groundSpan.start)} – {monthDay(groundSpan.end)}.
+                          {quadrant ? " Clear the quadrant to look across the whole field." : ""}
+                        </p>
+                      ) : (
+                        <>
+                          <p className="text-[11px] text-farm-muted mb-1.5">
+                            Free for {monthDay(groundSpan.start)} – {monthDay(groundSpan.end)}
+                            {quadrant ? `, quadrant ${quadrant}` : ""}. Tap one to use it.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {roomyShown.slice(0, 12).map((r) => (
+                              <button
+                                key={r.laneKey}
+                                type="button"
+                                onClick={() => {
+                                  set({ where: { location_place: "farm", location_quadrant: r.quadrant, location_rows: String(r.row) } });
+                                  setShowRows(false);
+                                }}
+                                className={chipClass(false)}
+                              >
+                                Q{r.quadrant} · Row {r.row}
+                                {r.free !== null && <span className="ml-1 text-farm-muted font-normal">{feetText(r.free)} ft</span>}
+                              </button>
+                            ))}
+                          </div>
+                          {roomyShown.length > 12 && (
+                            <p className="mt-1 text-[11px] text-farm-muted">+{roomyShown.length - 12} more rows have room.</p>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
             {(!locationReady || farmNoQuadrant || form.area) && (
               <div>

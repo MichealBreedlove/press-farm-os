@@ -22,6 +22,8 @@ const SETTINGS_KEYS = new Set([
   // Planting Calendar — first / last frost, written MM-DD (read by frostFromSettings)
   "frost_first",
   "frost_last",
+  // Planting Calendar — rows per quadrant and row length, JSON (read by parseFieldLayout)
+  "field_layout",
 ]);
 
 export async function GET() {

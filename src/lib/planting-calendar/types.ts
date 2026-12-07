@@ -23,6 +23,8 @@ export interface PlantingRow {
   days_to_maturity: number | null;
   quantity: number | null;
   quantity_unit: string | null;
+  /** Feet of EACH of its rows the planting takes; null / absent = the whole row. */
+  bed_feet?: number | null;
   /** Free-text spot for ground outside the numbered rows ("Garlic field", "Back wall"). */
   location: string | null;
   location_place: string | null;

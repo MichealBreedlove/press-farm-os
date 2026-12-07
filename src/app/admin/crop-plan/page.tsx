@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
-import { frostFromSettings, isPlantingTask } from "@/lib/planting-calendar";
+import { frostFromSettings, isPlantingTask, parseFieldLayout } from "@/lib/planting-calendar";
 import type { PlantingRow } from "@/lib/planting-calendar";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { CropRecommendations } from "./CropRecommendations";
@@ -64,7 +64,7 @@ export default async function PlantingCalendarPage() {
     // the calendar leaves the quadrant / rows fields out of what it saves.
     admin.from("plantings").select("location_place").limit(1),
     // First / last frost for the band on the timelines; defaults apply until they are saved.
-    admin.from("farm_settings").select("key, value").in("key", ["frost_first", "frost_last"]),
+    admin.from("farm_settings").select("key, value").in("key", ["frost_first", "frost_last", "field_layout"]),
   ]);
 
   const locationReady = !locationProbe.error;
@@ -139,6 +139,7 @@ export default async function PlantingCalendarPage() {
         fieldTasks={fieldTasks}
         todayIso={today}
         frost={frostFromSettings(frostRes.data)}
+        layout={parseFieldLayout(frostRes.data?.find((r) => r.key === "field_layout")?.value)}
         locationReady={locationReady}
       />
       <CropRecommendations />
