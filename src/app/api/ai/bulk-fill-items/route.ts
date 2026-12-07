@@ -7,7 +7,8 @@ import { draftItemContent, type DraftItemOutput } from "@/lib/anthropic/draft-it
 
 // Per-batch ceiling. Vercel Pro caps at 60s by default; with up to 8
 // parallel Haiku calls each averaging ~2s, 30 items per batch fits
-// comfortably even with retries.
+// comfortably even with retries. (The ~2s figure was measured on Haiku 4.5;
+// Haiku 5.5 runs these at low effort to stay near it — not re-measured.)
 const MAX_BATCH = 30;
 const CONCURRENCY = 8;
 
@@ -49,7 +50,7 @@ interface ResultEntry {
  * POST /api/ai/bulk-fill-items
  *
  * Admin-only. Takes a batch of item IDs, drafts content for each via
- * Claude Haiku 4.5 in parallel (capped concurrency), and applies the
+ * Claude Haiku (`HAIKU_MODEL`) in parallel (capped concurrency), and applies the
  * draft to ONLY the empty fields on each item — never overwrites
  * admin-entered values. Returns a per-item result list.
  *

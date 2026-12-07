@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
+import { HAIKU_LABEL } from "@/lib/anthropic/models";
 
 interface Target {
   id: string;
@@ -128,7 +129,7 @@ export function BulkFillClient({
         <div className="px-5 py-4 bg-pf-master-violet/[0.04] border-b border-pf-master-violet/10">
           <p className="section-eyebrow text-pf-master-violet">Bulk AI Fill</p>
           <p className="text-xs text-farm-muted mt-1 leading-snug">
-            Runs Claude Haiku 4.5 on every item with at least one empty content field, filling chef notes, growing notes, season note, days to maturity, sun, sow method, sow depth, and plant spacing. Only fills empty fields — admin-entered values are never overwritten. Calibrated to Johnny&apos;s Selected Seeds standards.
+            Runs {HAIKU_LABEL} on every item with at least one empty content field, filling chef notes, growing notes, season note, days to maturity, sun, sow method, sow depth, and plant spacing. Only fills empty fields — admin-entered values are never overwritten. Calibrated to Johnny&apos;s Selected Seeds standards.
           </p>
         </div>
         <div className="px-5 py-4 grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -176,7 +177,7 @@ export function BulkFillClient({
             </>
           )}
           <p className="text-[11px] text-farm-muted ml-auto">
-            ~30 items per request · Haiku 4.5
+            ~30 items per request · {HAIKU_LABEL}
           </p>
         </div>
       </div>

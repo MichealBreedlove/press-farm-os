@@ -158,7 +158,8 @@ export async function POST(req: NextRequest) {
   // that gets killed when the serverless function returns — confirmed in
   // prod testing 2026-05-27, messages were stuck in extraction_status='pending'
   // until manually re-run. Next.js 14 has no `after()` so we just block on
-  // the LLM call. Haiku 4.5 typically returns in ~3s, well under maxDuration:60
+  // the LLM call. Haiku typically returns in ~3s (timed on Haiku 4.5; not
+  // re-timed since the move to Haiku 5.5), well under maxDuration:60
   // and Resend's webhook timeout. Catch errors so a failed extraction never
   // turns into a webhook 500 (Resend would retry and we'd double-upsert).
   // Only runs on the first ingest; idempotent retries skip if already processed.

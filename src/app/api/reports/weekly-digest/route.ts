@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
 import { ADMIN_EMAIL } from "@/lib/constants";
-import { getAnthropicClient } from "@/lib/anthropic/client";
+import { getAnthropicClient, HAIKU_MODEL } from "@/lib/anthropic/client";
 import WeeklyDigest from "@/emails/weekly-digest";
 import { formatCurrency } from "@/lib/utils";
 import { readFarmSettings, upsertFarmSetting } from "@/lib/weekly-update";
@@ -252,9 +252,9 @@ async function sendDigest({ isCron }: { isCron: boolean }) {
 
 /**
  * Generate a 2-4 sentence intro paragraph for the weekly digest using
- * Claude Haiku 4.5. Returns "" on any failure — missing API key, network
- * error, malformed response — so the digest is never blocked by AI. Cron
- * runs weekly so cost is negligible (~$0.005/week).
+ * Claude Haiku (`HAIKU_MODEL`). Returns "" on any failure — missing API key,
+ * network error, malformed response, a refusal — so the digest is never
+ * blocked by AI. Cron runs weekly so cost is negligible.
  */
 async function draftDigestIntro(input: {
   start: string;
@@ -301,8 +301,12 @@ Write a single paragraph, 2 to 4 sentences. Restrained, factual, editorial tone 
 
   try {
     const response = await client.messages.create({
-      model: "claude-haiku-4-5",
-      max_tokens: 400,
+      model: HAIKU_MODEL,
+      // Haiku 5.5 thinks by default and thinking counts against this cap, so
+      // a 400-token limit could end before the paragraph starts. Low effort
+      // keeps a short note quick; the limit is headroom, not a target.
+      max_tokens: 2048,
+      output_config: { effort: "low" },
       system: SYSTEM,
       messages: [
         {

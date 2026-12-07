@@ -2,8 +2,10 @@
  * LLM extraction of item requests from inbound chef replies.
  *
  * Strategy:
- *   - Claude Haiku 4.5 (claude-haiku-4-5-20251001) via @anthropic-ai/sdk.
- *   - Tool-use output (not freeform) so we get a typed JSON array back.
+ *   - Claude Haiku (`HAIKU_MODEL`, Haiku 5.5) via @anthropic-ai/sdk.
+ *   - Tool-use output (not freeform) so we get a typed JSON array back. The
+ *     tool is forced, which Haiku 5.5 accepts: the reply starts with the
+ *     tool call and carries no thinking block.
  *   - Prompt-cache the system prompt + item catalog. Reply body is the only
  *     uncached chunk per call. At Press Farm's volume (<10/week) this keeps
  *     cost in single-digit cents/month and latency snappy.
@@ -24,9 +26,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { proposeTaskSchedules } from "./task-schedule";
+import { HAIKU_MODEL } from "@/lib/anthropic/models";
 
-const MODEL = "claude-haiku-4-5-20251001";
-const MAX_TOKENS = 1024;
+const MODEL = HAIKU_MODEL;
+// Haiku 5.5 counts about 30% more tokens for the same text than Haiku 4.5
+// did; a tool call cut off at the limit is lost, so the cap is doubled.
+const MAX_TOKENS = 2048;
 
 const SYSTEM_PROMPT = `You extract item requests from chef replies to Press Farm, a small farm in Yountville CA that grows produce + edible flowers for Napa Valley restaurants.
 

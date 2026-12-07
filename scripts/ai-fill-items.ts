@@ -199,10 +199,13 @@ async function draftItem(item: Item): Promise<DraftResult> {
     .join("\n");
 
   const response = await anthropic.messages.create({
-    model: "claude-haiku-4-5",
-    max_tokens: 1024,
+    // Keep in step with HAIKU_MODEL in src/lib/anthropic/models.ts (same
+    // settings as draftItemContent: low effort, room for default thinking).
+    model: "claude-haiku-5-5",
+    max_tokens: 4096,
     system: SYSTEM_PROMPT,
     output_config: {
+      effort: "low",
       format: {
         type: "json_schema",
         schema: OUTPUT_SCHEMA as any,

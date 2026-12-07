@@ -290,7 +290,7 @@ export function ItemForm({ item, parentCandidates, hasChildren, prefillFromParen
       {/* AI suggest — drafts chef notes, growing notes, season note, and
           growing-condition fields from the name/variety/color/category.
           Only fills empty fields, so existing admin edits are never
-          overwritten. Powered by Claude Haiku 4.5; gracefully no-ops if
+          overwritten. Powered by Claude Haiku (HAIKU_MODEL); gracefully no-ops if
           ANTHROPIC_API_KEY isn't set on the server. */}
       <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-pf-master-violet/[0.05] border border-pf-master-violet/15">
         <div className="flex-1 min-w-0">

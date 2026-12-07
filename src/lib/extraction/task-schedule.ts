@@ -2,7 +2,7 @@
  * LLM-proposed task schedule for inbound chef requests.
  *
  * Runs after extractItemRequests has written suggestions. For each
- * suggestion linked to this inbound message, ask Haiku 4.5 to propose a
+ * suggestion linked to this inbound message, ask Haiku (`HAIKU_MODEL`) to propose a
  * growing schedule (sow / transplant / harvest dates as day offsets from
  * today) given the email body + matched catalog data.
  *
@@ -21,9 +21,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { InboxTaskDraftScheduleItem } from "@/types/database";
+import { HAIKU_MODEL } from "@/lib/anthropic/models";
 
-const MODEL = "claude-haiku-4-5-20251001";
-const MAX_TOKENS = 1024;
+const MODEL = HAIKU_MODEL;
+// Same reason as item-requests.ts: more tokens for the same text on Haiku
+// 5.5, and a truncated tool call is a lost draft.
+const MAX_TOKENS = 2048;
 
 const SYSTEM_PROMPT = `You propose a planting / growing schedule for Press Farm in Yountville CA, a small farm growing produce + edible flowers for Napa Valley restaurants.
 

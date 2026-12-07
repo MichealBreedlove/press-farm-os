@@ -20,7 +20,7 @@ interface DraftRequest {
  * POST /api/ai/draft-item-content
  *
  * Admin-only. Generates a starter draft of chef notes, growing notes, and
- * growing-condition fields for a new item using Claude Haiku 4.5. The
+ * growing-condition fields for a new item using Claude Haiku (`HAIKU_MODEL`). The
  * client overlays the result onto only the empty fields of the form, so
  * admin edits are never overwritten.
  */

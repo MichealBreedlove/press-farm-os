@@ -1,6 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { CATEGORY_LABELS } from "@/lib/constants";
 import type { ItemCategory } from "@/types";
+import { HAIKU_MODEL } from "@/lib/anthropic/models";
 
 // JSON Schema for the structured output. Empty strings signal "model
 // doesn't know / doesn't apply" so the client can treat them as "skip"
@@ -97,7 +98,7 @@ export interface DraftItemOutput {
 }
 
 /**
- * Single-item drafter. Calls Claude Haiku 4.5 with the structured
+ * Single-item drafter. Calls Claude Haiku (`HAIKU_MODEL`) with the structured
  * output schema and returns the parsed result. Throws on any failure
  * — caller decides how to handle. The single-item route surfaces the
  * error to the form; the bulk-fill route catches and records per-item
@@ -124,10 +125,14 @@ export async function draftItemContent(
     .join("\n");
 
   const response = await client.messages.create({
-    model: "claude-haiku-4-5",
-    max_tokens: 1024,
+    model: HAIKU_MODEL,
+    // Haiku 5.5 thinks by default and thinking counts against this cap; a
+    // reply cut short is JSON that will not parse. Low effort keeps the bulk
+    // fill (30 items a request, 60 s budget) quick.
+    max_tokens: 4096,
     system: DRAFT_ITEM_SYSTEM_PROMPT,
     output_config: {
+      effort: "low",
       format: {
         type: "json_schema",
         schema: DRAFT_ITEM_SCHEMA as any,

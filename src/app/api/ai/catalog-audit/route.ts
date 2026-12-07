@@ -4,8 +4,9 @@ import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAnthropicClient, ANTHROPIC_KEY_MISSING_ERROR, OPUS_MODEL } from "@/lib/anthropic/client";
 
-// Catalog audit on Opus 4.7 with adaptive thinking on ~289 items can take
-// 60-90 seconds. Vercel Pro caps at 300s; we set 120 to leave headroom.
+// Catalog audit on Opus with adaptive thinking on ~289 items can take
+// 60-90 seconds (timed on Opus 4.7; not re-timed on Opus 5.5). Vercel Pro
+// caps at 300s; we set 120 to leave headroom.
 export const maxDuration = 120;
 
 const SYSTEM_PROMPT = `You are a catalog hygienist for Press Farm, a small organic farm in Yountville, California (Napa Valley, USDA zone 9b) growing produce, herbs, flowers, and microgreens for high-end restaurants. Their item catalog has accumulated inconsistencies over time — possible near-duplicates, sub-parts of one crop spread across multiple loose entries, slight name variations.
@@ -60,7 +61,7 @@ interface CatalogItem {
 /**
  * POST /api/ai/catalog-audit
  *
- * Admin-only. Reads the full active catalog and asks Claude Opus 4.7 to
+ * Admin-only. Reads the full active catalog and asks Claude Opus (`OPUS_MODEL`) to
  * suggest near-duplicates to merge and parent/child groupings — calibrated
  * to Johnny's Selected Seeds standards. Returns the model's markdown
  * report. Pure suggestion — applies nothing on its own.

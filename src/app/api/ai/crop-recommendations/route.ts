@@ -5,9 +5,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { getAnthropicClient, ANTHROPIC_KEY_MISSING_ERROR, OPUS_MODEL } from "@/lib/anthropic/client";
 
-// Vercel function timeout — Opus 4.7 with adaptive thinking can take 30-50s
-// for strategic analysis of a year of farm data, so we lift the default 10s
-// limit. Requires Vercel Pro tier or higher.
+// Vercel function timeout — Opus with adaptive thinking can take 30-50s
+// for strategic analysis of a year of farm data (timed on Opus 4.7; not
+// re-timed on Opus 5.5), so we lift the default 10s limit. Requires Vercel
+// Pro tier or higher.
 export const maxDuration = 60;
 
 const SYSTEM_PROMPT = `You are an experienced market gardener and agricultural advisor for Press Farm, a small organic farm in Yountville, California (Napa Valley, USDA zone 9b, Mediterranean climate). The farm grows produce, herbs, flowers, and microgreens for high-end Napa restaurants — primarily Press and Under-Study — plus a Press Bar cocktail program and seasonal events work.
@@ -62,7 +63,7 @@ interface AggregatedItem {
  *
  * Admin-only. Pulls the last 12 months of deliveries, expenses, and the
  * current crop plan; summarizes them; sends the summary to Claude Opus
- * 4.7 with adaptive thinking for strategic recommendations on what to
+ * (`OPUS_MODEL`) with adaptive thinking for strategic recommendations on what to
  * plant next season. Returns the model's markdown response.
  */
 export async function POST(_request: Request) {
