@@ -38,7 +38,7 @@ export default async function PlantingCalendarPage() {
   const admin = createAdminClient();
   const today = todayPacific();
 
-  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people] = await Promise.all([
+  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people, notesRes] = await Promise.all([
     admin
       .from("plantings")
       .select("*")
@@ -72,6 +72,13 @@ export default async function PlantingCalendarPage() {
     // The tasks plantings put on the task list, and the people they can go to.
     loadPlantingTaskInfo(admin),
     listTaskPeople(admin),
+    // Notes from the field walk: the last six months, kept where they were taken.
+    admin
+      .from("farm_notes")
+      .select("id, date, text, location_quadrant, location_rows, planting_id, photo_urls, task_id")
+      .gte("date", addDaysISO(today, -183))
+      .order("date", { ascending: false })
+      .limit(500),
   ]);
 
   const locationReady = !locationProbe.error;
@@ -123,6 +130,7 @@ export default async function PlantingCalendarPage() {
         fieldTasks={fieldTasks}
         plantingTasks={plantingTasks}
         people={people}
+        rowNotes={(notesRes.data ?? []).filter((n) => n.location_quadrant !== null || n.planting_id !== null)}
         todayIso={today}
         frost={frostFromSettings(frostRes.data)}
         layout={parseFieldLayout(frostRes.data?.find((r) => r.key === "field_layout")?.value)}

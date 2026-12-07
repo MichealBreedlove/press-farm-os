@@ -445,6 +445,12 @@ export type Database = {
           date: string
           farm_id: string
           id: string
+          location_place: string | null
+          location_quadrant: number | null
+          location_rows: string | null
+          photo_urls: string[]
+          planting_id: string | null
+          task_id: string | null
           text: string
           updated_at: string | null
         }
@@ -454,6 +460,12 @@ export type Database = {
           date?: string
           farm_id: string
           id?: string
+          location_place?: string | null
+          location_quadrant?: number | null
+          location_rows?: string | null
+          photo_urls?: string[]
+          planting_id?: string | null
+          task_id?: string | null
           text: string
           updated_at?: string | null
         }
@@ -463,6 +475,12 @@ export type Database = {
           date?: string
           farm_id?: string
           id?: string
+          location_place?: string | null
+          location_quadrant?: number | null
+          location_rows?: string | null
+          photo_urls?: string[]
+          planting_id?: string | null
+          task_id?: string | null
           text?: string
           updated_at?: string | null
         }

@@ -11,15 +11,24 @@ import { MAX_TASK_PHOTOS } from "@/lib/tasks/photos";
  * straight away (capture="environment"); "Choose" opens the library. Each
  * picture uploads immediately and shows as a thumbnail the farm hands will
  * see on the task ("this needs doing — here's the area").
+ *
+ * The field walk's notes use it too: `upload` sends the picture to the notes
+ * folder and `caption` says who will see it.
  */
 export function TaskPhotoField({
   urls,
   onChange,
   onBusyChange,
+  upload = uploadTaskPhoto,
+  caption = "shown to the farm team",
 }: {
   urls: string[];
   onChange: (next: string[]) => void;
   onBusyChange?: (busy: boolean) => void;
+  /** Sends one picture and resolves to its public URL. */
+  upload?: (file: File) => Promise<string>;
+  /** The small print beside "Photos". */
+  caption?: string;
 }) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const libraryRef = useRef<HTMLInputElement>(null);
@@ -37,7 +46,7 @@ export function TaskPhotoField({
     try {
       for (const file of Array.from(list)) {
         if (next.length >= MAX_TASK_PHOTOS) break;
-        const url = await uploadTaskPhoto(file);
+        const url = await upload(file);
         next = [...next, url];
         onChange(next);
       }
@@ -54,14 +63,14 @@ export function TaskPhotoField({
   return (
     <div>
       <span className="block text-[10px] tracking-[0.18em] uppercase text-pf-gold-700 font-medium mb-1">
-        Photos <span className="normal-case tracking-normal text-farm-muted">· shown to the farm team</span>
+        Photos <span className="normal-case tracking-normal text-farm-muted">· {caption}</span>
       </span>
 
       {urls.length > 0 && (
         <ul className="grid grid-cols-3 gap-2 mb-2">
           {urls.map((url) => (
             <li key={url} className="relative aspect-square rounded-lg overflow-hidden border border-pf-master-gold/20 bg-farm-cream">
-              <Image src={url} alt="Task photo" fill sizes="(max-width: 480px) 33vw, 140px" className="object-cover" />
+              <Image src={url} alt="Photo" fill sizes="(max-width: 480px) 33vw, 140px" className="object-cover" />
               <button
                 type="button"
                 onClick={() => onChange(urls.filter((u) => u !== url))}

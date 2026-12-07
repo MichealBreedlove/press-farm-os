@@ -1,10 +1,12 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2, CheckSquare } from "lucide-react";
+import { formatLocation, sanitizeLocation } from "@/lib/tasks/location";
 import { todayPacific } from "@/lib/utils";
 
 interface Note {
@@ -12,6 +14,19 @@ interface Note {
   date: string;
   text: string;
   category: string;
+  /** Where it was taken — set by notes from the Planting Calendar's field walk. */
+  location_place?: string | null;
+  location_quadrant?: number | null;
+  location_rows?: string | null;
+  photo_urls?: string[] | null;
+  /** The task made from the note, when there is one. */
+  task_id?: string | null;
+}
+
+/** "Farm · Quadrant 1 · Rows 4" for a note that was taken somewhere; null for one that was not. */
+function whereOf(note: Note): string | null {
+  // The stored place is one of the four the tasks use; `sanitizeLocation` narrows the type.
+  return formatLocation(sanitizeLocation(note));
 }
 
 const NOTE_CATEGORIES = [
@@ -75,19 +90,15 @@ export function NotesClient({ initialNotes }: { initialNotes: Note[] }) {
   async function makeTask(note: Note) {
     setTasked((prev) => ({ ...prev, [note.id]: "pending" }));
     try {
-      const title = note.text.length > 120 ? `${note.text.slice(0, 117).trimEnd()}…` : note.text;
-      const res = await fetch("/api/tasks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          description: `From field note (${note.date}): ${note.text}`,
-          type: note.category === "harvest_note" ? "harvest" : "custom",
-          due_date: todayPacific(),
-          priority: 2,
-        }),
-      });
-      setTasked((prev) => ({ ...prev, [note.id]: res.ok ? "done" : "error" }));
+      // The note's own route: the task keeps the note's place and pictures, and is only made once.
+      const res = await fetch(`/api/notes/${note.id}/task`, { method: "POST" });
+      const json = await res.json().catch(() => ({}));
+      const taskId: string | undefined = json.task?.id ?? json.task_id;
+      if (taskId) {
+        setNotes((prev) => prev.map((n) => (n.id === note.id ? { ...n, task_id: taskId } : n)));
+        if (res.ok) void fetch(`/api/tasks/${taskId}/translate`, { method: "POST", keepalive: true }).catch(() => {});
+      }
+      setTasked((prev) => ({ ...prev, [note.id]: taskId ? "done" : "error" }));
     } catch {
       setTasked((prev) => ({ ...prev, [note.id]: "error" }));
     }
@@ -216,10 +227,22 @@ export function NotesClient({ initialNotes }: { initialNotes: Note[] }) {
                       {NOTE_CATEGORIES.find((c) => c.value === note.category)?.label ?? note.category}
                     </span>
                   </div>
-                  <p className="text-sm text-farm-dark">{note.text}</p>
+                  <p className="text-sm text-farm-dark whitespace-pre-wrap break-words">{note.text}</p>
+                  {whereOf(note) && <p className="text-[11px] text-farm-green mt-1">{whereOf(note)}</p>}
+                  {(note.photo_urls ?? []).length > 0 && (
+                    <ul className="flex flex-wrap gap-2 mt-2">
+                      {(note.photo_urls ?? []).map((url) => (
+                        <li key={url}>
+                          <a href={url} target="_blank" rel="noreferrer" className="block relative w-16 h-16 rounded-lg overflow-hidden border border-farm-dark/10 bg-farm-cream">
+                            <Image src={url} alt="Photo taken with the note" fill sizes="64px" className="object-cover" />
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
-                {tasked[note.id] === "done" ? (
-                  <Link href="/admin/tasks" className="text-[11px] font-medium text-farm-green hover:underline min-h-[44px] inline-flex items-center px-1 flex-shrink-0">
+                {tasked[note.id] === "done" || note.task_id ? (
+                  <Link href={note.task_id ? `/admin/tasks/${note.task_id}/edit` : "/admin/tasks"} className="text-[11px] font-medium text-farm-green hover:underline min-h-[44px] inline-flex items-center px-1 flex-shrink-0">
                     Task created ✓
                   </Link>
                 ) : (

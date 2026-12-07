@@ -12,7 +12,7 @@ export default async function AdminNotesPage() {
   const admin = createAdminClient();
   const { data: notes } = await admin
     .from("farm_notes")
-    .select("id, date, text, category")
+    .select("id, date, text, category, location_place, location_quadrant, location_rows, photo_urls, task_id")
     .order("date", { ascending: false })
     .limit(500); // newest 500 — table grows forever, page shouldn't
 

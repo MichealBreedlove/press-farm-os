@@ -107,7 +107,7 @@ export async function maybeResize(
  */
 export async function signPhotoUploads(
   files: File[],
-  folder?: "items" | "tasks",
+  folder?: "items" | "tasks" | "notes",
 ): Promise<{ signed: SignedUploadEntry[]; errors: Array<{ name: string; error: string }> }> {
   const res = await fetch("/api/upload/sign", {
     method: "POST",
@@ -184,6 +184,15 @@ export async function uploadSinglePhoto(file: File): Promise<string> {
  * over ~600KB) — they're read on a phone in the field, often on cell data.
  */
 export async function uploadTaskPhoto(file: File): Promise<string> {
+  return uploadFieldPhoto(file, "tasks");
+}
+
+/** Upload a picture taken with a field-walk note (same sizing as a task photo). */
+export async function uploadNotePhoto(file: File): Promise<string> {
+  return uploadFieldPhoto(file, "notes");
+}
+
+async function uploadFieldPhoto(file: File, folder: "tasks" | "notes"): Promise<string> {
   if (!file.type.startsWith("image/")) {
     throw new Error("That file isn't an image");
   }
@@ -191,7 +200,7 @@ export async function uploadTaskPhoto(file: File): Promise<string> {
   if (sized.size > MAX_FILE_BYTES) {
     throw new Error("Photo is too large (max 15MB even after resize)");
   }
-  const { signed, errors } = await signPhotoUploads([sized], "tasks");
+  const { signed, errors } = await signPhotoUploads([sized], folder);
   const entry = signed[0];
   if (!entry) throw new Error(errors[0]?.error ?? "Upload failed");
   await putSignedPhoto(entry, sized);

@@ -13,9 +13,10 @@ const EXT_BY_MIME: Record<string, string> = {
 
 const BUCKET = "item-photos";
 const FOLDER = "items";
-// Folders a caller may target. "tasks" = pictures attached to farm tasks
-// (kept apart from the catalog photos the photo manager lists).
-const ALLOWED_FOLDERS = new Set(["items", "tasks"]);
+// Folders a caller may target. "tasks" = pictures attached to farm tasks,
+// "notes" = pictures taken with a field-walk note (both kept apart from the
+// catalog photos the photo manager lists).
+const ALLOWED_FOLDERS = new Set(["items", "tasks", "notes"]);
 // 15MB final cap. Client-side autoresize compresses anything over ~5MB
 // down to fit within 2400x2400 JPEG, so this is a safety net for files
 // the resizer can't handle (HEIC the browser refused to decode, etc.).
@@ -32,7 +33,7 @@ const MAX_FILES_PER_REQUEST = 50;
  * PUT each file straight to Supabase Storage, bypassing Vercel entirely
  * for the actual bytes.
  *
- * Body: { files: [{ name, type, size }], folder?: "items" | "tasks" }
+ * Body: { files: [{ name, type, size }], folder?: "items" | "tasks" | "notes" }
  * Returns: { signed: [{ name, path, token, sourceName }], errors: [...] }
  *
  * The client then calls supabase.storage.uploadToSignedUrl(path, token, file)

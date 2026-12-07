@@ -5,6 +5,7 @@ export * from "./meta";
 export * from "./view";
 export * from "./layout";
 export * from "./tasks";
+export * from "./walk";
 export { toPlantingRow } from "./row";
 export { QUANTITY_UNITS, plantingRowsFromBody, sanitizePlantingInput } from "./sanitize";
 export type { PlantingValues, SanitizedPlanting } from "./sanitize";

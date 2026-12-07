@@ -32,6 +32,7 @@ import {
   supplyGaps,
   tasksByPlanting,
   timelineWindow,
+  walkGroups,
   yearOptions,
 } from "@/lib/planting-calendar";
 import type {
@@ -42,6 +43,7 @@ import type {
   PlantingFilter,
   PlantingRow,
   PlantingTaskInfo,
+  RowNote,
 } from "@/lib/planting-calendar";
 import type { TaskPerson } from "@/lib/tasks/people";
 import { addDaysISO, cn } from "@/lib/utils";
@@ -50,18 +52,20 @@ import { FieldLayoutSettings } from "./FieldLayoutSettings";
 import { FrostSettings } from "./FrostSettings";
 import { PlantingFilters } from "./PlantingFilters";
 import { PlantingList } from "./PlantingList";
+import { PlantingWalk } from "./PlantingWalk";
 import { PlantingMonth } from "./PlantingMonth";
 import { PlantingSheet } from "./PlantingSheet";
 import { PlantingTimeline, type TimelineBar, type TimelineGroup, type TimelineLane } from "./PlantingTimeline";
 import { monthDay } from "./format";
 import type { CatalogItem, FieldTask, SaveResult, SheetDefaults } from "./types";
 
-type View = "month" | "rows" | "crops" | "list";
+type View = "month" | "rows" | "crops" | "list" | "walk";
 const VIEWS: { key: View; label: string }[] = [
   { key: "month", label: "Month" },
   { key: "rows", label: "Rows" },
   { key: "crops", label: "Crops" },
   { key: "list", label: "List" },
+  { key: "walk", label: "Walk" },
 ];
 const VIEW_STORAGE_KEY = "pf-planting-calendar-view";
 const HORIZON_DAYS = 14;
@@ -78,6 +82,8 @@ interface Props {
   plantingTasks: PlantingTaskInfo[];
   /** People a planting's tasks can go to (the farm owner first). */
   people: TaskPerson[];
+  /** Notes taken on the field walk (they carry a row or a planting). */
+  rowNotes: RowNote[];
   todayIso: string;
   /** First and last frost (MM-DD) for the band on the timelines. */
   frost: FrostDates;
@@ -156,6 +162,7 @@ export function PlantingCalendar({
   fieldTasks,
   plantingTasks,
   people,
+  rowNotes,
   todayIso,
   frost: initialFrost,
   layout: initialLayout,
@@ -163,6 +170,7 @@ export function PlantingCalendar({
 }: Props) {
   const [rows, setRows] = useState<PlantingRow[]>(initialPlantings);
   const [taskRows, setTaskRows] = useState<PlantingTaskInfo[]>(plantingTasks);
+  const [notes, setNotes] = useState<RowNote[]>(rowNotes);
   const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState<PlantingFilter>(NO_FILTER);
   const [frost, setFrost] = useState<FrostDates>(initialFrost);
@@ -180,7 +188,7 @@ export function PlantingCalendar({
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
-      if (saved === "month" || saved === "rows" || saved === "crops" || saved === "list") setView(saved);
+      if (VIEWS.some((v) => v.key === saved)) setView(saved as View);
     } catch {
       // localStorage unavailable — the default view stands
     }
@@ -200,6 +208,8 @@ export function PlantingCalendar({
   const byId = useMemo(() => new Map(rows.map((p) => [p.id, p])), [rows]);
   const taskMap = useMemo(() => tasksByPlanting(taskRows), [taskRows]);
   const laneGroups = useMemo(() => buildLaneGroups(live, rowsByQuadrant(layout)), [live, layout]);
+  /** The farm in walking order — always the whole farm, whatever the filter says. */
+  const walk = useMemo(() => walkGroups(live, laneGroups, layout, todayIso), [live, laneGroups, layout, todayIso]);
   // Rows with more booked than they are long (or, with no feet on record, two crops on the same days).
   const overflows = useMemo(() => findRowOverflows(live, laneGroups, layout), [live, laneGroups, layout]);
   const freeToday = useMemo(() => freeRowsOn(live, laneGroups, todayIso), [live, laneGroups, todayIso]);
@@ -303,12 +313,16 @@ export function PlantingCalendar({
     }
   }
 
-  async function markDone(planting: PlantingRow, kind: MilestoneKind, date: string): Promise<string | null> {
+  const markDone = (planting: PlantingRow, kind: MilestoneKind, date: string) =>
+    savePatch(planting.id, applyMilestone(planting, kind, date));
+
+  /** Save a change to one planting. Resolves to an error message, or null when it saved. */
+  async function savePatch(id: string, patch: Partial<PlantingRow>): Promise<string | null> {
     try {
-      const res = await fetch(`/api/plantings/${planting.id}`, {
+      const res = await fetch(`/api/plantings/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(applyMilestone(planting, kind, date)),
+        body: JSON.stringify(patch),
       });
       const json = await res.json().catch(() => ({}));
       // A signed-out session answers 200 with the login page, not JSON.
@@ -501,7 +515,7 @@ export function PlantingCalendar({
 
       {/* View switch + add */}
       <div className="flex items-center gap-2">
-        <div className="flex-1 grid grid-cols-4 rounded-xl border border-farm-dark/10 bg-white p-1" role="tablist" aria-label="Calendar view">
+        <div className="flex-1 grid grid-cols-5 rounded-xl border border-farm-dark/10 bg-white p-1" role="tablist" aria-label="Calendar view">
           {VIEWS.map((v) => (
             <button
               key={v.key}
@@ -510,7 +524,7 @@ export function PlantingCalendar({
               aria-selected={view === v.key}
               onClick={() => chooseView(v.key)}
               className={cn(
-                "min-h-[40px] rounded-lg text-sm font-medium transition-colors",
+                "min-h-[40px] rounded-lg text-[13px] font-medium transition-colors",
                 view === v.key ? "bg-farm-green text-white" : "text-farm-muted hover:text-farm-dark",
               )}
             >
@@ -518,20 +532,37 @@ export function PlantingCalendar({
             </button>
           ))}
         </div>
-        <button type="button" onClick={() => openNew()} className="btn-primary inline-flex items-center gap-1.5 px-4">
+        <button type="button" onClick={() => openNew()} className="btn-primary inline-flex items-center gap-1.5 px-3">
           <Plus className="w-4 h-4" /> Add
         </button>
       </div>
 
-      <PlantingFilters
-        filter={filter}
-        onChange={changeFilter}
-        places={places}
-        categories={categories}
-        years={years}
-        total={live.length}
-        shown={shown.length}
-      />
+      {/* The walk is the whole farm as it stands today, so the search and filters do not apply to it. */}
+      {view !== "walk" && (
+        <PlantingFilters
+          filter={filter}
+          onChange={changeFilter}
+          places={places}
+          categories={categories}
+          years={years}
+          total={live.length}
+          shown={shown.length}
+        />
+      )}
+
+      {view === "walk" && (
+        <PlantingWalk
+          groups={walk}
+          notes={notes}
+          items={items}
+          todayIso={todayIso}
+          onOpen={openEdit}
+          onAddFull={(defaults) => openNew(defaults)}
+          onPatch={savePatch}
+          onAdded={upsert}
+          onNote={(note) => setNotes((prev) => [note, ...prev.filter((n) => n.id !== note.id)])}
+        />
+      )}
 
       {view === "list" && (
         <PlantingList plantings={shown} todayIso={todayIso} filtered={filtering} onOpen={openEdit} onMoved={upsert} />
