@@ -20,5 +20,21 @@ export function getAnthropicClient(): Anthropic | null {
   return cachedClient;
 }
 
+/**
+ * The Claude model behind the site's reasoning features: the catalog audit,
+ * crop recommendations and the Spanish task translations. One place to change
+ * it. Claude Opus 5.5 (set 2026-12-07, Micheal's ask; the first two ran on
+ * Opus 4.7 before).
+ *
+ * Opus 5.5 always thinks: send `thinking: { type: "adaptive" }` or leave the
+ * field out — `disabled` and a fixed `budget_tokens` are rejected with a 400,
+ * and so is forced tool use. Thinking tokens count against `max_tokens`, so
+ * leave room for the answer.
+ *
+ * The quick, high-volume calls (inbound-email extraction, item drafting, the
+ * weekly digest note) name their own Haiku model and are not affected.
+ */
+export const OPUS_MODEL = "claude-opus-5-5";
+
 export const ANTHROPIC_KEY_MISSING_ERROR =
   "Claude API key not configured. Add ANTHROPIC_API_KEY to your Vercel environment variables.";

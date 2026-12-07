@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addDaysISO, todayPacific } from "@/lib/utils";
-import { getAnthropicClient, ANTHROPIC_KEY_MISSING_ERROR } from "@/lib/anthropic/client";
+import { getAnthropicClient, ANTHROPIC_KEY_MISSING_ERROR, OPUS_MODEL } from "@/lib/anthropic/client";
 
 // Vercel function timeout — Opus 4.7 with adaptive thinking can take 30-50s
 // for strategic analysis of a year of farm data, so we lift the default 10s
@@ -246,8 +246,10 @@ ${JSON.stringify(summary, null, 2)}
 
   try {
     const stream = client.messages.stream({
-      model: "claude-opus-4-7",
-      max_tokens: 4096,
+      model: OPUS_MODEL,
+      // Thinking tokens count against this cap and Opus 5.5 always thinks, so
+      // leave room for the recommendations themselves (was 4096 on Opus 4.7).
+      max_tokens: 8192,
       thinking: { type: "adaptive" },
       system: SYSTEM_PROMPT,
       messages: [{ role: "user", content: userMessage }],

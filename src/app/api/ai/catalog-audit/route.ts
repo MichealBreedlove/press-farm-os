@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getAnthropicClient, ANTHROPIC_KEY_MISSING_ERROR } from "@/lib/anthropic/client";
+import { getAnthropicClient, ANTHROPIC_KEY_MISSING_ERROR, OPUS_MODEL } from "@/lib/anthropic/client";
 
 // Catalog audit on Opus 4.7 with adaptive thinking on ~289 items can take
 // 60-90 seconds. Vercel Pro caps at 300s; we set 120 to leave headroom.
@@ -109,8 +109,8 @@ Generate the audit report as instructed.`;
 
   try {
     const stream = client.messages.stream({
-      model: "claude-opus-4-7",
-      // Adaptive thinking on Opus 4.7 can burn 10-25K tokens reasoning
+      model: OPUS_MODEL,
+      // Adaptive thinking can burn 10-25K tokens reasoning
       // through 269 catalog items before it produces any text output.
       // The previous 8K cap left no room for the report itself —
       // request finished max_tokens with thinking only, no text block,

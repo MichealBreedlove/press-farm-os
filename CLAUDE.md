@@ -21,7 +21,7 @@ Restaurants modeled: **Press**, **Under-Study**, plus an **Events** pseudo-resta
 | Hosting | Vercel — auto-deploys from `main` |
 | Email | Resend + React Email |
 | Charts | Recharts |
-| AI | Anthropic SDK (`@anthropic-ai/sdk`) — inbound-email task extraction, catalog audit, bulk item-content drafting, crop recommendations |
+| AI | Anthropic SDK (`@anthropic-ai/sdk`) — inbound-email task extraction, catalog audit, bulk item-content drafting, crop recommendations, Spanish task translation. **Claude Opus 5.5** (`OPUS_MODEL` in `src/lib/anthropic/client.ts`, since 2026-12-07) runs the catalog audit, crop recommendations and task translation; the high-volume calls (email extraction, item drafting, weekly digest note) stay on Haiku 4.5 and name their model at the call site |
 | Excel/CSV | SheetJS (xlsx) for legacy formats; CSV is the round-trip format |
 | Styling | Tailwind + custom `farm-*` and `pf-*` token namespaces |
 | Tests | Vitest — suites in top-level `tests/` (`npm test`); Playwright smoke (`npm run test:smoke`, needs a running app + `SMOKE_BASE_URL`); CI in `.github/workflows/ci.yml` runs tsc + lint + vitest on push to `main` |

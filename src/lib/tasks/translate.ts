@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { getAnthropicClient } from "@/lib/anthropic/client";
+import { getAnthropicClient, OPUS_MODEL } from "@/lib/anthropic/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { splitInlineSpanish } from "./localize";
 
@@ -39,7 +39,7 @@ export async function translateTaskToSpanish(input: {
   try {
     const response = await client.messages.create(
       {
-        model: "claude-opus-5-5",
+        model: OPUS_MODEL,
         max_tokens: 4000,
         system: SYSTEM,
         output_config: {
