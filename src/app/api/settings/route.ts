@@ -19,6 +19,9 @@ const SETTINGS_KEYS = new Set([
   "weekly_update_draft",
   "weekly_update_postponed_week",
   "weekly_update_send_after",
+  // Planting Calendar — first / last frost, written MM-DD (read by frostFromSettings)
+  "frost_first",
+  "frost_last",
 ]);
 
 export async function GET() {

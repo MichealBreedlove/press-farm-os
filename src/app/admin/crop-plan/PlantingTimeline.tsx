@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
-import { STAGE_META, STAGE_ORDER, dayFraction, spanGeometry } from "@/lib/planting-calendar";
-import type { DateSpan, StageSegment, SupplyGap, TimelineWindow } from "@/lib/planting-calendar";
+import { STAGE_META, STAGE_ORDER, barDateLabels, dayFraction, frostSpans, spanGeometry, weekTicks } from "@/lib/planting-calendar";
+import type { DateSpan, FrostDates, StageSegment, SupplyGap, TimelineWindow } from "@/lib/planting-calendar";
 import { cn } from "@/lib/utils";
+import { monthDay, slashDate } from "./format";
 
 export interface TimelineBar {
   id: string;
@@ -18,6 +19,8 @@ export interface TimelineBar {
   warn?: boolean;
   /** Pulled out: drawn faded. */
   faded?: boolean;
+  /** Nothing says when it ends, so the bar's end is a drawing default and gets no date. */
+  openEnd?: boolean;
 }
 
 export interface TimelineLane {
@@ -42,37 +45,53 @@ export interface TimelineGroup {
   lanes: TimelineLane[];
 }
 
-const TRACK_HEIGHT = 26;
+const BAR_HEIGHT = 20;
+/** The line of dates printed under each bar. */
+const DATE_LINE = 11;
+const TRACK_HEIGHT = BAR_HEIGHT + DATE_LINE + 5;
 const LANE_PADDING = 8;
+/** A lane with nothing on it stays this short, so folded empty rows don't stretch the page. */
+const EMPTY_LANE_HEIGHT = 34;
 /** The scrolling part never gets narrower than this, so a month stays readable on a phone. */
 const TRACK_MIN_WIDTH = 720;
+/** Room one "11/26" needs (about 23px at this size, plus a gap), as a share of the narrowest track. */
+const DATE_LABEL_WIDTH = 26 / TRACK_MIN_WIDTH;
 
 function pct(fraction: number): string {
   return `${(fraction * 100).toFixed(3)}%`;
 }
 
 /**
- * A scrolling Gantt: lanes down the side (field rows, or crops), months
- * across. Each planting is one bar in up to four stage colours. Shared by
- * the Rows and Crops views. The label column stays put while the months
- * scroll sideways, and each group repeats the month ruler so a long list
- * never loses its bearings.
+ * A scrolling Gantt: lanes down the side (field rows, or crops), months and
+ * week numbers across. Each planting is one bar in up to four stage colours,
+ * with the date each stage starts printed under it. The frost season sits
+ * behind as a pale band. Shared by the Rows and Crops views. The label
+ * column stays put while the months scroll sideways, and each group repeats
+ * the ruler so a long list never loses its bearings.
  */
 export function PlantingTimeline({
   groups,
   window: win,
   todayIso,
   labelWidth,
+  frost,
   onBarClick,
 }: {
   groups: TimelineGroup[];
   window: TimelineWindow;
   todayIso: string;
   labelWidth: number;
+  frost: FrostDates;
   onBarClick: (id: string) => void;
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const today = dayFraction(todayIso, win);
+  // Every week fits under six months; under twelve, every other one.
+  const weeks = useMemo(() => weekTicks(win, win.months.length > 6 ? 2 : 1), [win]);
+  const frostBands = useMemo(
+    () => frostSpans(win, frost).flatMap((span) => spanGeometry(span, win) ?? []),
+    [win, frost],
+  );
   const toggle = (key: string) =>
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -80,6 +99,15 @@ export function PlantingTimeline({
       else next.add(key);
       return next;
     });
+
+  const frostLayer = frostBands.map((g) => (
+    <span
+      key={g.left}
+      aria-hidden="true"
+      className="absolute inset-y-0 bg-pf-master-blue/[0.07] border-x border-dashed border-pf-master-blue/25 pointer-events-none"
+      style={{ left: pct(g.left), width: pct(g.width) }}
+    />
+  ));
 
   return (
     <div>
@@ -89,7 +117,7 @@ export function PlantingTimeline({
             const isCollapsed = collapsed.has(group.key);
             return (
               <section key={group.key} aria-label={group.label}>
-                {/* Group header doubles as the month ruler */}
+                {/* Group header doubles as the month + week ruler */}
                 <div className="flex border-b border-farm-dark/10 bg-farm-cream">
                   <button
                     type="button"
@@ -108,23 +136,38 @@ export function PlantingTimeline({
                       {group.meta && <span className="block text-[10px] text-farm-muted truncate">{group.meta}</span>}
                     </span>
                   </button>
-                  <div className="relative flex-1 flex">
-                    {win.months.map((m, i) => (
-                      <div
-                        key={m.key}
-                        className="border-l border-farm-dark/10 text-[10px] font-medium text-farm-muted text-center self-stretch flex items-center justify-center"
-                        style={{ width: pct(m.days / win.totalDays) }}
-                      >
-                        {m.label}
-                        {(i === 0 || m.month === 1) && <span className="ml-1 text-farm-muted/70">’{String(m.year).slice(2)}</span>}
-                      </div>
-                    ))}
+                  <div className="relative flex-1 flex flex-col">
+                    {frostLayer}
+                    <div className="relative flex-1 flex">
+                      {win.months.map((m, i) => (
+                        <div
+                          key={m.key}
+                          className="border-l border-farm-dark/10 text-[10px] font-medium text-farm-muted text-center self-stretch flex items-center justify-center"
+                          style={{ width: pct(m.days / win.totalDays) }}
+                        >
+                          {m.label}
+                          {(i === 0 || m.month === 1) && <span className="ml-1 text-farm-muted/70">’{String(m.year).slice(2)}</span>}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="relative h-3.5" aria-hidden="true">
+                      {weeks.map((w, i) => (
+                        <span
+                          key={w.date}
+                          className="absolute top-0 text-[9px] leading-[14px] tabular-nums text-farm-muted/80 border-l border-farm-dark/10 pl-0.5"
+                          style={{ left: pct(w.at) }}
+                        >
+                          {i === 0 ? `W${w.week}` : w.week}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
                 {!isCollapsed &&
                   group.lanes.map((lane) => {
-                    const height = Math.max(34, lane.trackCount * TRACK_HEIGHT + LANE_PADDING);
+                    const height =
+                      lane.bars.length > 0 ? lane.trackCount * TRACK_HEIGHT + LANE_PADDING : EMPTY_LANE_HEIGHT;
                     const labelInner = (
                       <>
                         <span className="block text-[11px] font-medium text-farm-dark truncate">{lane.label}</span>
@@ -164,6 +207,7 @@ export function PlantingTimeline({
                         )}
 
                         <div className="relative flex-1" style={{ height }}>
+                          {frostLayer}
                           {win.months.map((m) => (
                             <span
                               key={m.key}
@@ -207,7 +251,7 @@ export function PlantingTimeline({
                                         i === 0 && "rounded-l-md",
                                         i === visible.length - 1 && "rounded-r-md",
                                       )}
-                                      style={{ left: pct(g.left), width: pct(g.width), top, height: TRACK_HEIGHT - 4 }}
+                                      style={{ left: pct(g.left), width: pct(g.width), top, height: BAR_HEIGHT }}
                                     />
                                   );
                                 })}
@@ -227,12 +271,28 @@ export function PlantingTimeline({
                                     width: pct(whole.width),
                                     minWidth: 10,
                                     top,
-                                    height: TRACK_HEIGHT - 4,
-                                    lineHeight: `${TRACK_HEIGHT - 4}px`,
+                                    // Covers the date line too, so the dates are part of the tap target.
+                                    height: BAR_HEIGHT + DATE_LINE,
+                                    lineHeight: `${BAR_HEIGHT}px`,
+                                    paddingBottom: DATE_LINE,
                                   }}
                                 >
                                   {bar.label}
                                 </button>
+                                {barDateLabels(bar.segments, win, DATE_LABEL_WIDTH, bar.openEnd).map((d) => (
+                                  <span
+                                    key={`${d.align}-${d.date}`}
+                                    aria-hidden="true"
+                                    className="absolute text-[9px] leading-none tabular-nums text-farm-muted whitespace-nowrap pointer-events-none"
+                                    style={{
+                                      left: pct(d.at),
+                                      top: top + BAR_HEIGHT + 1,
+                                      transform: d.align === "end" ? "translateX(-100%)" : undefined,
+                                    }}
+                                  >
+                                    {slashDate(d.date)}
+                                  </span>
+                                ))}
                               </div>
                             );
                           })}
@@ -263,6 +323,10 @@ export function PlantingTimeline({
         ))}
         <span className="inline-flex items-center gap-1.5">
           <span className="inline-block w-px h-3 bg-pf-master-orange" /> Today
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block w-3 h-3 rounded-sm bg-pf-master-blue/[0.12] border border-dashed border-pf-master-blue/30" />
+          Frost {monthDay(`2023-${frost.first}`)} – {monthDay(`2023-${frost.last}`)}
         </span>
       </div>
     </div>

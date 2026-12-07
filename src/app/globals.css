@@ -368,6 +368,22 @@
   .exec-report .rounded-lg {
     border-radius: 2px !important;
   }
+
+  /* ── Planting Calendar, List view: print the plan and nothing else ──
+     Only applies while the List view is on screen (it is the only place
+     .planting-list-print exists), so printing any other view is unchanged. */
+  main:has(.planting-list-print) > :not(.planting-calendar) { display: none !important; }
+  main:has(.planting-list-print) .planting-calendar > :not(.planting-list-print) { display: none !important; }
+  main:has(.planting-list-print) .planting-calendar {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  .planting-list-print {
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
 }
 
 /* Admin bar sizing. The availability editor stacks three bars (filter bar,

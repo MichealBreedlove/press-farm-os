@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
-import { isPlantingTask } from "@/lib/planting-calendar";
+import { frostFromSettings, isPlantingTask } from "@/lib/planting-calendar";
 import type { PlantingRow } from "@/lib/planting-calendar";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { CropRecommendations } from "./CropRecommendations";
@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
  * One `plantings` row is one sowing of one crop in one place. This page
  * loads them all (the table is small and a calendar spans seasons, so there
  * is no per-year filter) and hands them to PlantingCalendar, which shows them
- * by day (Month), by field row (Rows) and by crop (Crops). Open sow /
+ * by day (Month), by field row (Rows), by crop (Crops) and as a list. Open sow /
  * transplant / pull-out tasks from the task list ride along for reference.
  *
  * Harvest windows entered here are not private to this page:
@@ -35,7 +35,7 @@ export default async function PlantingCalendarPage() {
   const admin = createAdminClient();
   const today = todayPacific();
 
-  const [plantingsRes, itemsRes, tasksRes, locationProbe] = await Promise.all([
+  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes] = await Promise.all([
     admin
       .from("plantings")
       .select("*")
@@ -63,6 +63,8 @@ export default async function PlantingCalendarPage() {
     // The row map needs migration 112. Until it runs this select errors and
     // the calendar leaves the quadrant / rows fields out of what it saves.
     admin.from("plantings").select("location_place").limit(1),
+    // First / last frost for the band on the timelines; defaults apply until they are saved.
+    admin.from("farm_settings").select("key, value").in("key", ["frost_first", "frost_last"]),
   ]);
 
   const locationReady = !locationProbe.error;
@@ -136,6 +138,7 @@ export default async function PlantingCalendarPage() {
         items={items}
         fieldTasks={fieldTasks}
         todayIso={today}
+        frost={frostFromSettings(frostRes.data)}
         locationReady={locationReady}
       />
       <CropRecommendations />

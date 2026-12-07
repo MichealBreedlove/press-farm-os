@@ -82,7 +82,7 @@ function overlap(a: DateSpan, b: DateSpan): DateSpan | null {
 // ── One planting ─────────────────────────────────────────────────────
 
 /** True when the planting starts in a tray and moves to the ground later. */
-function hasTrayStage(p: PlantingRow): boolean {
+export function hasTrayStage(p: Pick<PlantingRow, "sow_date" | "transplant_date">): boolean {
   const sow = iso(p.sow_date);
   const tp = iso(p.transplant_date);
   return !!(sow && tp && sow < tp);
@@ -214,6 +214,20 @@ export function applyMilestone(p: PlantingRow, kind: MilestoneKind, date: string
   }
   const he = iso(p.harvest_end);
   return { termination_date: date, harvest_end: he && he > date ? date : p.harvest_end, status };
+}
+
+/**
+ * The change to save when a whole planting moves `days` later (negative =
+ * earlier): every date it has moves together, nothing else changes.
+ */
+export function shiftPlanting(p: PlantingRow, days: number): Partial<PlantingRow> {
+  const by = Math.trunc(days);
+  const out: Partial<PlantingRow> = {};
+  for (const f of DATE_FIELDS) {
+    const v = iso(p[f]);
+    if (v) out[f] = addDaysISO(v, by);
+  }
+  return out;
 }
 
 /** "Sugar Snap Peas · Purple". */
@@ -489,6 +503,43 @@ export function deriveDates(input: DeriveDatesInput): DerivedDates {
   };
 }
 
+/**
+ * The date a plan is built around. "sow" works forward (the day it goes in);
+ * "transplant" and "harvest" hold that date and work the earlier ones back —
+ * "the kitchen needs it on the 15th, so when do I sow?".
+ */
+export type PlanAnchor = "sow" | "transplant" | "harvest";
+
+export interface PlanFromAnchorInput extends Omit<DeriveDatesInput, "sowDate"> {
+  anchor: PlanAnchor;
+  /** The date that holds: the sow, transplant or first-harvest date. */
+  date: string;
+}
+
+/**
+ * Work every date out from the one that is fixed. A transplant anchor on a
+ * direct-seeded planting has no transplant date to hold, so it reads as the
+ * sow date.
+ */
+export function planFromAnchor(input: PlanFromAnchorInput): DerivedDates {
+  const tray = Math.max(1, input.trayDays);
+  const dtm = Math.max(1, input.daysToMaturity);
+  let sowDate = input.date;
+  if (input.anchor === "harvest") {
+    const fieldDate = addDaysISO(input.date, -dtm);
+    sowDate = input.transplant ? addDaysISO(fieldDate, -tray) : fieldDate;
+  } else if (input.anchor === "transplant" && input.transplant) {
+    sowDate = addDaysISO(input.date, -tray);
+  }
+  return deriveDates({
+    sowDate,
+    transplant: input.transplant,
+    trayDays: input.trayDays,
+    daysToMaturity: input.daysToMaturity,
+    harvestDays: input.harvestDays,
+  });
+}
+
 export interface PlanDraft {
   sow_date: string;
   transplant: boolean;
@@ -498,17 +549,73 @@ export interface PlanDraft {
   transplant_date: string | null;
   harvest_start: string | null;
   harvest_end: string | null;
+  /** Which date holds when a number changes. Absent = "sow". */
+  anchor?: PlanAnchor;
 }
 
 export type PlanField = keyof PlanDraft;
 
 /**
+ * `replan` for a plan held on its transplant or first-harvest date. Changing
+ * a number, the method or the held date itself re-works the earlier dates
+ * back from it; moving an earlier date by hand changes the number behind it
+ * and leaves the held date where it is.
+ */
+function replanBack(draft: PlanDraft, changed: PlanField, anchor: "transplant" | "harvest"): PlanDraft {
+  const next = { ...draft };
+  const held = anchor === "harvest" ? next.harvest_start : next.transplant_date;
+  if (!isIsoDate(held)) return next;
+
+  if (changed === "harvest_end") {
+    if (isIsoDate(next.harvest_start) && isIsoDate(next.harvest_end)) {
+      next.harvestDays = Math.max(0, diffDays(next.harvest_start, next.harvest_end));
+    }
+    return next;
+  }
+  if (changed === "harvest_start" && anchor === "transplant") {
+    if (!isIsoDate(next.harvest_start)) return next;
+    next.daysToMaturity = Math.max(1, diffDays(held, next.harvest_start));
+    next.harvest_end = addDaysISO(next.harvest_start, Math.max(0, next.harvestDays));
+    return next;
+  }
+  if (changed === "sow_date" && isIsoDate(next.sow_date)) {
+    if (next.transplant && isIsoDate(next.transplant_date)) {
+      next.trayDays = Math.max(1, diffDays(next.sow_date, next.transplant_date));
+    } else if (isIsoDate(next.harvest_start)) {
+      next.daysToMaturity = Math.max(1, diffDays(next.sow_date, next.harvest_start));
+    }
+  }
+  if (changed === "transplant_date" && anchor === "harvest" && next.transplant && isIsoDate(next.transplant_date)) {
+    next.daysToMaturity = Math.max(1, diffDays(next.transplant_date, held));
+  }
+
+  const d = planFromAnchor({
+    anchor,
+    date: held,
+    transplant: next.transplant,
+    trayDays: next.trayDays,
+    daysToMaturity: next.daysToMaturity,
+    harvestDays: next.harvestDays,
+  });
+  next.sow_date = d.sow_date;
+  next.transplant_date = d.transplant_date;
+  next.harvest_start = d.harvest_start;
+  next.harvest_end = d.harvest_end;
+  return next;
+}
+
+/**
  * Keep a planting form consistent after one field changes. Editing a number
  * (or the sow date / method) pushes the later dates forward; editing a date
  * by hand updates the number behind it and pushes only what comes after.
- * Without a sow date nothing is worked out.
+ * Without a sow date nothing is worked out. A draft anchored on its
+ * transplant or first-harvest date works backward instead (`replanBack`).
  */
 export function replan(draft: PlanDraft, changed: PlanField): PlanDraft {
+  const anchor = draft.anchor ?? "sow";
+  if (anchor === "harvest" || (anchor === "transplant" && draft.transplant)) {
+    return replanBack(draft, changed, anchor);
+  }
   if (!isIsoDate(draft.sow_date)) return draft;
   const next = { ...draft };
   const forward = () => {

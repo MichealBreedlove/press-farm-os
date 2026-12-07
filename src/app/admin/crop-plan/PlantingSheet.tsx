@@ -13,13 +13,15 @@ import {
   applyMilestone,
   diffDays,
   expandSuccession,
+  inFrost,
   isIsoDate,
   nextAction,
+  nextFirstFrost,
   plantingCategoryForItem,
   plantingLabel,
   replan,
 } from "@/lib/planting-calendar";
-import type { PlanDraft, PlanField, PlantingRow, PlantingStatus } from "@/lib/planting-calendar";
+import type { FrostDates, PlanAnchor, PlanDraft, PlanField, PlantingRow, PlantingStatus } from "@/lib/planting-calendar";
 import { chipClass, monthDay, relativeDays, shortDate } from "./format";
 import type { CatalogItem, SheetDefaults } from "./types";
 
@@ -30,6 +32,7 @@ interface Props {
   defaults?: SheetDefaults;
   items: CatalogItem[];
   todayIso: string;
+  frost: FrostDates;
   /** False until migration 112 has run — the quadrant / rows fields are then left out. */
   locationReady: boolean;
   onClose: () => void;
@@ -50,6 +53,24 @@ interface FormState extends PlanDraft {
   quantity_unit: string;
   status: PlantingStatus;
   notes: string;
+}
+
+const ANCHOR_STORAGE_KEY = "pf-planting-plan-from";
+
+const ANCHOR_CHOICES: { key: PlanAnchor; label: string; note: string }[] = [
+  { key: "sow", label: "Sow date", note: "Dates are worked forward from the day it is sown." },
+  { key: "transplant", label: "Transplant", note: "The transplant date holds; the tray sowing is worked back from it." },
+  { key: "harvest", label: "First harvest", note: "The first harvest date holds; sowing and transplant are worked back from it." },
+];
+
+/** The "plan from" choice used last time, for a planting started from the Add button. */
+function rememberedAnchor(): PlanAnchor {
+  try {
+    const saved = window.localStorage.getItem(ANCHOR_STORAGE_KEY);
+    return saved === "harvest" ? "harvest" : "sow";
+  } catch {
+    return "sow";
+  }
 }
 
 function blankForm(todayIso: string, defaults?: SheetDefaults): FormState {
@@ -76,7 +97,11 @@ function blankForm(todayIso: string, defaults?: SheetDefaults): FormState {
     status: "planned",
     notes: "",
   };
-  return { ...base, ...replan(base, "sow_date") };
+  // Opened from a day or a row, the sow date is the point; from the Add
+  // button, plan the way it was planned last time. Either way the first set
+  // of dates is worked forward from the sow date so every field has a value.
+  const anchor: PlanAnchor = defaults?.sow_date ? "sow" : rememberedAnchor();
+  return { ...base, ...replan(base, "sow_date"), anchor };
 }
 
 function formFromPlanting(p: PlantingRow): FormState {
@@ -145,7 +170,8 @@ const sectionTitle = "text-[11px] tracking-[0.18em] uppercase text-farm-muted fo
 
 /**
  * Bottom sheet for adding or changing one planting. Dates work themselves
- * out from the sow date (`replan`), and stay editable by hand. A new planting
+ * out from the sow date — or back from the transplant or first-harvest date,
+ * whichever "Plan from" holds (`replan`) — and stay editable by hand. A new planting
  * can repeat as a run of sowings; an existing one gets a one-tap "mark the
  * next step done".
  */
@@ -155,6 +181,7 @@ export function PlantingSheet({
   defaults,
   items,
   todayIso,
+  frost,
   locationReady,
   onClose,
   onSaved,
@@ -187,6 +214,30 @@ export function PlantingSheet({
       return { ...next, ...replan(next, changed) };
     });
 
+  const anchor: PlanAnchor = form.anchor ?? "sow";
+  function chooseAnchor(next: PlanAnchor) {
+    set({ anchor: next });
+    if (mode === "new" && next !== "transplant") {
+      try {
+        window.localStorage.setItem(ANCHOR_STORAGE_KEY, next);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  /** Direct-seeded plantings have no transplant date to hold. */
+  const setMethod = (transplant: boolean) =>
+    plan({ transplant, ...(!transplant && anchor === "transplant" ? { anchor: "sow" as const } : {}) }, "transplant");
+
+  // Worked back from a date that is too close: the sowing should already have happened.
+  const sowLateBy =
+    anchor !== "sow" && form.status === "planned" && isIsoDate(form.sow_date) && form.sow_date < todayIso
+      ? diffDays(form.sow_date, todayIso)
+      : 0;
+  // Tender summer crops are often picked until the first frost ends them.
+  const frostEnd =
+    isIsoDate(form.harvest_start) && !inFrost(form.harvest_start, frost) ? nextFirstFrost(form.harvest_start, frost) : null;
+
   const pickedItem = form.item_id ? items.find((i) => i.id === form.item_id) : undefined;
   const suggestions = useMemo(() => {
     const q = form.crop_name.trim().toLowerCase();
@@ -207,7 +258,9 @@ export function PlantingSheet({
       next.transplant = item.sow_method === "transplant";
       if (item.days_to_maturity && item.days_to_maturity > 0) next.daysToMaturity = item.days_to_maturity;
       if (item.indoor_start_weeks && item.indoor_start_weeks > 0) next.trayDays = item.indoor_start_weeks * 7;
-      return { ...next, ...replan(next, "sow_date") };
+      if (!next.transplant && next.anchor === "transplant") next.anchor = "sow";
+      // The numbers changed, not a date: whichever date "Plan from" holds stays put.
+      return { ...next, ...replan(next, "daysToMaturity") };
     });
   }
 
@@ -285,7 +338,9 @@ export function PlantingSheet({
   const title = mode === "edit" && planting ? plantingLabel(planting) : planting ? "Copy as a new sowing" : "New planting";
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label={title}>
+    // !mt-0: the calendar spaces its children with space-y-6, which would push
+    // this backdrop 24px down and leave a strip of the page tappable above it.
+    <div className="fixed inset-0 !mt-0 bg-black/50 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label={title}>
       <div className="bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-xl max-h-[92vh] flex flex-col">
         <div className="px-4 py-3 border-b border-farm-dark/5 flex items-center justify-between gap-3">
           <h3 className="font-display text-lg text-farm-dark truncate">{title}</h3>
@@ -396,12 +451,31 @@ export function PlantingSheet({
           <section className="space-y-3">
             <h4 className={sectionTitle}>Timing</h4>
             <div className="flex gap-2" role="group" aria-label="How it is started">
-              <button type="button" aria-pressed={!form.transplant} onClick={() => plan({ transplant: false }, "transplant")} className={`${chipClass(!form.transplant)} flex-1`}>
+              <button type="button" aria-pressed={!form.transplant} onClick={() => setMethod(false)} className={`${chipClass(!form.transplant)} flex-1`}>
                 Direct seed
               </button>
-              <button type="button" aria-pressed={form.transplant} onClick={() => plan({ transplant: true }, "transplant")} className={`${chipClass(form.transplant)} flex-1`}>
+              <button type="button" aria-pressed={form.transplant} onClick={() => setMethod(true)} className={`${chipClass(form.transplant)} flex-1`}>
                 Start in trays
               </button>
+            </div>
+            <div>
+              <p className="form-label" id="pc-anchor-label">Plan from</p>
+              <div className="flex gap-2" role="group" aria-labelledby="pc-anchor-label">
+                {ANCHOR_CHOICES.filter((c) => c.key !== "transplant" || form.transplant).map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    aria-pressed={anchor === c.key}
+                    onClick={() => chooseAnchor(c.key)}
+                    className={`${chipClass(anchor === c.key)} flex-1`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-[11px] text-farm-muted leading-snug">
+                {ANCHOR_CHOICES.find((c) => c.key === anchor)?.note}
+              </p>
             </div>
             <div className="grid grid-cols-2 gap-3 items-end">
               <div>
@@ -469,6 +543,21 @@ export function PlantingSheet({
                 <input id="pc-term" type="date" value={form.termination_date} onChange={(e) => set({ termination_date: e.target.value })} className="input-field" />
               </div>
             </div>
+            {frostEnd && frostEnd !== form.harvest_end && (
+              <button
+                type="button"
+                onClick={() => plan({ harvest_end: frostEnd }, "harvest_end")}
+                className="min-h-[44px] px-3 rounded-md border border-pf-master-gold/30 text-sm text-farm-dark hover:bg-farm-cream"
+              >
+                Pick until first frost ({monthDay(frostEnd)})
+              </button>
+            )}
+            {sowLateBy > 0 && (
+              <p role="status" className="rounded-xl border border-amber-700/15 bg-amber-50 px-3 py-2 text-xs text-amber-800 leading-snug">
+                To make that date this needed sowing on {shortDate(form.sow_date)} — {sowLateBy} day{sowLateBy === 1 ? "" : "s"} ago.
+                Move the date later, or shorten the days if it is going in as bigger plants.
+              </p>
+            )}
             <p className="text-[11px] text-farm-muted leading-snug">
               Days to first harvest count from the day it goes in the ground
               {form.transplant ? " (the transplant date)" : ""}. Leave Pull out empty when the row frees up at the last harvest;
