@@ -37,7 +37,7 @@ describe("tasks constants", () => {
 
   it("TASK_SOURCE_LABELS covers every farm_task_source", () => {
     expect(Object.keys(TASK_SOURCE_LABELS).sort()).toEqual(
-      ["inbox-confirmed", "manual", "microgreens-auto", "recurring-item"].sort(),
+      ["inbox-confirmed", "manual", "microgreens-auto", "planting", "recurring-item"].sort(),
     );
   });
 

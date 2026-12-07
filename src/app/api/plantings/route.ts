@@ -3,6 +3,8 @@ import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { plantingRowsFromBody } from "@/lib/planting-calendar";
+import { syncPlantingTasks } from "@/lib/planting-calendar/server";
+import { resolveAssignees } from "@/lib/tasks/people";
 import { todayPacific } from "@/lib/utils";
 import type { Database } from "@/types/database";
 
@@ -32,7 +34,10 @@ export async function GET(request: Request) {
  *
  * The body is cleaned by `plantingRowsFromBody` (known columns only). With
  * `repeat: { everyDays, count }` it becomes that many sowings spaced apart,
- * inserted together. Returns `{ data: rows[] }`.
+ * inserted together. A planting saved with `tasks_on` then gets its sow /
+ * transplant / pull-out on the task list (`syncPlantingTasks`). Returns
+ * `{ data: rows[], tasks, tasksError }` — `tasksError` is set when the
+ * plantings saved but their tasks did not.
  *
  * `farm_id` is looked up here, never taken from the client. (Until
  * 2026-12-05 the column whitelist dropped the client's `farm_id` and nothing
@@ -51,6 +56,9 @@ export async function POST(request: Request) {
   if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
 
   const admin = createAdminClient();
+  const people = await resolveAssignees(admin, rows[0]?.task_assignee_ids ?? null);
+  if (!people.ok) return NextResponse.json({ error: "Pick people from the list for its tasks." }, { status: 400 });
+
   const { data: farms } = await admin.from("farms").select("id").limit(1);
   const farmId = farms?.[0]?.id;
   if (!farmId) return NextResponse.json({ error: "No farm is set up." }, { status: 500 });
@@ -60,10 +68,7 @@ export async function POST(request: Request) {
     .insert(rows.map((row) => ({ ...row, farm_id: farmId })) as RowInsert[])
     .select();
 
-  // NOTE: a former block here auto-inserted into `planting_tasks` — that table
-  // was dropped in migration 062 (superseded by farm_tasks), so the insert had
-  // been silently failing. Removed. Re-add against farm_tasks if planting-driven
-  // task generation is wanted again.
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data });
+  const sync = await syncPlantingTasks(admin, farmId, (data ?? []).map((row) => row.id), auth.user.id);
+  return NextResponse.json({ data, tasks: sync.tasks, tasksError: sync.error });
 }

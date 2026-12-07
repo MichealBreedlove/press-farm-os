@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { FarmTask, FarmTaskType } from "@/types/database";
@@ -191,6 +192,15 @@ export function EditTaskForm({
             Reopen
           </button>{" "}
           to move back to Open.
+        </div>
+      )}
+
+      {task.planting_id && (
+        <div className="rounded-md border border-farm-green/20 bg-farm-green/[0.04] px-3 py-2 text-xs text-farm-dark leading-relaxed">
+          This task is a step of a planting on the{" "}
+          <Link href="/admin/crop-plan" className="underline text-farm-green">Planting Calendar</Link>. Its date and place
+          follow the planting — change them there. Finishing it records the day on the planting. Wording and people
+          changed here are kept.
         </div>
       )}
 

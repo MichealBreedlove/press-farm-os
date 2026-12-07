@@ -14,9 +14,10 @@ import {
   shiftPlanting,
   sortPlantings,
 } from "@/lib/planting-calendar";
-import type { PlantingRow, PlantingSort, PlantingStatus } from "@/lib/planting-calendar";
+import type { PlantingRow, PlantingSort, PlantingStatus, PlantingTaskInfo } from "@/lib/planting-calendar";
 import { cn } from "@/lib/utils";
 import { monthDayYear, relativeDays, shortDate } from "./format";
+import type { SaveResult } from "./types";
 
 interface Props {
   plantings: PlantingRow[];
@@ -24,8 +25,8 @@ interface Props {
   /** True when a search or filter is narrowing the list. */
   filtered: boolean;
   onOpen: (id: string) => void;
-  /** Rows the server saved after a move. */
-  onMoved: (rows: PlantingRow[]) => void;
+  /** Rows the server saved after a move, and their tasks (which moved with them). */
+  onMoved: (rows: PlantingRow[], result?: SaveResult) => void;
 }
 
 const SORTS = Object.keys(SORT_LABELS) as PlantingSort[];
@@ -88,6 +89,8 @@ export function PlantingList({ plantings, todayIso, filtered, onOpen, onMoved }:
     setBusy(true);
     setMessage(null);
     const saved: PlantingRow[] = [];
+    const tasks: PlantingTaskInfo[] = [];
+    let tasksError: string | null = null;
     let failed = 0;
     for (const p of ticked) {
       try {
@@ -98,13 +101,16 @@ export function PlantingList({ plantings, todayIso, filtered, onOpen, onMoved }:
         });
         const json = await res.json().catch(() => ({}));
         // A signed-out session answers 200 with the login page, not JSON.
-        if (res.ok && json.data?.id) saved.push(json.data);
-        else failed++;
+        if (res.ok && json.data?.id) {
+          saved.push(json.data);
+          if (Array.isArray(json.tasks)) tasks.push(...json.tasks);
+          if (json.tasksError) tasksError = json.tasksError;
+        } else failed++;
       } catch {
         failed++;
       }
     }
-    if (saved.length > 0) onMoved(saved);
+    if (saved.length > 0) onMoved(saved, { tasks, tasksError });
     setBusy(false);
     setMessage(
       failed > 0
@@ -199,7 +205,7 @@ export function PlantingList({ plantings, todayIso, filtered, onOpen, onMoved }:
             </button>
           </div>
           <p className="text-[11px] text-farm-muted leading-snug">
-            Every date of each ticked planting moves together. Harvest dates feed the chef calendar and the Monday update.
+            Every date of each ticked planting moves together, and so do its tasks. Harvest dates feed the chef calendar and the Monday update.
           </p>
         </div>
       )}

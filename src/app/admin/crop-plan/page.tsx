@@ -4,8 +4,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
-import { frostFromSettings, isPlantingTask, parseFieldLayout } from "@/lib/planting-calendar";
-import type { PlantingRow } from "@/lib/planting-calendar";
+import { frostFromSettings, isPlantingTask, parseFieldLayout, toPlantingRow } from "@/lib/planting-calendar";
+import { loadPlantingTaskInfo } from "@/lib/planting-calendar/server";
+import { listTaskPeople } from "@/lib/tasks/people";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { CropRecommendations } from "./CropRecommendations";
 import { PlantingCalendar } from "./PlantingCalendar";
@@ -20,7 +21,9 @@ export const dynamic = "force-dynamic";
  * loads them all (the table is small and a calendar spans seasons, so there
  * is no per-year filter) and hands them to PlantingCalendar, which shows them
  * by day (Month), by field row (Rows), by crop (Crops) and as a list. Open sow /
- * transplant / pull-out tasks from the task list ride along for reference.
+ * transplant / pull-out tasks from the task list ride along for reference —
+ * except the ones a planting made itself (`planting_id` set): that step is
+ * already on the calendar as the planting's own milestone, so it shows once.
  *
  * Harvest windows entered here are not private to this page:
  * src/lib/forecasting reads them for the admin calendar's Harvest layer, the
@@ -35,7 +38,7 @@ export default async function PlantingCalendarPage() {
   const admin = createAdminClient();
   const today = todayPacific();
 
-  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes] = await Promise.all([
+  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people] = await Promise.all([
     admin
       .from("plantings")
       .select("*")
@@ -56,6 +59,7 @@ export default async function PlantingCalendarPage() {
       .neq("source", "microgreens-auto")
       .is("microgreen_crop_id", null)
       .is("microgreen_batch_id", null)
+      .is("planting_id", null)
       .gte("due_date", addDaysISO(today, -30))
       .lte("due_date", addDaysISO(today, 400))
       .order("due_date")
@@ -65,33 +69,13 @@ export default async function PlantingCalendarPage() {
     admin.from("plantings").select("location_place").limit(1),
     // First / last frost for the band on the timelines; defaults apply until they are saved.
     admin.from("farm_settings").select("key, value").in("key", ["frost_first", "frost_last", "field_layout"]),
+    // The tasks plantings put on the task list, and the people they can go to.
+    loadPlantingTaskInfo(admin),
+    listTaskPeople(admin),
   ]);
 
   const locationReady = !locationProbe.error;
-  const plantings = (plantingsRes.data ?? []).map(
-    (p): PlantingRow => ({
-      id: p.id,
-      crop_name: p.crop_name,
-      variety: p.variety,
-      category: p.category,
-      item_id: p.item_id,
-      status: p.status,
-      planting_stock: p.planting_stock,
-      sow_date: p.sow_date,
-      transplant_date: p.transplant_date,
-      harvest_start: p.harvest_start,
-      harvest_end: p.harvest_end,
-      termination_date: p.termination_date,
-      days_to_maturity: p.days_to_maturity,
-      quantity: p.quantity,
-      quantity_unit: p.quantity_unit,
-      location: p.location,
-      location_place: p.location_place ?? null,
-      location_quadrant: p.location_quadrant ?? null,
-      location_rows: p.location_rows ?? null,
-      notes: p.notes,
-    }),
-  );
+  const plantings = (plantingsRes.data ?? []).map(toPlantingRow);
 
   const items: CatalogItem[] = (itemsRes.data ?? []).map((i) => ({
     id: i.id,
@@ -137,6 +121,8 @@ export default async function PlantingCalendarPage() {
         initialPlantings={plantings}
         items={items}
         fieldTasks={fieldTasks}
+        plantingTasks={plantingTasks}
+        people={people}
         todayIso={today}
         frost={frostFromSettings(frostRes.data)}
         layout={parseFieldLayout(frostRes.data?.find((r) => r.key === "field_layout")?.value)}

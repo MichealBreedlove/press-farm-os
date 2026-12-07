@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireTaskWorker } from "@/lib/tasks/auth";
 import { isMicrogreenTask } from "@/lib/tasks/assign";
+import { afterTaskReopened } from "@/lib/planting-calendar/server";
 
 interface RouteCtx {
   params: Promise<{ id: string }>;
@@ -22,6 +23,11 @@ interface RouteCtx {
  *
  * Admin + Farm Hand. A farm hand can only undo a COMPLETED task (their
  * "oops, wrong one" button) — cancelled / superseded tasks stay admin-only.
+ *
+ * Planting Calendar: undoing a planting's step puts the planting back as it
+ * was, while that step is still the latest one on record. Once a later step
+ * is recorded the earlier one stays done and the task is finished again —
+ * the response carries the task as it ended up (`afterTaskReopened`).
  */
 export async function POST(_req: Request, ctx: RouteCtx) {
   const auth = await requireTaskWorker();
@@ -64,5 +70,8 @@ export async function POST(_req: Request, ctx: RouteCtx) {
   if (!data) {
     return NextResponse.json({ error: "Task not found or not completed" }, { status: 409 });
   }
-  return NextResponse.json({ task: data });
+  if (!data.planting_id) return NextResponse.json({ task: data });
+  await afterTaskReopened(admin, auth.farmId, data);
+  const { data: after } = await admin.from("farm_tasks").select("*").eq("id", id).maybeSingle();
+  return NextResponse.json({ task: after ?? data });
 }

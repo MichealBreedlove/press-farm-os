@@ -538,6 +538,8 @@ export type Database = {
           item_id: string | null
           microgreen_batch_id: string | null
           microgreen_crop_id: string | null
+          planting_id: string | null
+          planting_step: string | null
           priority: number
           snoozed_until: string | null
           source: Database["public"]["Enums"]["farm_task_source"]
@@ -576,6 +578,8 @@ export type Database = {
           item_id?: string | null
           microgreen_batch_id?: string | null
           microgreen_crop_id?: string | null
+          planting_id?: string | null
+          planting_step?: string | null
           priority?: number
           snoozed_until?: string | null
           source: Database["public"]["Enums"]["farm_task_source"]
@@ -614,6 +618,8 @@ export type Database = {
           item_id?: string | null
           microgreen_batch_id?: string | null
           microgreen_crop_id?: string | null
+          planting_id?: string | null
+          planting_step?: string | null
           priority?: number
           snoozed_until?: string | null
           source?: Database["public"]["Enums"]["farm_task_source"]
@@ -1766,6 +1772,8 @@ export type Database = {
           sow_date: string | null
           sowing_method: string | null
           status: string | null
+          task_assignee_ids: string[]
+          tasks_on: boolean
           termination_date: string | null
           transplant_date: string | null
           updated_at: string | null
@@ -1802,6 +1810,8 @@ export type Database = {
           sow_date?: string | null
           sowing_method?: string | null
           status?: string | null
+          task_assignee_ids?: string[]
+          tasks_on?: boolean
           termination_date?: string | null
           transplant_date?: string | null
           updated_at?: string | null
@@ -1838,6 +1848,8 @@ export type Database = {
           sow_date?: string | null
           sowing_method?: string | null
           status?: string | null
+          task_assignee_ids?: string[]
+          tasks_on?: boolean
           termination_date?: string | null
           transplant_date?: string | null
           updated_at?: string | null
@@ -2484,6 +2496,7 @@ export type Database = {
         | "microgreens-auto"
         | "recurring-item"
         | "inbox-confirmed"
+        | "planting"
       farm_task_status:
         | "open"
         | "completed"
@@ -2640,6 +2653,7 @@ export const Constants = {
         "microgreens-auto",
         "recurring-item",
         "inbox-confirmed",
+        "planting",
       ],
       farm_task_status: [
         "open",
@@ -2878,7 +2892,8 @@ export type FarmTaskSource =
   | "manual"
   | "microgreens-auto"
   | "recurring-item"
-  | "inbox-confirmed";
+  | "inbox-confirmed"
+  | "planting";
 
 export type FarmTaskType =
   | "sow"
@@ -2939,6 +2954,9 @@ export interface FarmTask {
   item_id: string | null;
   microgreen_crop_id: string | null;
   microgreen_batch_id: string | null;
+  /** The planting this task is a step of, and which step (migration 114). */
+  planting_id?: string | null;
+  planting_step?: string | null;
   inbound_message_id: string | null;
   suggestion_id: string | null;
   created_at: string;

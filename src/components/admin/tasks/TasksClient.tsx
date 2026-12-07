@@ -51,6 +51,7 @@ const SOURCE_FILTERS: { value: SourceFilter; label: string }[] = [
   { value: "microgreens-auto", label: "Microgreens" },
   { value: "recurring-item", label: "Recurring" },
   { value: "inbox-confirmed", label: "Chef" },
+  { value: "planting", label: "Planting" },
   { value: "manual", label: "Manual" },
 ];
 

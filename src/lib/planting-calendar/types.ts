@@ -31,6 +31,10 @@ export interface PlantingRow {
   location_quadrant: number | null;
   location_rows: string | null;
   notes: string | null;
+  /** True = the calendar keeps this planting's sow / transplant / pull-out on the task list. */
+  tasks_on?: boolean | null;
+  /** Who its tasks go to; empty = the farm owner. */
+  task_assignee_ids?: string[] | null;
 }
 
 /** Where a planting is in its life on a given stretch of days. */

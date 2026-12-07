@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireTaskWorker } from "@/lib/tasks/auth";
 import { isMicrogreenTask } from "@/lib/tasks/assign";
 import { scheduleNextStage } from "@/lib/tasks/stage-server";
+import { afterTaskCompleted } from "@/lib/planting-calendar/server";
 
 interface RouteCtx {
   params: Promise<{ id: string }>;
@@ -19,6 +20,11 @@ interface RouteCtx {
  *
  * Multi-step tasks: finishing a step dates the next one when it is
  * "N days after the previous step" (counted from today, Pacific).
+ *
+ * Planting Calendar: finishing a planting's sow / transplant / pull-out
+ * records that date on the planting and moves its later dates; finishing a
+ * recurring sow puts that sowing on the calendar as a planting
+ * (`afterTaskCompleted`).
  */
 export async function POST(request: Request, ctx: RouteCtx) {
   const auth = await requireTaskWorker();
@@ -69,5 +75,6 @@ export async function POST(request: Request, ctx: RouteCtx) {
     return NextResponse.json({ error: "Task not found or no longer open" }, { status: 409 });
   }
   await scheduleNextStage(admin, data);
+  await afterTaskCompleted(admin, auth.farmId, data, auth.userId);
   return NextResponse.json({ task: data });
 }

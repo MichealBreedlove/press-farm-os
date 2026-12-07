@@ -30,10 +30,20 @@ import {
   plantingWhere,
   plantingWhereShort,
   supplyGaps,
+  tasksByPlanting,
   timelineWindow,
   yearOptions,
 } from "@/lib/planting-calendar";
-import type { DateSpan, FieldLayout, FrostDates, MilestoneKind, PlantingFilter, PlantingRow } from "@/lib/planting-calendar";
+import type {
+  DateSpan,
+  FieldLayout,
+  FrostDates,
+  MilestoneKind,
+  PlantingFilter,
+  PlantingRow,
+  PlantingTaskInfo,
+} from "@/lib/planting-calendar";
+import type { TaskPerson } from "@/lib/tasks/people";
 import { addDaysISO, cn } from "@/lib/utils";
 import { ComingUp } from "./ComingUp";
 import { FieldLayoutSettings } from "./FieldLayoutSettings";
@@ -44,7 +54,7 @@ import { PlantingMonth } from "./PlantingMonth";
 import { PlantingSheet } from "./PlantingSheet";
 import { PlantingTimeline, type TimelineBar, type TimelineGroup, type TimelineLane } from "./PlantingTimeline";
 import { monthDay } from "./format";
-import type { CatalogItem, FieldTask, SheetDefaults } from "./types";
+import type { CatalogItem, FieldTask, SaveResult, SheetDefaults } from "./types";
 
 type View = "month" | "rows" | "crops" | "list";
 const VIEWS: { key: View; label: string }[] = [
@@ -64,6 +74,10 @@ interface Props {
   initialPlantings: PlantingRow[];
   items: CatalogItem[];
   fieldTasks: FieldTask[];
+  /** The tasks plantings have put on the task list. */
+  plantingTasks: PlantingTaskInfo[];
+  /** People a planting's tasks can go to (the farm owner first). */
+  people: TaskPerson[];
   todayIso: string;
   /** First and last frost (MM-DD) for the band on the timelines. */
   frost: FrostDates;
@@ -132,18 +146,24 @@ function laneBars(
  * narrowed by one search-and-filter bar. The tiles, "Coming up" and the
  * shared-row notice always describe the whole farm, filter or not.
  * Saves update local state from the API response — no page reload, which
- * matters on a phone in the field.
+ * matters on a phone in the field. A save also brings back the planting's
+ * tasks as the task list now has them (build 1: a planting makes its own
+ * sow / transplant / pull-out tasks).
  */
 export function PlantingCalendar({
   initialPlantings,
   items,
   fieldTasks,
+  plantingTasks,
+  people,
   todayIso,
   frost: initialFrost,
   layout: initialLayout,
   locationReady,
 }: Props) {
   const [rows, setRows] = useState<PlantingRow[]>(initialPlantings);
+  const [taskRows, setTaskRows] = useState<PlantingTaskInfo[]>(plantingTasks);
+  const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState<PlantingFilter>(NO_FILTER);
   const [frost, setFrost] = useState<FrostDates>(initialFrost);
   const [layout, setLayout] = useState<FieldLayout>(initialLayout);
@@ -178,6 +198,7 @@ export function PlantingCalendar({
   // ── Derived ──────────────────────────────────────────────────────────
   const live = useMemo(() => rows.filter((p) => p.status !== "cancelled"), [rows]);
   const byId = useMemo(() => new Map(rows.map((p) => [p.id, p])), [rows]);
+  const taskMap = useMemo(() => tasksByPlanting(taskRows), [taskRows]);
   const laneGroups = useMemo(() => buildLaneGroups(live, rowsByQuadrant(layout)), [live, layout]);
   // Rows with more booked than they are long (or, with no feet on record, two crops on the same days).
   const overflows = useMemo(() => findRowOverflows(live, laneGroups, layout), [live, laneGroups, layout]);
@@ -254,16 +275,24 @@ export function PlantingCalendar({
     [byId],
   );
 
-  const upsert = (saved: PlantingRow[]) =>
+  /** Take in what a save returned: the plantings, and their tasks as the task list now has them. */
+  const upsert = (saved: PlantingRow[], result?: SaveResult) => {
     setRows((prev) => {
       const map = new Map(prev.map((p) => [p.id, p]));
       for (const row of saved) if (row?.id) map.set(row.id, row);
       return Array.from(map.values());
     });
+    if (Array.isArray(result?.tasks)) {
+      const ids = new Set(saved.map((row) => row.id));
+      const fresh = result.tasks;
+      setTaskRows((prev) => [...prev.filter((t) => !ids.has(t.planting_id)), ...fresh]);
+    }
+    setNotice(result?.tasksError ? `Saved — but ${result.tasksError.charAt(0).toLowerCase()}${result.tasksError.slice(1)} Save the planting again to retry.` : null);
+  };
 
-  function handleSaved(saved: PlantingRow[]) {
+  function handleSaved(saved: PlantingRow[], result?: SaveResult) {
     const wasNew = sheet?.mode === "new";
-    upsert(saved);
+    upsert(saved, result);
     setSheet(null);
     // A new planting usually starts in a month that isn't on screen — go there.
     const first = saved[0];
@@ -284,7 +313,7 @@ export function PlantingCalendar({
       const json = await res.json().catch(() => ({}));
       // A signed-out session answers 200 with the login page, not JSON.
       if (!res.ok || !json.data?.id) return json.error ?? "That didn't save. Sign in again if this keeps happening.";
-      upsert([json.data]);
+      upsert([json.data], json);
       return null;
     } catch {
       return "Couldn't reach the server. Check your connection and try again.";
@@ -428,6 +457,15 @@ export function PlantingCalendar({
         <p className="text-xs text-amber-800 bg-amber-50 border border-amber-700/15 rounded-xl px-4 py-3">
           The row map switches on once migration 112 has run. Plantings can be added now; they will sit under
           &ldquo;No location yet&rdquo; until then.
+        </p>
+      )}
+
+      {notice && (
+        <p role="status" className="text-xs text-amber-800 bg-amber-50 border border-amber-700/15 rounded-xl px-4 py-3 flex items-start justify-between gap-3">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} className="text-amber-900 underline min-h-[32px] flex-shrink-0">
+            OK
+          </button>
         </p>
       )}
 
@@ -658,11 +696,14 @@ export function PlantingCalendar({
           frost={frost}
           layout={layout}
           findRows={findRows}
+          tasks={sheet.mode === "edit" ? (taskMap[sheet.planting.id] ?? []) : []}
+          people={people}
           locationReady={locationReady}
           onClose={() => setSheet(null)}
           onSaved={handleSaved}
           onDeleted={(id) => {
             setRows((prev) => prev.filter((p) => p.id !== id));
+            setTaskRows((prev) => prev.filter((t) => t.planting_id !== id));
             setSheet(null);
           }}
           onCopy={(planting) => setSheet({ mode: "new", planting, nonce: Date.now() })}

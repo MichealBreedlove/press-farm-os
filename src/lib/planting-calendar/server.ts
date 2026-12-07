@@ -1,0 +1,316 @@
+/**
+ * Planting calendar — keeping `farm_tasks` and `plantings` in step (build 1).
+ * Server only: every function takes the service-role client. The decisions
+ * are in ./tasks.ts (pure, tested); this file reads, writes and nothing else.
+ *
+ *   syncPlantingTasks     after a planting is saved: add / move / finish /
+ *                         retire its tasks
+ *   retirePlantingTasks   before a planting is deleted
+ *   afterTaskCompleted    a task was finished: the planting records the step,
+ *                         or a recurring sowing becomes a planting
+ *   afterTaskReopened     the finish was undone: put the planting back
+ *
+ * None of them throws — a planting or a task that saved must not come back as
+ * an error because its other half could not be updated. Failures are logged
+ * and, for a sync, returned for the page to mention.
+ */
+
+import type { createAdminClient } from "@/lib/supabase/admin";
+import { addDaysISO, todayPacific } from "@/lib/utils";
+import type { Database, Json } from "@/types/database";
+import { applyMilestone, plantingCategoryForItem, plantingEvents } from "./compute";
+import { toPlantingRow } from "./row";
+import { sanitizePlantingInput } from "./sanitize";
+import {
+  isLatestStep,
+  isPlantingStep,
+  planPlantingTasks,
+  plantingFromSowTask,
+  readSnapshot,
+  snapshotPlanting,
+  statusBeforeStep,
+  type PlantingTask,
+  type PlantingTaskInfo,
+} from "./tasks";
+
+type AdminClient = ReturnType<typeof createAdminClient>;
+type TaskRecord = Database["public"]["Tables"]["farm_tasks"]["Row"];
+type TaskInsert = Database["public"]["Tables"]["farm_tasks"]["Insert"];
+type TaskUpdate = Database["public"]["Tables"]["farm_tasks"]["Update"];
+type PlantingInsert = Database["public"]["Tables"]["plantings"]["Insert"];
+type PlantingUpdate = Database["public"]["Tables"]["plantings"]["Update"];
+
+const TASK_SELECT =
+  "id, status, source, planting_id, planting_step, title, title_es, description, description_es, due_date, item_id, location_place, location_quadrant, location_rows, assignee_ids, source_ref";
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function toInfo(t: Pick<TaskRecord, "id" | "planting_id" | "planting_step" | "title" | "due_date" | "status" | "assignee_ids">): PlantingTaskInfo | null {
+  if (!t.planting_id || !isPlantingStep(t.planting_step)) return null;
+  return {
+    id: t.id,
+    planting_id: t.planting_id,
+    step: t.planting_step,
+    title: t.title,
+    due_date: t.due_date,
+    status: t.status,
+    assignee_ids: t.assignee_ids ?? [],
+  };
+}
+
+/**
+ * The tasks tied to plantings, for the calendar: all of them, or those of
+ * `plantingIds`. Retired ("superseded") tasks are left out — they are steps
+ * the planting no longer has.
+ */
+export async function loadPlantingTaskInfo(admin: AdminClient, plantingIds?: string[]): Promise<PlantingTaskInfo[]> {
+  if (plantingIds && plantingIds.length === 0) return [];
+  const base = admin
+    .from("farm_tasks")
+    .select("id, planting_id, planting_step, title, due_date, status, assignee_ids")
+    .neq("status", "superseded");
+  const { data, error } = await (plantingIds ? base.in("planting_id", plantingIds) : base.not("planting_id", "is", null))
+    .order("due_date")
+    .limit(2000);
+  if (error) {
+    console.error("[PLANTING] task read failed", error);
+    return [];
+  }
+  return (data ?? []).flatMap((t) => toInfo(t) ?? []);
+}
+
+/**
+ * Make the task list match these plantings (see `planPlantingTasks`).
+ * Returns their tasks as they now stand, and a message when something did
+ * not save.
+ */
+export async function syncPlantingTasks(
+  admin: AdminClient,
+  farmId: string,
+  plantingIds: string[],
+  actorId: string | null,
+): Promise<{ tasks: PlantingTaskInfo[]; error: string | null }> {
+  const ids = Array.from(new Set(plantingIds.filter(Boolean)));
+  if (ids.length === 0) return { tasks: [], error: null };
+  let failed: string | null = null;
+  try {
+    const [plantingsRes, tasksRes] = await Promise.all([
+      admin.from("plantings").select("*").in("id", ids),
+      admin.from("farm_tasks").select(TASK_SELECT).in("planting_id", ids),
+    ]);
+    if (plantingsRes.error || tasksRes.error) {
+      console.error("[PLANTING] task sync read failed", plantingsRes.error ?? tasksRes.error);
+      return { tasks: [], error: "Its tasks could not be read." };
+    }
+    const tasks = (tasksRes.data ?? []) as PlantingTask[];
+    const nowIso = new Date().toISOString();
+    const inserts: TaskInsert[] = [];
+    const changes: { id: string; patch: TaskUpdate }[] = [];
+    for (const row of plantingsRes.data ?? []) {
+      const plan = planPlantingTasks(toPlantingRow(row), tasks, { farmId, nowIso, actorId });
+      for (const insert of plan.inserts) inserts.push({ ...insert, source_ref: insert.source_ref as Json });
+      for (const change of plan.changes) changes.push({ id: change.id, patch: change.patch as TaskUpdate });
+    }
+    if (inserts.length > 0) {
+      const { error } = await admin.from("farm_tasks").insert(inserts);
+      if (error) {
+        console.error("[PLANTING] task insert failed", error);
+        failed = "Its tasks could not be added to the task list.";
+      }
+    }
+    for (const change of changes) {
+      const { error } = await admin.from("farm_tasks").update(change.patch).eq("id", change.id);
+      if (error) {
+        console.error("[PLANTING] task update failed", error);
+        failed = "Its tasks on the task list could not be updated.";
+      }
+    }
+  } catch (err) {
+    console.error("[PLANTING] task sync failed", err);
+    failed = "Its tasks on the task list could not be updated.";
+  }
+  return { tasks: await loadPlantingTaskInfo(admin, ids), error: failed };
+}
+
+/** Before a planting is deleted: retire the open tasks the calendar made for it. */
+export async function retirePlantingTasks(admin: AdminClient, plantingId: string, reason = "planting deleted"): Promise<void> {
+  const { error } = await admin
+    .from("farm_tasks")
+    .update({ status: "superseded", superseded_at: new Date().toISOString(), superseded_reason: reason, snoozed_until: null })
+    .eq("planting_id", plantingId)
+    .eq("source", "planting")
+    .in("status", ["open", "snoozed"]);
+  if (error) console.error("[PLANTING] task retire failed", error);
+}
+
+async function loadPlanting(admin: AdminClient, id: string) {
+  const { data } = await admin.from("plantings").select("*").eq("id", id).maybeSingle();
+  return data ?? null;
+}
+
+/** Save a change to a planting's dates / status through the same cleaner the API uses (it also keeps `season` right). */
+async function patchPlanting(admin: AdminClient, id: string, patch: Record<string, unknown>): Promise<boolean> {
+  const { values, error: invalid } = sanitizePlantingInput(patch, { partial: true });
+  if (invalid || Object.keys(values).length === 0) return false;
+  const { error } = await admin.from("plantings").update(values as PlantingUpdate).eq("id", id);
+  if (error) console.error("[PLANTING] planting update failed", error);
+  return !error;
+}
+
+type CompletedTask = Pick<
+  TaskRecord,
+  | "id"
+  | "source"
+  | "type"
+  | "item_id"
+  | "planting_id"
+  | "planting_step"
+  | "description"
+  | "location_place"
+  | "location_quadrant"
+  | "location_rows"
+  | "source_ref"
+>;
+
+/**
+ * A task was just marked finished.
+ *
+ *  - A planting's step: the planting records it as done today, later dates
+ *    move by the slip (`applyMilestone`), and its other tasks follow. What the
+ *    planting looked like before is kept on the task so Undo can restore it.
+ *  - A recurring sow ("Sow Radish (recurring every 14d)"): that sowing now
+ *    exists, so it becomes a planting — or is tied to the one already on the
+ *    calendar for the same crop within three days.
+ */
+export async function afterTaskCompleted(admin: AdminClient, farmId: string, task: CompletedTask, actorId: string | null): Promise<void> {
+  try {
+    const today = todayPacific();
+    if (task.planting_id && isPlantingStep(task.planting_step)) {
+      const row = await loadPlanting(admin, task.planting_id);
+      if (!row) return;
+      const planting = toPlantingRow(row);
+      const event = plantingEvents(planting).find((e) => e.kind === task.planting_step);
+      if (event && !event.done) {
+        const saved = await patchPlanting(admin, planting.id, applyMilestone(planting, event.kind, today));
+        if (saved) {
+          await admin
+            .from("farm_tasks")
+            .update({ source_ref: { ...asRecord(task.source_ref), before: snapshotPlanting(planting) } as Json })
+            .eq("id", task.id);
+        }
+      }
+      await syncPlantingTasks(admin, farmId, [planting.id], actorId);
+      return;
+    }
+
+    if (task.source !== "recurring-item" || task.type !== "sow" || !task.item_id) return;
+    const { data: item } = await admin
+      .from("items")
+      .select("id, name, category, days_to_maturity, sow_method, indoor_start_weeks")
+      .eq("id", task.item_id)
+      .maybeSingle();
+    if (!item) return;
+
+    // Already on the calendar (added by hand, sow date within three days)? Tie the task to it.
+    const { data: near } = await admin
+      .from("plantings")
+      .select("*")
+      .eq("farm_id", farmId)
+      .eq("item_id", item.id)
+      .gte("sow_date", addDaysISO(today, -3))
+      .lte("sow_date", addDaysISO(today, 3))
+      .order("sow_date")
+      .limit(10);
+    const match = (near ?? []).find((p) => p.status === "planned" || p.status === "planted");
+    if (match) {
+      const planting = toPlantingRow(match);
+      const ref: Record<string, unknown> = { ...asRecord(task.source_ref) };
+      if (planting.status === "planned") {
+        const saved = await patchPlanting(admin, planting.id, applyMilestone(planting, "sow", today));
+        if (saved) ref.before = snapshotPlanting(planting);
+      }
+      await admin.from("farm_tasks").update({ planting_id: planting.id, planting_step: "sow", source_ref: ref as Json }).eq("id", task.id);
+      await syncPlantingTasks(admin, farmId, [planting.id], actorId);
+      return;
+    }
+
+    const { values, error: invalid } = sanitizePlantingInput(
+      plantingFromSowTask(task, item, today, plantingCategoryForItem(item.category)),
+      { fallbackYear: Number(today.slice(0, 4)) },
+    );
+    if (invalid) {
+      console.error("[PLANTING] recurring sow → planting rejected", invalid);
+      return;
+    }
+    const { data: made, error } = await admin
+      .from("plantings")
+      .insert({ ...values, farm_id: farmId } as PlantingInsert)
+      .select("id")
+      .single();
+    if (error || !made) {
+      console.error("[PLANTING] recurring sow → planting failed", error);
+      return;
+    }
+    await admin
+      .from("farm_tasks")
+      .update({ planting_id: made.id, planting_step: "sow", source_ref: { ...asRecord(task.source_ref), made_planting: true } as Json })
+      .eq("id", task.id);
+    // A tray start has more steps ahead of it; a direct sowing has none and this adds nothing.
+    await syncPlantingTasks(admin, farmId, [made.id], actorId);
+  } catch (err) {
+    console.error("[PLANTING] afterTaskCompleted failed", err);
+  }
+}
+
+type ReopenedTask = Pick<TaskRecord, "id" | "source" | "planting_id" | "planting_step" | "source_ref">;
+
+/**
+ * A finished task was reopened (the "oops, wrong one" button).
+ *
+ * The planting goes back to how it was — but only while that step is still
+ * the latest thing recorded on it. Once a later step is on record the earlier
+ * one stays done, and the sync below marks the task finished again.
+ * A planting that only exists because a recurring sow was finished is removed.
+ */
+export async function afterTaskReopened(admin: AdminClient, farmId: string, task: ReopenedTask): Promise<void> {
+  try {
+    if (!task.planting_id || !isPlantingStep(task.planting_step)) return;
+    const step = task.planting_step;
+    const row = await loadPlanting(admin, task.planting_id);
+    if (!row) return;
+    const planting = toPlantingRow(row);
+    const ref = asRecord(task.source_ref);
+
+    if (task.source === "recurring-item") {
+      if (ref.made_planting === true && isLatestStep(planting, "sow")) {
+        await retirePlantingTasks(admin, planting.id, "sowing undone");
+        await admin.from("plantings").delete().eq("id", planting.id);
+        const { made_planting: _made, before: _before, ...rest } = ref;
+        await admin.from("farm_tasks").update({ planting_id: null, planting_step: null, source_ref: rest as Json }).eq("id", task.id);
+        return;
+      }
+      if (ref.made_planting !== true && isLatestStep(planting, "sow")) {
+        // It was tied to a planting already on the calendar: put that one back and let go of it.
+        await patchPlanting(admin, planting.id, readSnapshot(ref) ?? { status: statusBeforeStep(planting, "sow") });
+        const { before: _before, ...rest } = ref;
+        await admin.from("farm_tasks").update({ planting_id: null, planting_step: null, source_ref: rest as Json }).eq("id", task.id);
+        await syncPlantingTasks(admin, farmId, [planting.id], null);
+      }
+      return;
+    }
+
+    const event = plantingEvents(planting).find((e) => e.kind === step);
+    if (event?.done && isLatestStep(planting, step)) {
+      await patchPlanting(admin, planting.id, readSnapshot(ref) ?? { status: statusBeforeStep(planting, step) });
+      if ("before" in ref) {
+        const { before: _before, ...rest } = ref;
+        await admin.from("farm_tasks").update({ source_ref: rest as Json }).eq("id", task.id);
+      }
+    }
+    await syncPlantingTasks(admin, farmId, [planting.id], null);
+  } catch (err) {
+    console.error("[PLANTING] afterTaskReopened failed", err);
+  }
+}

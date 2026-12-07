@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Copy, Loader2, Trash2, X } from "lucide-react";
+import { AssigneePicker } from "@/components/admin/tasks/AssigneePicker";
 import { LocationPicker } from "@/components/admin/tasks/LocationPicker";
+import type { TaskPerson } from "@/lib/tasks/people";
 import { TASK_PLACES, type TaskLocation, type TaskPlace } from "@/lib/tasks/location";
 import {
   MILESTONE_META,
@@ -22,10 +25,23 @@ import {
   plantingCategoryForItem,
   plantingLabel,
   replan,
+  wantedSteps,
 } from "@/lib/planting-calendar";
-import type { DateSpan, FieldLayout, FrostDates, PlanAnchor, PlanDraft, PlanField, PlantingRow, PlantingStatus, RowRoom } from "@/lib/planting-calendar";
+import type {
+  DateSpan,
+  FieldLayout,
+  FrostDates,
+  PlanAnchor,
+  PlanDraft,
+  PlanField,
+  PlantingRow,
+  PlantingStatus,
+  PlantingStep,
+  PlantingTaskInfo,
+  RowRoom,
+} from "@/lib/planting-calendar";
 import { chipClass, monthDay, relativeDays, shortDate } from "./format";
-import type { CatalogItem, SheetDefaults } from "./types";
+import type { CatalogItem, SaveResult, SheetDefaults } from "./types";
 
 interface Props {
   mode: "new" | "edit";
@@ -38,10 +54,14 @@ interface Props {
   layout: FieldLayout;
   /** Numbered rows with room for `feet` (null = a whole row) through `span`, leaving out the planting being edited. */
   findRows: (span: DateSpan, feet: number | null, excludeId?: string) => RowRoom[];
+  /** The tasks this planting already has on the task list (edit only). */
+  tasks: PlantingTaskInfo[];
+  /** People its tasks can go to — the farm owner first. */
+  people: TaskPerson[];
   /** False until migration 112 has run — the quadrant / rows fields are then left out. */
   locationReady: boolean;
   onClose: () => void;
-  onSaved: (rows: PlantingRow[]) => void;
+  onSaved: (rows: PlantingRow[], result?: SaveResult) => void;
   onDeleted: (id: string) => void;
   onCopy: (planting: PlantingRow) => void;
 }
@@ -60,9 +80,31 @@ interface FormState extends PlanDraft {
   quantity_unit: string;
   status: PlantingStatus;
   notes: string;
+  /** Keep its sow / transplant / pull-out on the task list. */
+  tasksOn: boolean;
+  /** Who those tasks go to; empty = the farm owner. */
+  taskPeople: string[];
 }
 
 const ANCHOR_STORAGE_KEY = "pf-planting-plan-from";
+const TASKS_STORAGE_KEY = "pf-planting-tasks-on";
+
+const STEP_LABELS: Record<PlantingStep, string> = { sow: "Sow", transplant: "Transplant", pull: "Pull out" };
+const TASK_STATUS_LABELS: Record<string, string> = {
+  open: "On the list",
+  snoozed: "Snoozed",
+  completed: "Finished",
+  cancelled: "Cancelled on the task list",
+};
+
+/** Whether new plantings put their steps on the task list — the choice made last time, on unless it was turned off. */
+function rememberedTasksOn(): boolean {
+  try {
+    return window.localStorage.getItem(TASKS_STORAGE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
 
 const ANCHOR_CHOICES: { key: PlanAnchor; label: string; note: string }[] = [
   { key: "sow", label: "Sow date", note: "Dates are worked forward from the day it is sown." },
@@ -104,6 +146,8 @@ function blankForm(todayIso: string, defaults?: SheetDefaults): FormState {
     quantity_unit: "rows",
     status: "planned",
     notes: "",
+    tasksOn: rememberedTasksOn(),
+    taskPeople: [],
   };
   // Opened from a day or a row, the sow date is the point; from the Add
   // button, plan the way it was planned last time. Either way the first set
@@ -142,6 +186,8 @@ function formFromPlanting(p: PlantingRow): FormState {
     quantity_unit: p.quantity_unit ?? "rows",
     status: (STATUS_CHOICES as string[]).includes(p.status ?? "") ? (p.status as PlantingStatus) : "planned",
     notes: p.notes ?? "",
+    tasksOn: p.tasks_on === true,
+    taskPeople: p.task_assignee_ids ?? [],
   };
 }
 
@@ -167,6 +213,8 @@ function toPayload(f: FormState, locationReady: boolean): Record<string, unknown
     bed_feet: f.where?.location_quadrant && Number(f.bedFeet) > 0 ? Number(f.bedFeet) : null,
     status: f.status,
     notes: f.notes,
+    tasks_on: f.tasksOn,
+    task_assignee_ids: f.taskPeople,
   };
   if (locationReady) {
     body.location_place = place;
@@ -174,6 +222,32 @@ function toPayload(f: FormState, locationReady: boolean): Record<string, unknown
     body.location_rows = f.where?.location_rows ?? null;
   }
   return body;
+}
+
+/** The planting the form describes, for the helpers that read one (days in the ground, steps on the task list). */
+function draftRow(f: FormState, id: string): PlantingRow {
+  return {
+    id,
+    crop_name: f.crop_name,
+    variety: f.variety || null,
+    category: null,
+    item_id: f.item_id,
+    status: f.status,
+    planting_stock: f.transplant ? "transplants" : "seeds",
+    sow_date: f.sow_date || null,
+    transplant_date: f.transplant ? f.transplant_date : null,
+    harvest_start: f.harvest_start,
+    harvest_end: f.harvest_end,
+    termination_date: f.termination_date || null,
+    days_to_maturity: f.daysToMaturity || null,
+    quantity: null,
+    quantity_unit: null,
+    location: null,
+    location_place: null,
+    location_quadrant: null,
+    location_rows: null,
+    notes: null,
+  };
 }
 
 const NOT_SAVED = "That didn't save. Check your connection, or sign in again if this keeps happening.";
@@ -184,7 +258,8 @@ const sectionTitle = "text-[11px] tracking-[0.18em] uppercase text-farm-muted fo
  * out from the sow date — or back from the transplant or first-harvest date,
  * whichever "Plan from" holds (`replan`) — and stay editable by hand. A new planting
  * can repeat as a run of sowings; an existing one gets a one-tap "mark the
- * next step done".
+ * next step done". With "Task list" on, saving puts its sow / transplant /
+ * pull-out on the farm task list and keeps them on the planting's dates.
  */
 export function PlantingSheet({
   mode,
@@ -195,6 +270,8 @@ export function PlantingSheet({
   frost,
   layout,
   findRows,
+  tasks,
+  people,
   locationReady,
   onClose,
   onSaved,
@@ -202,7 +279,13 @@ export function PlantingSheet({
   onCopy,
 }: Props) {
   const [form, setForm] = useState<FormState>(() =>
-    planting ? { ...formFromPlanting(planting), ...(mode === "new" ? { status: "planned" as const } : {}) } : blankForm(todayIso, defaults),
+    planting
+      ? {
+          ...formFromPlanting(planting),
+          // A copy is a new sowing: not started yet, and on the task list like other new plantings.
+          ...(mode === "new" ? { status: "planned" as const, tasksOn: rememberedTasksOn() } : {}),
+        }
+      : blankForm(todayIso, defaults),
   );
   const [repeatOn, setRepeatOn] = useState(false);
   const [repeatEvery, setRepeatEvery] = useState(14);
@@ -257,28 +340,7 @@ export function PlantingSheet({
   const rowLength = quadrant ? (layout.quadrants[quadrant]?.rowFeet ?? null) : null;
   const feetWanted = Number(form.bedFeet) > 0 ? Number(form.bedFeet) : null;
   /** The days it is in the ground, as the dates on the form have it. */
-  const groundSpan = fieldSpan({
-    id: planting?.id ?? "draft",
-    crop_name: form.crop_name,
-    variety: null,
-    category: null,
-    item_id: null,
-    status: form.status,
-    planting_stock: null,
-    sow_date: form.sow_date || null,
-    transplant_date: form.transplant ? form.transplant_date : null,
-    harvest_start: form.harvest_start,
-    harvest_end: form.harvest_end,
-    termination_date: form.termination_date || null,
-    days_to_maturity: form.daysToMaturity || null,
-    quantity: null,
-    quantity_unit: null,
-    location: null,
-    location_place: null,
-    location_quadrant: null,
-    location_rows: null,
-    notes: null,
-  });
+  const groundSpan = fieldSpan(draftRow(form, planting?.id ?? "draft"));
   const roomyRows = showRows && groundSpan ? findRows(groundSpan, feetWanted, planting?.id) : [];
   const roomyShown = quadrant ? roomyRows.filter((r) => r.quadrant === quadrant) : roomyRows;
 
@@ -335,7 +397,14 @@ export function PlantingSheet({
       const saved: PlantingRow[] = Array.isArray(json.data) ? json.data : json.data ? [json.data] : [];
       // A signed-out session answers 200 with the login page, not JSON — no rows means it did not save.
       if (!res.ok || saved.length === 0) throw new Error(json.error ?? NOT_SAVED);
-      onSaved(saved);
+      if (mode === "new") {
+        try {
+          window.localStorage.setItem(TASKS_STORAGE_KEY, form.tasksOn ? "on" : "off");
+        } catch {
+          // ignore
+        }
+      }
+      onSaved(saved, json);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save the planting.");
       setBusy(null);
@@ -354,7 +423,7 @@ export function PlantingSheet({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.data?.id) throw new Error(json.error ?? NOT_SAVED);
-      onSaved([json.data]);
+      onSaved([json.data], json);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save that.");
       setBusy(null);
@@ -378,6 +447,17 @@ export function PlantingSheet({
   }
 
   const next = mode === "edit" && planting ? nextAction(planting, todayIso) : null;
+
+  // ── Its steps on the task list ────────────────────────────────────
+  const owner = people.find((p) => p.role === "admin") ?? null;
+  const personName = (id: string) => people.find((p) => p.id === id)?.name ?? "Someone";
+  /** The steps the dates on the form would put on the task list, in order. */
+  const stepsOnForm = (Object.entries(
+    wantedSteps({
+      ...draftRow(form, planting?.id ?? "draft"),
+      tasks_on: true,
+    }),
+  ) as [PlantingStep, ReturnType<typeof wantedSteps>[PlantingStep]][]).filter(([, want]) => want.state === "open");
   const farmNoQuadrant = form.where?.location_place === "farm" && !form.where.location_quadrant;
   const title = mode === "edit" && planting ? plantingLabel(planting) : planting ? "Copy as a new sowing" : "New planting";
 
@@ -770,6 +850,82 @@ export function PlantingSheet({
                 </button>
               ))}
             </div>
+          </section>
+
+          {/* Task list */}
+          <section className="space-y-3">
+            <h4 className={sectionTitle}>Task list</h4>
+            <label className="flex items-center gap-3 min-h-[44px]">
+              <input
+                type="checkbox"
+                checked={form.tasksOn}
+                onChange={(e) => set({ tasksOn: e.target.checked })}
+                className="w-5 h-5 accent-farm-green"
+              />
+              <span className="text-sm text-farm-dark">Put its sow, transplant and pull-out on the task list</span>
+            </label>
+            {form.tasksOn ? (
+              <>
+                {/* The first chip is the farm owner (nobody picked), so the owner is not listed a second time. */}
+                <AssigneePicker
+                  people={people.filter((p) => p.role !== "admin")}
+                  value={form.taskPeople.filter((id) => id !== owner?.id)}
+                  onChange={(ids) => set({ taskPeople: ids ?? [] })}
+                  autoHint={owner?.name ?? "Farm owner"}
+                  label="Tasks go to"
+                />
+                {tasks.length > 0 ? (
+                  <ul className="rounded-xl border border-farm-dark/10 divide-y divide-farm-dark/5 overflow-hidden">
+                    {tasks.map((t) => (
+                      <li key={t.id}>
+                        <Link
+                          href={`/admin/tasks/${t.id}/edit`}
+                          className="flex items-center justify-between gap-3 min-h-[44px] px-3 py-2 hover:bg-farm-cream/50"
+                        >
+                          <span className="min-w-0">
+                            <span className="block text-sm text-farm-dark truncate">
+                              {STEP_LABELS[t.step]} · {shortDate(t.due_date)}
+                            </span>
+                            <span className="block text-[11px] text-farm-muted truncate">
+                              {t.assignee_ids.length > 0 ? t.assignee_ids.map(personName).join(", ") : (owner?.name ?? "Farm owner")}
+                            </span>
+                          </span>
+                          <span
+                            className={`text-[11px] whitespace-nowrap ${t.status === "completed" ? "text-farm-green" : t.status === "cancelled" ? "text-amber-800" : "text-farm-muted"}`}
+                          >
+                            {TASK_STATUS_LABELS[t.status] ?? t.status}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  form.status !== "terminated" && (
+                    <p className="text-xs text-farm-muted leading-relaxed">
+                      {stepsOnForm.length > 0 ? (
+                        <>
+                          <span className="text-farm-dark font-medium">Saving adds:</span>{" "}
+                          {stepsOnForm
+                            .map(([step, want]) => `${STEP_LABELS[step]} ${want.state === "open" ? monthDay(want.due) : ""}`.trim())
+                            .join(" · ")}
+                        </>
+                      ) : (
+                        "Nothing to add yet — every step with a date is already done."
+                      )}
+                    </p>
+                  )
+                )}
+                <p className="text-[11px] text-farm-muted leading-snug">
+                  Moving a date here moves its task. Finishing a task on the task list records that day here and moves the
+                  later dates. A task cancelled on the task list stays cancelled. Like every task, one due this week is
+                  listed in the Monday chef update.
+                </p>
+              </>
+            ) : (
+              <p className="text-[11px] text-farm-muted leading-snug">
+                Off: this planting stays on the calendar only{tasks.some((t) => t.status === "open") ? ", and its open tasks leave the task list when you save" : ""}.
+              </p>
+            )}
           </section>
 
           {/* Notes */}

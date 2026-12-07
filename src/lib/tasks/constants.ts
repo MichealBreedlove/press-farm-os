@@ -31,6 +31,7 @@ export const TASK_SOURCE_LABELS: Record<FarmTaskSource, string> = {
   "microgreens-auto": "Microgreens",
   "recurring-item": "Recurring",
   "inbox-confirmed": "Chef request",
+  planting: "Planting",
 };
 
 export const TASK_STATUS_LABELS: Record<FarmTaskStatus, string> = {

@@ -35,7 +35,7 @@ export const DEFAULT_HARVEST_DAYS = 14;
 /** Shown when a planting has neither a first harvest nor days to maturity. */
 export const DEFAULT_GROW_DAYS = 45;
 
-const STATUS_RANK: Record<string, number> = {
+export const STATUS_RANK: Record<string, number> = {
   planned: 0,
   planted: 1,
   growing: 2,
@@ -44,7 +44,7 @@ const STATUS_RANK: Record<string, number> = {
 };
 
 /** Status a planting reaches when a milestone is done. */
-const MILESTONE_STATUS: Record<MilestoneKind, PlantingStatus> = {
+export const MILESTONE_STATUS: Record<MilestoneKind, PlantingStatus> = {
   sow: "planted",
   transplant: "growing",
   harvest_start: "harvesting",

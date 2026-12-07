@@ -18,7 +18,7 @@ export const QUANTITY_UNITS = ["rows", "row_ft", "plants", "trays", "containers"
 const DATE_KEYS = ["sow_date", "transplant_date", "harvest_start", "harvest_end", "termination_date"] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type PlantingValues = Record<string, string | number | null>;
+export type PlantingValues = Record<string, string | number | boolean | string[] | null>;
 
 export interface SanitizedPlanting {
   values: PlantingValues;
@@ -60,7 +60,8 @@ export function sanitizePlantingInput(body: unknown, opts: { partial?: boolean; 
   }
 
   for (const k of DATE_KEYS) {
-    if (!has(k)) continue;
+    // `undefined` is "not sent" (a change built in code, not parsed from JSON).
+    if (!has(k) || b[k] === undefined) continue;
     if (b[k] === null || b[k] === "") values[k] = null;
     else if (isIsoDate(b[k])) values[k] = b[k] as string;
     else return { values: {}, error: `${k.replace(/_/g, " ")} is not a valid date.` };
@@ -85,6 +86,17 @@ export function sanitizePlantingInput(body: unknown, opts: { partial?: boolean; 
   if (has("avg_yield")) values.avg_yield = num(b.avg_yield, 0, 1_000_000, false);
   if (has("avg_price")) values.avg_price = num(b.avg_price, 0, 1_000_000, false);
   if (has("projected_revenue")) values.projected_revenue = num(b.projected_revenue, 0, 100_000_000, false);
+
+  // Its steps on the task list, and who they go to. People are checked against
+  // the real list of assignable people by the route, not here.
+  if (has("tasks_on")) values.tasks_on = b.tasks_on === true;
+  if (has("task_assignee_ids")) {
+    const list = Array.isArray(b.task_assignee_ids) ? b.task_assignee_ids : [];
+    if (list.length > 20 || list.some((v) => typeof v !== "string" || !UUID.test(v))) {
+      return { values: {}, error: "The people picked for its tasks are not valid." };
+    }
+    values.task_assignee_ids = Array.from(new Set(list as string[]));
+  }
 
   if (has("status")) {
     const status = oneOf(b.status, PLANTING_STATUSES);
