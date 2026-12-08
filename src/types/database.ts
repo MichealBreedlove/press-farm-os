@@ -1782,6 +1782,80 @@ export type Database = {
           },
         ]
       }
+      planting_harvests: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          farm_id: string
+          harvested_on: string
+          id: string
+          notes: string | null
+          order_item_id: string | null
+          planting_id: string
+          quantity: number
+          source: string
+          unit: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          farm_id: string
+          harvested_on: string
+          id?: string
+          notes?: string | null
+          order_item_id?: string | null
+          planting_id: string
+          quantity: number
+          source?: string
+          unit: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          farm_id?: string
+          harvested_on?: string
+          id?: string
+          notes?: string | null
+          order_item_id?: string | null
+          planting_id?: string
+          quantity?: number
+          source?: string
+          unit?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "planting_harvests_farm_id_fkey"
+            columns: ["farm_id"]
+            isOneToOne: false
+            referencedRelation: "farms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "planting_harvests_order_item_id_fkey"
+            columns: ["order_item_id"]
+            isOneToOne: false
+            referencedRelation: "order_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "planting_harvests_planting_id_fkey"
+            columns: ["planting_id"]
+            isOneToOne: false
+            referencedRelation: "plantings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "planting_harvests_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       plantings: {
         Row: {
           avg_price: number | null

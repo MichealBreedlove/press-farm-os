@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { recordPicks } from "@/lib/planting-calendar/server";
 
 /**
  * POST /api/orders/[orderId]/picked
@@ -54,6 +55,9 @@ export async function POST(
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  // Build 3: what was picked is recorded against the planting it came from.
+  await recordPicks(admin, [orderItemId], picked, auth.user.id);
 
   return NextResponse.json({ ok: true, picked });
 }

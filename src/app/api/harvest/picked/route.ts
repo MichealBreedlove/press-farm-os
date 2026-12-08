@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireRole } from "@/lib/api-auth";
+import { recordPicks } from "@/lib/planting-calendar/server";
 
 /**
  * POST /api/harvest/picked
@@ -12,6 +13,9 @@ import { requireRole } from "@/lib/api-auth";
  * marking a crop "harvested" flips picked_at on all its contributing lines
  * at once — the same field the admin pick list uses, so progress shows up
  * live on /admin/orders/[date] too.
+ *
+ * Each tick also records the amount against the planting of that crop that
+ * is in harvest (`recordPicks`); un-ticking removes it.
  *
  * The date scopes the write: only lines whose order is on that delivery
  * date are touched, so a forged id can't flip historical orders.
@@ -69,6 +73,9 @@ export async function POST(request: Request) {
     console.error("[harvest/picked] update failed:", error);
     return NextResponse.json({ error: "Could not save the pick" }, { status: 500 });
   }
+
+  // Build 3: what was picked is recorded against the planting it came from.
+  await recordPicks(admin, (updated ?? []).map((r: { id: string }) => r.id), picked, auth.user.id);
 
   return NextResponse.json({ updated: (updated ?? []).length, picked });
 }

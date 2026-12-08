@@ -21,6 +21,7 @@ import { addDaysISO, todayPacific } from "@/lib/utils";
 import type { Database, Json } from "@/types/database";
 import { STATUS_RANK, applyMilestone, plantingCategoryForItem, plantingEvents } from "./compute";
 import { growingFromItem, readStandardTasks, type StandardTask } from "./growing";
+import { pickPlanting, type HarvestRecord } from "./harvest-record";
 import { parseFieldLayout } from "./layout";
 import { seedNeedFor, seedUnit, type PlantingSeedLog, type SeedLot } from "./seed-order";
 import { toPlantingRow } from "./row";
@@ -225,6 +226,113 @@ export async function retirePlantingTasks(admin: AdminClient, plantingId: string
     .eq("source", "planting")
     .in("status", ["open", "snoozed"]);
   if (error) console.error("[PLANTING] task retire failed", error);
+}
+
+// ── Harvest record (build 3) ─────────────────────────────────────────
+
+const HARVEST_SELECT = "id, planting_id, harvested_on, quantity, unit, source, order_item_id, notes";
+
+type HarvestRow = Pick<
+  Database["public"]["Tables"]["planting_harvests"]["Row"],
+  "id" | "planting_id" | "harvested_on" | "quantity" | "unit" | "source" | "order_item_id" | "notes"
+>;
+
+export function toHarvestRecord(row: HarvestRow): HarvestRecord {
+  return {
+    id: row.id,
+    planting_id: row.planting_id,
+    harvested_on: row.harvested_on,
+    quantity: Number(row.quantity) || 0,
+    unit: row.unit,
+    source: row.source,
+    order_item_id: row.order_item_id,
+    notes: row.notes,
+  };
+}
+
+/** Every harvest record (or one planting's), newest first. A failed read gives none. */
+export async function loadHarvestRecords(admin: AdminClient, plantingId?: string): Promise<HarvestRecord[]> {
+  const { data, error } = await fetchAllRows<HarvestRow>((lo, hi) => {
+    const base = admin.from("planting_harvests").select(HARVEST_SELECT);
+    return (plantingId ? base.eq("planting_id", plantingId) : base).order("harvested_on", { ascending: false }).order("id").range(lo, hi);
+  });
+  if (error) {
+    console.error("[PLANTING] harvest records read failed", error);
+    return [];
+  }
+  return data.map(toHarvestRecord);
+}
+
+/**
+ * Pick-list lines were just ticked as picked, or un-ticked.
+ *
+ * Ticked: each line's amount (what was ordered, or what was filled when the
+ * line is short) is recorded against the planting of that crop that is in
+ * harvest — today, or failing that on the delivery date (a pick ticked the
+ * evening before). A crop with no planting in harvest records nothing: most
+ * of the catalog is not planted through the calendar. One record per line.
+ * Un-ticked: the line's record is removed.
+ *
+ * Never throws — a pick that saved must not fail because of the record.
+ */
+export async function recordPicks(admin: AdminClient, lineIds: string[], picked: boolean, actorId: string | null): Promise<void> {
+  const ids = Array.from(new Set(lineIds.filter(Boolean)));
+  if (ids.length === 0) return;
+  try {
+    // Start clean either way: a line is recorded once, with its amount as it stands now.
+    const { error: clearError } = await admin.from("planting_harvests").delete().in("order_item_id", ids);
+    if (clearError) {
+      console.error("[PLANTING] harvest record clear failed", clearError);
+      return;
+    }
+    if (!picked) return;
+
+    const { data: lines, error: lineError } = await admin
+      .from("order_items")
+      .select("id, quantity_requested, quantity_fulfilled, is_shorted, unit_type, availability_items ( item_id, items ( unit_type ) ), orders ( delivery_date )")
+      .in("id", ids);
+    if (lineError || !lines) {
+      console.error("[PLANTING] picked lines read failed", lineError);
+      return;
+    }
+    type Line = {
+      id: string;
+      quantity_requested: number | null;
+      quantity_fulfilled: number | null;
+      is_shorted: boolean | null;
+      unit_type: string | null;
+      availability_items: { item_id: string | null; items: { unit_type: string | null } | null } | null;
+      orders: { delivery_date: string | null } | null;
+    };
+    const rows = lines as unknown as Line[];
+    const itemIds = Array.from(new Set(rows.flatMap((l) => (l.availability_items?.item_id ? [l.availability_items.item_id] : []))));
+    if (itemIds.length === 0) return;
+    const { data: plantingRows, error: plantingError } = await admin.from("plantings").select("*").in("item_id", itemIds);
+    if (plantingError || !plantingRows || plantingRows.length === 0) return;
+    const farmOf = new Map(plantingRows.map((p) => [p.id, p.farm_id]));
+    const plantings = plantingRows.map(toPlantingRow);
+
+    const today = todayPacific();
+    const inserts: Database["public"]["Tables"]["planting_harvests"]["Insert"][] = [];
+    for (const line of rows) {
+      const itemId = line.availability_items?.item_id;
+      const quantity = Number(line.is_shorted ? line.quantity_fulfilled : line.quantity_requested) || 0;
+      if (!itemId || quantity <= 0) continue;
+      const planting = pickPlanting(plantings, itemId, today) ?? (line.orders?.delivery_date ? pickPlanting(plantings, itemId, line.orders.delivery_date) : null);
+      const farmId = planting ? farmOf.get(planting.id) : null;
+      if (!planting || !farmId) continue;
+      const unit =
+        (line.unit_type ?? "").trim().toLowerCase() ||
+        (line.availability_items?.items?.unit_type ?? "").split(",").map((u) => u.trim().toLowerCase()).filter(Boolean)[0] ||
+        "ea";
+      inserts.push({ farm_id: farmId, planting_id: planting.id, harvested_on: today, quantity, unit, source: "pick", order_item_id: line.id, created_by: actorId });
+    }
+    if (inserts.length === 0) return;
+    const { error } = await admin.from("planting_harvests").insert(inserts);
+    if (error) console.error("[PLANTING] harvest record failed", error);
+  } catch (err) {
+    console.error("[PLANTING] recordPicks failed", err);
+  }
 }
 
 // ── Seed used by a sowing (build 5) ──────────────────────────────────
