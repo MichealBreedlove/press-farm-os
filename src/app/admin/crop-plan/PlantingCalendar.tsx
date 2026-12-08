@@ -14,6 +14,7 @@ import {
   fieldSpan,
   findRowOverflows,
   freeRowsOn,
+  groundRotations,
   harvestWindow,
   hasKnownEnd,
   matchesFilter,
@@ -56,6 +57,7 @@ import { GrowingCheck } from "./GrowingCheck";
 import { PlantingFilters } from "./PlantingFilters";
 import { PlantingList } from "./PlantingList";
 import { PlantingWalk } from "./PlantingWalk";
+import { RotationCard } from "./RotationCard";
 import { PlantingMonth } from "./PlantingMonth";
 import { PlantingSheet } from "./PlantingSheet";
 import { PlantingTimeline, type TimelineBar, type TimelineGroup, type TimelineLane } from "./PlantingTimeline";
@@ -231,6 +233,15 @@ export function PlantingCalendar({
     (span: DateSpan, feet: number | null, excludeId?: string) => rowsWithRoom(live, laneGroups, layout, span, feet, excludeId),
     [live, laneGroups, layout],
   );
+  // Rotation (build 21): what has grown in each piece of ground, with its plant family.
+  const rotations = useMemo(
+    () => groundRotations(live, laneGroups, new Map(items.map((i) => [i.id, i.plant_family]))),
+    [live, laneGroups, items],
+  );
+  const noFamily = useMemo(() => {
+    const onGround = new Set(rotations.flatMap((r) => r.crops.filter((c) => !c.family).map((c) => c.plantingId)));
+    return Array.from(new Set(live.filter((p) => onGround.has(p.id)).map((p) => p.crop_name.trim()))).sort();
+  }, [rotations, live]);
   const actions = useMemo(() => comingUp(live, todayIso, HORIZON_DAYS), [live, todayIso]);
   const filtering = activeFilterCount(filter) > 0;
   const shown = useMemo(
@@ -713,6 +724,7 @@ export function PlantingCalendar({
             numbers under the months are week numbers.
           </p>
           <FrostSettings frost={frost} onSaved={setFrost} />
+          {view === "rows" && <RotationCard rotations={rotations} noFamily={noFamily} todayIso={todayIso} onOpen={openEdit} />}
           {view === "rows" && <FieldLayoutSettings layout={layout} onSaved={setLayout} />}
           {view === "crops" && (
             <SupplyWeeks
@@ -762,6 +774,7 @@ export function PlantingCalendar({
           frost={frost}
           layout={layout}
           findRows={findRows}
+          rotations={rotations}
           tasks={sheet.mode === "edit" ? (taskMap[sheet.planting.id] ?? []) : []}
           people={people}
           locationReady={locationReady}

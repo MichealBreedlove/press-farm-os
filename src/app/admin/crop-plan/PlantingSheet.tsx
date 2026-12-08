@@ -20,6 +20,7 @@ import {
   careDueDate,
   daysToMaturityFor,
   diffDays,
+  draftLaneKeys,
   expandSuccession,
   expectedYield,
   feetText,
@@ -32,6 +33,7 @@ import {
   plantingCategoryForItem,
   plantingLabel,
   replan,
+  rotationWarnings,
   sizeFromTarget,
   splitOverRows,
   wantedSteps,
@@ -41,6 +43,7 @@ import type {
   DateSpan,
   FieldLayout,
   FrostDates,
+  GroundRotation,
   HarvestSize,
   PlanAnchor,
   PlanDraft,
@@ -66,6 +69,8 @@ interface Props {
   layout: FieldLayout;
   /** Numbered rows with room for `feet` (null = a whole row) through `span`, leaving out the planting being edited. */
   findRows: (span: DateSpan, feet: number | null, excludeId?: string) => RowRoom[];
+  /** What has grown in each piece of ground, for the same-family note under Where. */
+  rotations: GroundRotation[];
   /** The tasks this planting already has on the task list (edit only). */
   tasks: PlantingTaskInfo[];
   /** People its tasks can go to — the farm owner first. */
@@ -289,6 +294,7 @@ export function PlantingSheet({
   frost,
   layout,
   findRows,
+  rotations,
   tasks,
   people,
   locationReady,
@@ -364,6 +370,22 @@ export function PlantingSheet({
   const roomyShown = quadrant ? roomyRows.filter((r) => r.quadrant === quadrant) : roomyRows;
 
   const pickedItem = form.item_id ? items.find((i) => i.id === form.item_id) : undefined;
+  // Rotation (build 21): the ground chosen, where the last crop out was the same family.
+  const sameFamily = rotationWarnings(
+    {
+      id: mode === "edit" ? (planting?.id ?? null) : null,
+      family: pickedItem?.plant_family ?? null,
+      span: groundSpan,
+      laneKeys: draftLaneKeys({
+        ...draftRow(form, planting?.id ?? "draft"),
+        location: form.area || null,
+        location_place: form.where?.location_place ?? null,
+        location_quadrant: quadrant,
+        location_rows: form.where?.location_rows ?? null,
+      }),
+    },
+    rotations,
+  );
   const suggestions = useMemo(() => {
     const q = form.crop_name.trim().toLowerCase();
     if (!q || (pickedItem && pickedItem.name.toLowerCase() === q)) return [];
@@ -875,6 +897,11 @@ export function PlantingSheet({
                 </div>
               </div>
             )}
+            {sameFamily.map((w) => (
+              <p key={w.where} role="status" className="rounded-xl border border-amber-700/15 bg-amber-50 px-3 py-2 text-xs text-amber-800 leading-snug">
+                {w.where}: this follows {w.after} (out {monthDay(w.until)}) — the same family, {w.familyLabel.toLowerCase()}.
+              </p>
+            ))}
             {(!locationReady || farmNoQuadrant || form.area) && (
               <div>
                 <label className="form-label" htmlFor="pc-area">Spot outside the numbered rows</label>
