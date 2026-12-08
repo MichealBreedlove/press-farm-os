@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -102,6 +103,11 @@ export default async function TasksPage() {
         }`}
         flower="borage"
       />
+      <div className="px-4 pt-3 max-w-3xl mx-auto print-hide">
+        <Link href="/admin/tasks/week-sheet" className="text-sm text-farm-green underline underline-offset-2 min-h-[44px] inline-flex items-center">
+          Print the week sheet (English / Spanish)
+        </Link>
+      </div>
       <TasksClient
         initialToday={today}
         initialUpcoming={upcoming}

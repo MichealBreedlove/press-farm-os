@@ -89,6 +89,48 @@ export function pickSourcesByItem(plantings: PlantingRow[], itemIds: string[], d
   return out;
 }
 
+/**
+ * "From Quadrant 1 · Row 4 · sown Nov 23" — where a line came from (build 10).
+ * Place and sow date only: never notes, never a price. Null when the planting
+ * has neither on record.
+ */
+export function traceLine(p: PlantingRow): string | null {
+  const where = plantingWhere(p);
+  const started = p.sow_date ?? p.transplant_date ?? null;
+  const when = started
+    ? `${p.sow_date ? "sown" : "planted"} ${new Date(started + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`
+    : null;
+  if (!where && !when) return null;
+  return `From ${[where?.replace(/^Farm · /, ""), when].filter(Boolean).join(" · ")}`;
+}
+
+/**
+ * The trace for each order line: the planting its pick was recorded against,
+ * or — for a line not picked yet — the planting in harvest on the delivery
+ * date when there is exactly one. Two plantings in harvest and no record =
+ * no trace; the site does not guess which row it came from.
+ */
+export function lineTraces(
+  lines: { id: string; itemId: string | null }[],
+  plantings: PlantingRow[],
+  records: Pick<HarvestRecord, "planting_id" | "order_item_id">[],
+  date: string,
+): Record<string, string> {
+  const byId = new Map(plantings.map((p) => [p.id, p]));
+  const recorded = new Map(records.flatMap((r) => (r.order_item_id ? [[r.order_item_id, r.planting_id] as const] : [])));
+  const out: Record<string, string> = {};
+  for (const line of lines) {
+    let planting = byId.get(recorded.get(line.id) ?? "") ?? null;
+    if (!planting && line.itemId) {
+      const candidates = plantingsInHarvest(plantings, line.itemId, date);
+      planting = candidates.length === 1 ? candidates[0] : null;
+    }
+    const text = planting ? traceLine(planting) : null;
+    if (text) out[line.id] = text;
+  }
+  return out;
+}
+
 // ── What a planting has given ────────────────────────────────────────
 
 /** One recorded harvest (a `planting_harvests` row). */

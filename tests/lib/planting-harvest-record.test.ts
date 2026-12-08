@@ -168,3 +168,29 @@ describe("ready soon", () => {
     expect(readySoon([later], "2026-12-07", 10).map((p) => p.id)).toEqual(["later"]);
   });
 });
+
+describe("lineTraces", () => {
+  const base = {
+    crop_name: "Radish",
+    item_id: "radish",
+    status: "harvesting",
+    sow_date: "2026-11-23",
+    harvest_start: "2026-12-20",
+    harvest_end: "2027-01-10",
+    location_place: "farm",
+    location_quadrant: 1,
+  };
+  it("uses the planting a pick was recorded against, else the only one in harvest, and never guesses between two", async () => {
+    const { lineTraces } = await import("@/lib/planting-calendar");
+    const a = { ...base, id: "a", location_rows: "4" } as never;
+    const b = { ...base, id: "b", location_rows: "6", sow_date: "2026-12-01" } as never;
+    const lines = [{ id: "l1", itemId: "radish" }, { id: "l2", itemId: "radish" }, { id: "l3", itemId: null }];
+    expect(lineTraces(lines, [a], [], "2026-12-28")).toEqual({
+      l1: "From Quadrant 1 · Row 4 · sown Nov 23",
+      l2: "From Quadrant 1 · Row 4 · sown Nov 23",
+    });
+    expect(lineTraces(lines, [a, b], [{ planting_id: "b", order_item_id: "l2" }], "2026-12-28")).toEqual({
+      l2: "From Quadrant 1 · Row 6 · sown Dec 1",
+    });
+  });
+});

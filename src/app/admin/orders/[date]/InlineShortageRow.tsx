@@ -23,6 +23,8 @@ interface OrderItemForRow {
   isEvent?: boolean;
   /** Chef's per-line note ("extra small please"). */
   notes?: string | null;
+  /** "From Quadrant 1 · Row 4 · sown Nov 23" — the planting this line came from (Planting Calendar). */
+  trace?: string | null;
   quantityRequested: number;
   quantityFulfilled: number | null;
   isShorted: boolean;
@@ -340,6 +342,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
               ))}
             </div>
           )}
+          {orderItem.trace && <p className="text-[11px] text-farm-green mt-0.5">{orderItem.trace}</p>}
           {orderItem.notes && (
             <p className="text-xs text-farm-dark mt-1 px-2 py-1 rounded bg-amber-100/70 border-l-2 border-amber-700 whitespace-pre-wrap break-words">
               <span className="font-semibold text-amber-800">Chef note:</span> {orderItem.notes}

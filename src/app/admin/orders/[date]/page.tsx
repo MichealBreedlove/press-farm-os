@@ -20,7 +20,7 @@ import { EditorialHero } from "@/components/shared/EditorialHero";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { OrderActivity } from "@/components/shared/OrderActivity";
 import Link from "next/link";
-import { loadPickSources } from "@/lib/planting-calendar/server";
+import { loadOrderTraces } from "@/lib/planting-calendar/server";
 import type { ItemCategory, OrderStatus, OrderAudit } from "@/types";
 
 interface AdminOrdersByDatePageProps {
@@ -155,9 +155,13 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
 
   // Where each ordered crop is picked, from the Planting Calendar — and a
   // note when the calendar holds the crop but has nothing in harvest for it.
-  const pickSources = await loadPickSources(
+  // Each line also says which row it came from: the planting its pick was
+  // recorded against, or the only one in harvest. Place and sow date only.
+  const { sources: pickSources, traces: lineTrace } = await loadOrderTraces(
     admin,
-    harvestCategories.flatMap((c) => c.rows.map((r) => r.itemId)),
+    orders.flatMap((o: any) =>
+      (o.order_items ?? []).map((oi: any) => ({ id: oi.id as string, itemId: (oi.availability_item?.item?.id ?? null) as string | null })),
+    ),
     date,
   );
 
@@ -388,6 +392,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
                               varietyKey: oi.variety_key ?? null,
                               isEvent: oi.menu_section === "events",
                               notes: oi.notes ?? null,
+                              trace: lineTrace[oi.id] ?? null,
                               quantityRequested: oi.quantity_requested,
                               quantityFulfilled: oi.quantity_fulfilled,
                               isShorted: oi.is_shorted,

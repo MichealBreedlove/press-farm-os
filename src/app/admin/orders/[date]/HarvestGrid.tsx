@@ -18,6 +18,8 @@ export interface HarvestGridLabels {
   item: string;
   container: string;
   total: string;
+  /** Heading of the blank write-in column on the printed sheet. */
+  picked?: string;
   /** category key → heading (falls back to English CATEGORY_LABELS). */
   categoryLabels: Record<string, string>;
 }
@@ -86,7 +88,8 @@ export function HarvestGrid({
     categoryLabels: CATEGORY_LABELS,
   };
   // Dynamic grid template: Item | Container | (per-restaurant cols) | Total
-  const gridTemplate = `minmax(9rem,1fr) auto ${"auto ".repeat(restaurants.length)}auto`.trim();
+  // The last track is the blank "Picked" column, which only exists on paper (build 8).
+  const gridTemplate = `minmax(9rem,1fr) auto ${"auto ".repeat(restaurants.length)}auto auto`.trim();
 
   return (
     <section className="space-y-4">
@@ -138,6 +141,7 @@ export function HarvestGrid({
               </span>
             ))}
             <span className="w-10 sm:w-14 text-right font-semibold">{t.total}</span>
+            <span className="hidden print:block w-16 text-center">{t.picked ?? "Picked"}</span>
           </div>
 
           <div className="space-y-0.5">
@@ -224,6 +228,8 @@ export function HarvestGrid({
                 <span className="text-sm font-bold text-farm-dark w-10 sm:w-14 text-right tabular-nums">
                   {formatQty(row.total)}
                 </span>
+                {/* Paper only: a blank to write what was actually picked. */}
+                <span className="hidden print:block w-16 h-5 border-b border-farm-dark/50" aria-hidden="true" />
               </RowTag>
               );
             })}

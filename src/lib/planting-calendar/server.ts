@@ -21,7 +21,7 @@ import { addDaysISO, todayPacific } from "@/lib/utils";
 import type { Database, Json } from "@/types/database";
 import { STATUS_RANK, applyMilestone, harvestWindow, plantingCategoryForItem, plantingEvents, plantingLabel, plantingWhere } from "./compute";
 import { growingFromItem, readStandardTasks, type StandardTask } from "./growing";
-import { pickPlanting, pickSourcesByItem, readySoon, yieldReport, type CropYield, type HarvestRecord, type PickSource } from "./harvest-record";
+import { lineTraces, pickPlanting, pickSourcesByItem, readySoon, yieldReport, type CropYield, type HarvestRecord, type PickSource } from "./harvest-record";
 import { parseFieldLayout } from "./layout";
 import { seedNeedFor, seedUnit, type PlantingSeedLog, type SeedLot } from "./seed-order";
 import { toPlantingRow } from "./row";
@@ -291,6 +291,35 @@ export async function loadYieldReport(admin: AdminClient, today: string): Promis
   } catch (err) {
     console.error("[PLANTING] yield report failed", err);
     return [];
+  }
+}
+
+/**
+ * Pick sources for the grid and a trace per order line, from one read of the
+ * plantings. A failed read gives neither — the order page must still open.
+ */
+export async function loadOrderTraces(
+  admin: AdminClient,
+  lines: { id: string; itemId: string | null }[],
+  date: string,
+): Promise<{ sources: Record<string, PickSource>; traces: Record<string, string> }> {
+  const itemIds = Array.from(new Set(lines.flatMap((l) => (l.itemId ? [l.itemId] : []))));
+  if (itemIds.length === 0) return { sources: {}, traces: {} };
+  try {
+    const lineIds = lines.map((l) => l.id);
+    const [plantingsRes, recordsRes] = await Promise.all([
+      admin.from("plantings").select("*").in("item_id", itemIds),
+      admin.from("planting_harvests").select("planting_id, order_item_id").in("order_item_id", lineIds),
+    ]);
+    if (plantingsRes.error || !plantingsRes.data) return { sources: {}, traces: {} };
+    const plantings = plantingsRes.data.map(toPlantingRow);
+    return {
+      sources: pickSourcesByItem(plantings, itemIds, date),
+      traces: lineTraces(lines, plantings, recordsRes.data ?? [], date),
+    };
+  } catch (err) {
+    console.error("[PLANTING] order traces read failed", err);
+    return { sources: {}, traces: {} };
   }
 }
 
