@@ -1,0 +1,110 @@
+import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/api-auth";
+import { FROM_ADDRESSES } from "@/lib/constants";
+import { RECEIPT_BUCKET, RECEIPT_EMAIL_BYTES, RECEIPTS_RECIPIENT_KEY, batchBySize, isMonth, receiptAttachmentName, receiptsEmail, receiptsSentKey } from "@/lib/receipts";
+import { loadReceiptMonth, receiptsToSend } from "@/lib/receipts-server";
+import { safeResendSend } from "@/lib/resend/client";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+
+export const maxDuration = 60;
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * POST /api/expenses/receipts/send — send a month's ticked receipts.
+ * Body: `{ month, test?, again?, recipient? }`.
+ *
+ * This is the ONLY thing that sends them: there is no automatic send. It
+ * runs when Micheal presses the button on the review page.
+ *  - `recipient` saves who they go to (farm_settings) before sending.
+ *  - `test: true` sends to the admin address only, with a [TEST] subject,
+ *    and records nothing.
+ *  - A month already sent is refused (409) unless `again: true`.
+ * Every file must be read before anything is sent; if one cannot be, nothing
+ * goes out. A month too large for one email goes as several numbered ones.
+ */
+export async function POST(request: Request) {
+  const supabase = await createClient();
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) return auth.response;
+
+  const body = (await request.json().catch(() => null)) as { month?: unknown; test?: unknown; again?: unknown; recipient?: unknown } | null;
+  if (!isMonth(body?.month)) return NextResponse.json({ error: "Pick a month." }, { status: 400 });
+  const test = body?.test === true;
+  const admin = createAdminClient();
+
+  if (typeof body?.recipient === "string" && body.recipient.trim()) {
+    const address = body.recipient.trim().toLowerCase();
+    if (!EMAIL_RE.test(address) || address.length > 200) return NextResponse.json({ error: "That email address does not look right." }, { status: 400 });
+    const { data: farm } = await admin.from("farms").select("id").limit(1).single();
+    if (!farm) return NextResponse.json({ error: "Farm not found" }, { status: 500 });
+    const { error } = await admin.from("farm_settings").upsert({ farm_id: farm.id, key: RECEIPTS_RECIPIENT_KEY, value: address }, { onConflict: "farm_id,key" });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  const month = await loadReceiptMonth(admin, body.month);
+  if (!test && !month.recipient) return NextResponse.json({ error: "Enter who the receipts go to first." }, { status: 400 });
+  if (!test && month.sent && body?.again !== true) {
+    return NextResponse.json({ error: "This month was already sent.", alreadySent: month.sent }, { status: 409 });
+  }
+  const rows = receiptsToSend(month);
+  if (rows.length === 0) return NextResponse.json({ error: "No ticked receipts in this month." }, { status: 400 });
+
+  // Read every file first. One that cannot be read stops the send — a receipt is never left out quietly.
+  const files: { row: (typeof rows)[number]; filename: string; content: Buffer; bytes: number }[] = [];
+  for (const [i, row] of rows.entries()) {
+    const { data, error } = await admin.storage.from(RECEIPT_BUCKET).download(row.receipt_path as string);
+    if (error || !data) {
+      return NextResponse.json({ error: `The receipt for ${row.vendor ?? "an expense"} on ${row.date} could not be opened. Nothing was sent.` }, { status: 500 });
+    }
+    const content = Buffer.from(await data.arrayBuffer());
+    files.push({ row, filename: receiptAttachmentName(row, i), content, bytes: content.length });
+  }
+
+  const total = rows.reduce((n, r) => n + r.amount, 0);
+  const batches = batchBySize(files, RECEIPT_EMAIL_BYTES);
+  const to = test ? month.adminEmail : (month.recipient as string);
+  let sentEmails = 0;
+  for (const [i, batch] of batches.entries()) {
+    const mail = receiptsEmail({ month: month.month, rows: batch.map((f) => f.row), monthTotal: total, monthCount: rows.length, part: i + 1, parts: batches.length, test });
+    try {
+      const res = await safeResendSend({
+        from: FROM_ADDRESSES.receipts,
+        to,
+        ...(test ? {} : { cc: month.adminEmail }),
+        replyTo: month.adminEmail,
+        subject: mail.subject,
+        html: mail.html,
+        text: mail.text,
+        attachments: batch.map((f) => ({ filename: f.filename, content: f.content })),
+      });
+      if (res.error) throw new Error(res.error.message);
+      sentEmails += 1;
+    } catch (err) {
+      console.error("[RECEIPTS] send failed", err);
+      return NextResponse.json(
+        {
+          error:
+            sentEmails > 0
+              ? `Email ${i + 1} of ${batches.length} failed after ${sentEmails} went out. The month is NOT marked as sent — check with ${to} before sending again.`
+              : "The email could not be sent. Nothing went out.",
+        },
+        { status: 502 },
+      );
+    }
+  }
+
+  if (!test) {
+    const { data: farm } = await admin.from("farms").select("id").limit(1).single();
+    if (farm) {
+      await admin
+        .from("farm_settings")
+        .upsert(
+          { farm_id: farm.id, key: receiptsSentKey(month.month), value: JSON.stringify({ sentAt: new Date().toISOString(), to, count: rows.length, total: Math.round(total * 100) / 100, by: auth.user.id }) },
+          { onConflict: "farm_id,key" },
+        );
+    }
+  }
+  return NextResponse.json({ ok: true, test, to, emails: sentEmails, count: rows.length, total: Math.round(total * 100) / 100 });
+}

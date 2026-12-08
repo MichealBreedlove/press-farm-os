@@ -42,13 +42,13 @@ export default async function AdminExpensesPage({ searchParams }: Props) {
 
   const { data: expensesRaw } = await admin
     .from("farm_expenses")
-    .select("id, date, category, description, amount, vendor")
+    .select("id, date, category, description, amount, vendor, receipt_path, receipt_name, receipt_send")
     .gte("date", start)
     .lte("date", end)
     .order("date", { ascending: false });
 
   // decimal(10,2) can come back as a string — coerce so math + toFixed() are safe.
-  const expenses: { id: string; date: string; category: string; description: string | null; amount: number; vendor: string | null }[] =
+  const expenses: { id: string; date: string; category: string; description: string | null; amount: number; vendor: string | null; receipt_path: string | null; receipt_name: string | null; receipt_send: boolean }[] =
     (expensesRaw ?? []).map((e) => ({ ...e, amount: Number(e.amount) || 0 }));
 
   // Aggregate by category
@@ -110,6 +110,7 @@ export default async function AdminExpensesPage({ searchParams }: Props) {
           </Link>
         </div>
         <ExpensesClient
+          month={currentMonth}
           defaultDate={isCurrentMonth ? today : `${currentMonth}-01`}
           expenses={expenses}
           totalByCategory={totalByCategory}

@@ -251,6 +251,8 @@ export const FROM_ADDRESSES = {
   digest: process.env.RESEND_FROM_DIGEST || "Press Farm Reports <digest@pressfarm.io>",
   /** Sent to weekly labor reviewer */
   timesheet: process.env.RESEND_FROM_TIMESHEET || "Press Farm <timesheet@pressfarm.io>",
+  /** Purchasing gets the month's receipts (sent only when Micheal confirms) */
+  receipts: process.env.RESEND_FROM_RECEIPTS || "Press Farm <receipts@pressfarm.io>",
   /** Chefs get the forward-looking availability forecast */
   forecast: process.env.RESEND_FROM_FORECAST || "Press Farm <availability@pressfarm.io>",
   /** Partners (e.g. Chef Phil) get the monthly/quarterly partner report */

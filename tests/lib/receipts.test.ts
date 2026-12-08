@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import {
+  batchBySize,
+  isLastDayOfMonth,
+  receiptReminderKind,
+  isReceiptPath,
+  monthBounds,
+  receiptAttachmentName,
+  receiptStoragePath,
+  receiptsEmail,
+  sanitizeReadReceipt,
+} from "@/lib/receipts";
+
+const row = (over = {}) => ({ id: "e1", date: "2026-12-03", vendor: "Home Depot", category: "Supplies", description: "Frost cloth", amount: 45.2, receipt_path: "2026-12/hd-1.pdf", ...over });
+
+describe("receipt paths", () => {
+  it("takes the ending from the media type, never the file name", () => {
+    expect(receiptStoragePath("2026-12", "Home Depot Order.html", "application/pdf", 7)).toBe("2026-12/home-depot-order-7.pdf");
+    expect(receiptStoragePath("2026-12", "IMG_0042.HEIC", "image/heic", 7)).toBe("2026-12/img-0042-7.heic");
+    expect(receiptStoragePath("2026-12", "x.exe", "application/x-msdownload", 7)).toBeNull();
+  });
+  it("accepts only paths this site makes", () => {
+    expect(isReceiptPath("2026-12/home-depot-order-7.pdf")).toBe(true);
+    expect(isReceiptPath("../item-photos/a.jpg")).toBe(false);
+    expect(isReceiptPath("2026-13/a.pdf")).toBe(false);
+    expect(isReceiptPath("2026-12/a.html")).toBe(false);
+  });
+});
+
+describe("months", () => {
+  it("knows a month's last day", () => {
+    expect(monthBounds("2028-02")).toEqual({ start: "2028-02-01", end: "2028-02-29" });
+    expect(isLastDayOfMonth("2026-12-31")).toBe(true);
+    expect(isLastDayOfMonth("2026-12-30")).toBe(false);
+    expect(receiptReminderKind("2026-12-29")).toBe("early");
+    expect(receiptReminderKind("2026-12-31")).toBe("last");
+    expect(receiptReminderKind("2026-12-30")).toBeNull();
+    expect(receiptReminderKind("2027-02-26")).toBe("early");
+  });
+});
+
+describe("the email", () => {
+  it("names each file so the attachments read in list order", () => {
+    expect(receiptAttachmentName(row(), 0)).toBe("01 2026-12-03 Home Depot 45.20.pdf");
+    expect(receiptAttachmentName(row({ vendor: null, receipt_path: "2026-12/a.jpg" }), 11)).toBe("12 2026-12-03 receipt 45.20.jpg");
+  });
+  it("keeps every file and splits only when a batch would be too big", () => {
+    const files = [{ bytes: 6 }, { bytes: 6 }, { bytes: 6 }, { bytes: 20 }, { bytes: 1 }];
+    expect(batchBySize(files, 12).map((b) => b.map((f) => f.bytes))).toEqual([[6, 6], [6], [20], [1]]);
+    expect(batchBySize([], 12)).toEqual([]);
+  });
+  it("states the month's total and escapes what was typed", () => {
+    const mail = receiptsEmail({ month: "2026-12", rows: [row({ vendor: "A&B <Co>" })], monthTotal: 45.2, monthCount: 1, part: 1, parts: 1 });
+    expect(mail.subject).toBe("Press Farm receipts — December 2026");
+    expect(mail.text).toContain("Total: $45.20");
+    expect(mail.html).toContain("A&amp;B &lt;Co&gt;");
+    const split = receiptsEmail({ month: "2026-12", rows: [row()], monthTotal: 90, monthCount: 4, part: 2, parts: 2, test: true });
+    expect(split.subject).toBe("[TEST] Press Farm receipts — December 2026 (2 of 2)");
+    expect(split.text).toContain("1 of the 4 farm receipts");
+  });
+});
+
+describe("sanitizeReadReceipt", () => {
+  const cats = ["Seeds", "Supplies", "Other"];
+  it("keeps what is sound and empties what is not", () => {
+    expect(sanitizeReadReceipt({ vendor: " Home Depot ", date: "2026-12-03", total: "45.199", category: "supplies", description: "Frost cloth" }, cats, "2026-12-07")).toEqual({
+      vendor: "Home Depot", date: "2026-12-03", amount: 45.2, category: "Supplies", description: "Frost cloth",
+    });
+    expect(sanitizeReadReceipt({ date: "2027-01-01", total: -4, category: "Snacks" }, cats, "2026-12-07")).toEqual({
+      vendor: null, date: null, amount: null, category: null, description: null,
+    });
+    expect(sanitizeReadReceipt(null, cats, "2026-12-07").amount).toBeNull();
+  });
+});

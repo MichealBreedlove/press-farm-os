@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isValidMonth, normalizeExpenseCategory } from "@/lib/expenses";
+import { receiptFieldsFromBody } from "@/lib/receipts";
 
 /**
  * GET /api/expenses?month=2026-04
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
   const admin = createAdminClient();
   let query = admin
     .from("farm_expenses")
-    .select("id, date, category, description, amount, vendor, created_at")
+    .select("id, date, category, description, amount, vendor, receipt_path, receipt_name, receipt_send, created_at")
     .order("date", { ascending: false });
 
   if (month) {
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
   const auth = await requireAdmin(supabase);
   if (!auth.ok) return auth.response;
 
-  let body: { date: string; category: string; description?: string | null; vendor?: string | null; amount: number };
+  let body: { date: string; category: string; description?: string | null; vendor?: string | null; amount: number } & Record<string, unknown>;
   try {
     body = await request.json();
   } catch {
@@ -69,6 +70,10 @@ export async function POST(request: Request) {
   if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "amount must be a positive number" }, { status: 400 });
   }
+
+  // A receipt uploaded for this expense, and whether it goes in the month's email.
+  const receipt = receiptFieldsFromBody(body);
+  if (receipt.error) return NextResponse.json({ error: receipt.error }, { status: 400 });
 
   const admin = createAdminClient();
 
@@ -89,8 +94,9 @@ export async function POST(request: Request) {
       description: typeof description === "string" && description.trim() ? description.trim() : null,
       vendor: typeof vendor === "string" && vendor.trim() ? vendor.trim() : null,
       amount,
+      ...receipt.values,
     })
-    .select("id, date, category, description, amount, vendor")
+    .select("id, date, category, description, amount, vendor, receipt_path, receipt_name, receipt_send")
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizeExpenseCategory } from "@/lib/expenses";
+import { receiptFieldsFromBody, type ReceiptFields } from "@/lib/receipts";
 
 /**
  * PATCH /api/expenses/[id] — Update expense (admin only)
@@ -31,7 +32,7 @@ export async function PATCH(
     description?: string | null;
     vendor?: string | null;
     amount?: number;
-  } = {};
+  } & ReceiptFields = {};
 
   if ("date" in body) {
     if (typeof body.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
@@ -58,6 +59,10 @@ export async function PATCH(
     patch.vendor = typeof body.vendor === "string" && body.vendor.trim() ? body.vendor.trim() : null;
   }
 
+  const receipt = receiptFieldsFromBody(body);
+  if (receipt.error) return NextResponse.json({ error: receipt.error }, { status: 400 });
+  Object.assign(patch, receipt.values);
+
   if (Object.keys(patch).length === 0) {
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   }
@@ -67,7 +72,7 @@ export async function PATCH(
     .from("farm_expenses")
     .update(patch)
     .eq("id", id)
-    .select("id, date, category, description, amount, vendor")
+    .select("id, date, category, description, amount, vendor, receipt_path, receipt_name, receipt_send")
     .maybeSingle();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
