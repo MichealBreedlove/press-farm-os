@@ -225,7 +225,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
             categories={harvestCategories}
             containers={harvestContainers}
             sources={pickSources}
-            nothingInHarvestLabel="Nothing in harvest on the Planting Calendar"
+            nothingInHarvestLabel="Not in harvest on the calendar"
           />
         )}
 

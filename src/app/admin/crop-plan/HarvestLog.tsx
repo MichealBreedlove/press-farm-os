@@ -127,7 +127,7 @@ export function HarvestLog({ plantingId, records, units, expected, todayIso, onC
         <ul className="divide-y divide-farm-dark/5 rounded-xl border border-farm-dark/10">
           {sorted.map((r) => (
             <li key={r.id} className="flex items-center gap-2 px-3 min-h-[44px]">
-              <span className="text-sm text-farm-dark w-16 flex-shrink-0">{shortDate(r.harvested_on)}</span>
+              <span className="text-sm text-farm-dark w-[5.5rem] whitespace-nowrap flex-shrink-0">{shortDate(r.harvested_on)}</span>
               {editing?.id === r.id ? (
                 <>
                   <input
@@ -138,7 +138,7 @@ export function HarvestLog({ plantingId, records, units, expected, todayIso, onC
                     aria-label="Amount picked"
                     value={editing.qty}
                     onChange={(e) => setEditing({ id: r.id, qty: e.target.value })}
-                    className="form-input h-9 w-20 text-sm"
+                    className="input-field h-9 w-20 text-sm"
                   />
                   <span className="text-sm text-farm-muted">{unitLabel(r.unit)}</span>
                   <button type="button" disabled={busy === r.id} onClick={() => saveAmount(r)} className="ml-auto min-h-[36px] px-3 rounded-full bg-farm-green text-white text-xs font-medium disabled:opacity-50">
@@ -178,15 +178,15 @@ export function HarvestLog({ plantingId, records, units, expected, todayIso, onC
       <div className="flex flex-wrap items-end gap-2">
         <div>
           <label className="form-label" htmlFor="pc-harvest-day">Picked on</label>
-          <input id="pc-harvest-day" type="date" max={todayIso} value={day} onChange={(e) => setDay(e.target.value)} className="form-input h-11" />
+          <input id="pc-harvest-day" type="date" max={todayIso} value={day} onChange={(e) => setDay(e.target.value)} className="input-field h-11 w-auto" />
         </div>
         <div>
           <label className="form-label" htmlFor="pc-harvest-qty">Amount</label>
-          <input id="pc-harvest-qty" type="number" inputMode="decimal" min="0" step="any" value={qty} onChange={(e) => setQty(e.target.value)} className="form-input h-11 w-24" />
+          <input id="pc-harvest-qty" type="number" inputMode="decimal" min="0" step="any" value={qty} onChange={(e) => setQty(e.target.value)} className="input-field h-11 w-24" />
         </div>
         <div>
           <label className="form-label" htmlFor="pc-harvest-unit">Unit</label>
-          <select id="pc-harvest-unit" value={unit} onChange={(e) => setUnit(e.target.value)} className="form-input h-11">
+          <select id="pc-harvest-unit" value={unit} onChange={(e) => setUnit(e.target.value)} className="input-field h-11 w-auto">
             {units.map((u) => (
               <option key={u} value={u}>{unitLabel(u)}</option>
             ))}
