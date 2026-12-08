@@ -39,7 +39,7 @@ export default async function ItemsDataPage() {
         title="Import & Export"
         subtitle="Bulk-edit your catalog in a spreadsheet, then bring it back."
         flower="dill"
-        backHref="/admin/items"
+        backHref="/admin/items/tools"
       />
 
       <div className="px-4 py-6 max-w-3xl mx-auto">

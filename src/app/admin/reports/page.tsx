@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ReportTabs } from "@/components/admin/ReportTabs";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
@@ -9,44 +9,6 @@ import { rollupByMonth } from "@/lib/reports/aggregate";
 import { todayPacific } from "@/lib/utils";
 
 const ReportsDashboard = dynamic(() => import("./ReportsDashboard"), { ssr: false });
-
-interface ReportLink {
-  href: string;
-  title: string;
-  blurb: string;
-  /** Executive gets a stronger card — it's the one printed for partners. */
-  featured?: boolean;
-}
-
-const FINANCIAL_REPORTS: ReportLink[] = [
-  { href: "/admin/reports/executive", title: "Executive Summary", blurb: "One-page P&L · YoY growth · Top items · Benchmarks", featured: true },
-  { href: "/admin/reports/income", title: "Income Statement", blurb: "Quarterly P&L · Farmer pay · Margin benchmarks" },
-  { href: "/admin/reports/yoy", title: "Year over Year", blurb: "Revenue + expense change by month and quarter" },
-];
-
-const OPERATIONS_REPORTS: ReportLink[] = [
-  { href: "/admin/reports/items", title: "Item Performance", blurb: "Top revenue · Reliable sellers · Dead stock · 30 / 90 / 365-day window" },
-  { href: "/admin/reports/crops", title: "Crop Revenue", blurb: "Per-crop ranking · Revenue · Units · $/unit · by year and category" },
-  { href: "/admin/reports/labor-efficiency", title: "Labor per Delivery", blurb: "Weekly labor cost vs. delivery throughput" },
-  { href: "/admin/reports/production-value", title: "Production Value", blurb: "Self-harvest value · microgreens + planter boxes · separate from orders" },
-];
-
-function ReportCard({ href, title, blurb, featured }: ReportLink) {
-  return (
-    <Link
-      href={href}
-      className={`card-interactive flex items-center justify-between px-4 py-4 min-h-[64px] ${
-        featured ? "border-farm-green/40 ring-1 ring-farm-green/15" : ""
-      }`}
-    >
-      <div className="min-w-0">
-        <p className="text-sm font-semibold text-farm-dark">{title}</p>
-        <p className="text-xs text-farm-muted mt-0.5">{blurb}</p>
-      </div>
-      <span className="text-[10px] tracking-[0.14em] uppercase text-farm-muted/70 flex-shrink-0 ml-3">Print ›</span>
-    </Link>
-  );
-}
 
 export default async function AdminReportsPage() {
   const supabase = await createClient();
@@ -159,7 +121,7 @@ export default async function AdminReportsPage() {
         <h1 className="page-title">Reports</h1>
       </header>
       <EditorialHero
-        eyebrow="Reports & Analytics"
+        eyebrow="Finances"
         title="By the Numbers"
         subtitle="Revenue, expenses, year-over-year growth, and benchmarks"
         flower="green-leaf"
@@ -167,27 +129,7 @@ export default async function AdminReportsPage() {
         accessory={<PrintButton />}
       />
 
-      {/* Every report, in one place. Each is its own page with its own
-          Print button — Micheal prints them separately, so nothing here is
-          folded together. */}
-      <div className="px-4 pt-4 space-y-5">
-        <section>
-          <p className="section-eyebrow with-flower text-farm-muted mb-2">Financial statements</p>
-          <div className="space-y-2">
-            {FINANCIAL_REPORTS.map((r) => (
-              <ReportCard key={r.href} {...r} />
-            ))}
-          </div>
-        </section>
-        <section>
-          <p className="section-eyebrow with-flower text-farm-muted mb-2">Operations</p>
-          <div className="space-y-2">
-            {OPERATIONS_REPORTS.map((r) => (
-              <ReportCard key={r.href} {...r} />
-            ))}
-          </div>
-        </section>
-      </div>
+      <ReportTabs active="overview" />
 
       <ReportsDashboard
         currentMonth={displayMonth}

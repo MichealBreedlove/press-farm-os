@@ -1,3 +1,4 @@
+import { ReportTabs } from "@/components/admin/ReportTabs";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -95,6 +96,7 @@ export default async function YoYReportPage() {
         flower="green-leaf"
         backHref="/admin/reports"
       />
+      <ReportTabs active="yoy" />
 
       <div className="px-4 py-5 space-y-6">
         {/* Year totals */}

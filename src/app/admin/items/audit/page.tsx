@@ -38,7 +38,7 @@ export default async function CatalogAuditPage() {
         title="Catalog Audit"
         subtitle={`Looks across ${activeCount ?? 0} active items for likely duplicates and parent/child grouping opportunities.`}
         flower="nasturtium"
-        backHref="/admin/items"
+        backHref="/admin/items/tools"
       />
       <CatalogAuditClient itemCount={activeCount ?? 0} />
     </main>

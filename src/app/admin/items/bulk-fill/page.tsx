@@ -89,7 +89,7 @@ export default async function BulkFillPage() {
         title="Fill All Items"
         subtitle={`${fillable.length} item${fillable.length === 1 ? "" : "s"} have empty growing-condition or notes fields. ${alreadyFilled} already filled.`}
         flower="nasturtium"
-        backHref="/admin/items"
+        backHref="/admin/items/tools"
       />
       <BulkFillClient targets={fillableTargets} alreadyFilledCount={alreadyFilled} />
     </main>

@@ -1,3 +1,4 @@
+import { ReportTabs } from "@/components/admin/ReportTabs";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
@@ -410,6 +411,7 @@ export default async function AdminExecutiveReportsPage() {
         flower="squash-blossom"
         backHref="/admin/reports"
       />
+      <ReportTabs active="executive" />
 
       <ExecutiveDashboard data={execData} />
     </main>

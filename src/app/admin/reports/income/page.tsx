@@ -1,3 +1,4 @@
+import { ReportTabs } from "@/components/admin/ReportTabs";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
@@ -200,6 +201,7 @@ export default async function AdminIncomeStatementPage({ searchParams }: Props) 
         flower="calendula"
         backHref="/admin/reports"
       />
+      <ReportTabs active="income" />
 
       {!hasData ? (
         <div className="px-4 py-12 text-center text-sm text-farm-muted">

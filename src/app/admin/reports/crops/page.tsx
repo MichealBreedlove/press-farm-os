@@ -1,3 +1,4 @@
+import { ReportTabs } from "@/components/admin/ReportTabs";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -155,6 +156,7 @@ export default async function CropRevenueReportPage({ searchParams }: Props) {
         backHref="/admin/reports"
         accessory={<PrintButton />}
       />
+      <ReportTabs active="crops" />
 
       {/* Filters */}
       <div className="px-4 pt-4 flex flex-wrap gap-2 text-xs">

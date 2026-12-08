@@ -36,7 +36,7 @@ export default async function AdminItemsPhotosPage() {
         title="Photo Library"
         subtitle="Upload many at once · multi-select to delete"
         flower="nasturtium"
-        backHref="/admin/items"
+        backHref="/admin/items/tools"
       />
 
       <div className="px-4 py-4 max-w-3xl mx-auto">

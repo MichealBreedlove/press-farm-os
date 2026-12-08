@@ -1,3 +1,4 @@
+import { ReportTabs } from "@/components/admin/ReportTabs";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { EditorialHero } from "@/components/shared/EditorialHero";
@@ -38,6 +39,7 @@ export default async function ProductionValueReportPage() {
         backHref="/admin/reports"
         accessory={<PrintButton />}
       />
+      <ReportTabs active="production-value" />
 
       <div className="px-4 max-w-3xl mx-auto space-y-6">
         {/* Summary cards */}

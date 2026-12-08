@@ -87,12 +87,10 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
     links: [
       { href: "/admin/settings", label: "Settings", icon: "Settings", flower: "fennel", description: "Items, users, email, tools", hideFrom: ["settings"] },
       { href: "/admin/items", label: "Items", icon: "Carrot", flower: "nasturtium", description: "Catalog, prices, photos and growing details", hideFrom: ["sheet", "dashboard"] },
-      { href: "/admin/items/review", label: "Catalog Review", icon: "ListChecks", flower: "nasturtium", description: "Items never delivered — tick what to archive", hideFrom: ["sheet", "dashboard"] },
+      { href: "/admin/items/tools", label: "Catalog Tools", icon: "Sparkles", flower: "nasturtium", description: "Review, photos, import / export, AI helpers", hideFrom: ["sheet", "dashboard"], matches: ["/admin/items/review", "/admin/items/photos", "/admin/items/data", "/admin/items/audit", "/admin/items/bulk-fill"] },
       { href: "/admin/settings/users", label: "Users", icon: "Users", flower: "pansy", description: "Invite chefs, manage accounts, assign restaurants", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/settings/emails", label: "Email Settings", icon: "AtSign", flower: "chamomile", description: "Sender addresses for notifications and reminders", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/settings/data-check", label: "Data Check", icon: "ShieldCheck", flower: "thyme", description: "Verify item counts, deliveries, and import completeness", hideFrom: ["sheet", "dashboard"] },
-      { href: "/admin/items/audit", label: "Catalog Audit (AI)", icon: "Sparkles", flower: "nasturtium", description: "One-shot duplicate + parent/child review of the item catalog", hideFrom: ["sheet", "dashboard"] },
-      { href: "/admin/items/bulk-fill", label: "Bulk Fill (AI)", icon: "Sparkles", flower: "nasturtium", description: "Draft descriptions for every item with empty fields", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/settings/suggestions", label: "Suggestion Box", icon: "Lightbulb", flower: "borage", description: "Ideas and feedback for improving the system", hideFrom: ["sheet", "dashboard"] },
     ],
   },
@@ -104,6 +102,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
     links: [
       { href: "/admin/inbox", label: "Chef email replies", icon: "Mail", flower: "chamomile", description: "Replies to farm emails; drafts also show on Tasks", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/labor", label: "Labor", icon: "Clock", flower: "lavender", description: "Hours tracker — not in use (Micheal, 2026-12-07)", hideFrom: ["sheet", "dashboard"] },
+      { href: "/admin/reports/labor-efficiency", label: "Labor per Delivery", icon: "Clock", flower: "lavender", description: "Report — needs hours to be tracked", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/notes", label: "Notes", icon: "StickyNote", flower: "pansy", description: "Field notes; row notes are on the Planting Calendar's Walk", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/forecast", label: "Forecast", icon: "TrendingUp", flower: "bachelor-button", description: "Predicted order demand", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/foraging-calendar", label: "Foraging", icon: "TreePine", flower: "green-leaf", description: "Wild harvest by season", hideFrom: ["sheet", "dashboard"] },

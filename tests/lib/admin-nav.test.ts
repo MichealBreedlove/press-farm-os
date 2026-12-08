@@ -5,7 +5,8 @@ describe("resolveActiveHref", () => {
   it("picks the most specific href", () => {
     expect(resolveActiveHref("/admin/reports")).toBe("/admin/reports");
     expect(resolveActiveHref("/admin/reports/executive")).toBe("/admin/reports");
-    expect(resolveActiveHref("/admin/items/audit")).toBe("/admin/items/audit");
+    expect(resolveActiveHref("/admin/items/audit")).toBe("/admin/items/tools");
+    expect(resolveActiveHref("/admin/items/abc-123")).toBe("/admin/items");
   });
 
   it("maps Growing's member pages back to the Growing entry", () => {

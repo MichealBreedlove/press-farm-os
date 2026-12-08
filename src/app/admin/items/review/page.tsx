@@ -73,7 +73,7 @@ export default async function CatalogReviewPage() {
         title="Never delivered"
         subtitle={failed ? "Could not be loaded" : `${rows.length} of ${items.length} active items have never been delivered`}
         flower="nasturtium"
-        backHref="/admin/items"
+        backHref="/admin/items/tools"
       />
       <div className="px-4 py-4 max-w-3xl mx-auto">
         {failed ? (
