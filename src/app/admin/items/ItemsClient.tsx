@@ -326,6 +326,13 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
           </p>
           <div className="flex items-center gap-3 flex-shrink-0">
             <Link
+              href="/admin/items/review"
+              className="text-xs text-farm-green font-medium hover:underline inline-flex items-center gap-1 min-h-0"
+              title="Active items that were never delivered"
+            >
+              Review
+            </Link>
+            <Link
               href="/admin/items/photos"
               className="text-xs text-farm-green font-medium hover:underline inline-flex items-center gap-1 min-h-0"
               title="Bulk upload / delete catalog photos"

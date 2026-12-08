@@ -87,6 +87,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
     links: [
       { href: "/admin/settings", label: "Settings", icon: "Settings", flower: "fennel", description: "Items, users, email, tools", hideFrom: ["settings"] },
       { href: "/admin/items", label: "Items", icon: "Carrot", flower: "nasturtium", description: "Catalog, prices, photos and growing details", hideFrom: ["sheet", "dashboard"] },
+      { href: "/admin/items/review", label: "Catalog Review", icon: "ListChecks", flower: "nasturtium", description: "Items never delivered — tick what to archive", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/settings/users", label: "Users", icon: "Users", flower: "pansy", description: "Invite chefs, manage accounts, assign restaurants", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/settings/emails", label: "Email Settings", icon: "AtSign", flower: "chamomile", description: "Sender addresses for notifications and reminders", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/settings/data-check", label: "Data Check", icon: "ShieldCheck", flower: "thyme", description: "Verify item counts, deliveries, and import completeness", hideFrom: ["sheet", "dashboard"] },
