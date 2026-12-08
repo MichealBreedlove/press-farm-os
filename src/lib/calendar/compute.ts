@@ -2,10 +2,15 @@
  * Admin calendar — pure compute. No I/O, unit-tested in tests/lib/calendar.test.ts.
  */
 
+import { FORAGE_ITEMS } from "@/lib/foraging-calendar-data";
+import { plantingEvents, plantingLabel, plantingWhere } from "@/lib/planting-calendar/compute";
+import type { PlantingRow } from "@/lib/planting-calendar/types";
 import type {
   CalendarDay,
+  CalendarForage,
   CalendarLayer,
   CalendarMonth,
+  CalendarPlanting,
   CalendarRawRows,
 } from "./types";
 
@@ -38,6 +43,41 @@ function relName(rel: { name: string } | { name: string }[] | null | undefined):
   return rel.name ?? "";
 }
 
+const STEP_ORDER: Record<CalendarPlanting["kind"], number> = { sow: 0, transplant: 1, harvest_start: 2, pull: 3 };
+
+/** What the Plantings layer calls each step. */
+export const PLANTING_STEP_LABELS: Record<CalendarPlanting["kind"], string> = {
+  sow: "Sow",
+  transplant: "Transplant",
+  harvest_start: "First harvest",
+  pull: "Pull out",
+};
+
+/**
+ * Every dated step of every planting (cancelled ones give none) — the
+ * Planting Calendar's old Month view, as a layer of the one Calendar.
+ */
+export function calendarPlantingSteps(plantings: PlantingRow[]): CalendarPlanting[] {
+  return plantings.flatMap((p) =>
+    plantingEvents(p).map((e) => ({
+      plantingId: p.id,
+      date: e.date,
+      kind: e.kind,
+      label: plantingLabel(p),
+      where: plantingWhere(p) ?? null,
+      done: e.done,
+    })),
+  );
+}
+
+/** Wild foods in season in a month (1–12): peak first, then shoulder, by name. */
+export function foragingForMonth(month: number): CalendarForage[] {
+  return FORAGE_ITEMS.flatMap((f) => {
+    const peak = f.peak.includes(month);
+    return peak || (f.shoulder ?? []).includes(month) ? [{ slug: f.slug, name: f.name, peak }] : [];
+  }).sort((a, b) => Number(b.peak) - Number(a.peak) || a.name.localeCompare(b.name));
+}
+
 function emptyDay(date: string): CalendarDay {
   return {
     date,
@@ -51,6 +91,7 @@ function emptyDay(date: string): CalendarDay {
     eventRequests: [],
     harvest: [],
     labor: null,
+    plantings: [],
   };
 }
 
@@ -180,6 +221,10 @@ export function buildCalendarMonth(
     if (inRange(h.date)) ensure(h.date).harvest.push(h);
   }
 
+  for (const p of rows.plantings ?? []) {
+    if (inRange(p.date)) ensure(p.date).plantings.push(p);
+  }
+
   // Deterministic ordering inside each day so the UI is stable across refetches.
   for (const day of Object.values(days)) {
     day.orders.sort((a, b) => a.restaurant.localeCompare(b.restaurant));
@@ -191,6 +236,7 @@ export function buildCalendarMonth(
         a.title.localeCompare(b.title),
     );
     day.harvest.sort((a, b) => a.name.localeCompare(b.name));
+    day.plantings.sort((a, b) => STEP_ORDER[a.kind] - STEP_ORDER[b.kind] || a.label.localeCompare(b.label));
     day.eventRequests.sort(
       (a, b) => (a.eventName ?? "").localeCompare(b.eventName ?? "") || a.restaurant.localeCompare(b.restaurant),
     );
@@ -205,6 +251,7 @@ export function buildCalendarMonth(
     to,
     days,
     restaurants: rows.restaurants,
+    foraging: foragingForMonth(month),
     generatedAt,
   };
 }
@@ -220,6 +267,7 @@ export function dayHasActivity(day: CalendarDay | undefined, layers: ReadonlySet
   if (layers.has("events") && day.eventRequests.length > 0) return true;
   if (layers.has("notes") && day.notes.length > 0) return true;
   if (layers.has("labor") && day.labor !== null) return true;
+  if (layers.has("plantings") && day.plantings.length > 0) return true;
   return false;
 }
 

@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { CalendarDay, CalendarLayer } from "@/lib/calendar";
+import { PLANTING_STEP_LABELS } from "@/lib/calendar";
 import { cn, formatDateShort, formatDeliveryDate } from "@/lib/utils";
 import { laneStyle } from "@/lib/lanes";
 import { StatusPill } from "@/components/shared/StatusPill";
@@ -196,6 +197,7 @@ export function DayPanel({ day, todayIso, layers, onClose, onChanged }: Props) {
     day.notes.length === 0 &&
     day.eventRequests.length === 0 &&
     day.harvest.length === 0 &&
+    day.plantings.length === 0 &&
     !day.labor;
 
   return (
@@ -587,6 +589,31 @@ export function DayPanel({ day, todayIso, layers, onClose, onChanged }: Props) {
                   </li>
                 ),
               )}
+            </ul>
+          </div>
+        )}
+
+        {/* Planting steps — from the Planting Calendar */}
+        {layers.has("plantings") && day.plantings.length > 0 && (
+          <div>
+            <SectionHeader
+              layer="plantings"
+              count={day.plantings.length}
+              action={
+                <Link href="/admin/crop-plan" className="text-[11px] font-semibold text-farm-green hover:underline">
+                  Planting Calendar
+                </Link>
+              }
+            />
+            <ul className="space-y-1">
+              {day.plantings.map((p) => (
+                <li key={`${p.plantingId}-${p.kind}`} className="text-sm">
+                  <span className={cn("text-farm-dark", p.done && "text-farm-muted line-through")}>
+                    {PLANTING_STEP_LABELS[p.kind]} · {p.label}
+                  </span>
+                  {p.where && <span className="block text-[11px] text-farm-muted">{p.where}</span>}
+                </li>
+              ))}
             </ul>
           </div>
         )}

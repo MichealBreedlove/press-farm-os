@@ -46,6 +46,14 @@ export const LAYER_META: LayerMeta[] = [
     count: (d) => d.harvest.length,
   },
   {
+    // Sow / transplant / first harvest / pull-out dates from the Planting Calendar.
+    key: "plantings",
+    label: "Plantings",
+    dot: "bg-pf-master-gold",
+    chip: "bg-farm-cream text-pf-gold-700",
+    count: (d) => d.plantings.length,
+  },
+  {
     key: "events",
     label: "Events",
     dot: "bg-pf-master-violet",
@@ -60,6 +68,14 @@ export const LAYER_META: LayerMeta[] = [
     count: (d) => d.notes.length,
   },
   {
+    // By month, not by day: the chip opens the "in season" strip above the grid.
+    key: "foraging",
+    label: "Foraging",
+    dot: "bg-farm-dark/50",
+    chip: "bg-farm-cream text-farm-dark",
+    count: () => 0,
+  },
+  {
     key: "labor",
     label: "Labor",
     dot: "bg-farm-dark/50",
@@ -67,5 +83,9 @@ export const LAYER_META: LayerMeta[] = [
     count: (d) => (d.labor ? 1 : 0),
   },
 ];
+
+/** Layers kept in the data but not offered: hours tracking is put away (2026-12-07). */
+export const HIDDEN_LAYERS: ReadonlySet<CalendarLayer> = new Set<CalendarLayer>(["labor"]);
+export const VISIBLE_LAYER_META = LAYER_META.filter((m) => !HIDDEN_LAYERS.has(m.key));
 
 export const LAYER_STORAGE_KEY = "pf-admin-calendar-layers";

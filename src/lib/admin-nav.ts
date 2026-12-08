@@ -68,7 +68,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
         description: "Planting calendar · planter boxes · seeds · microgreens",
         matches: ["/admin/crop-plan", "/admin/planter-boxes", "/admin/microgreens", ...(SEEDS_ENABLED ? ["/admin/seeds"] : [])],
       },
-      { href: "/admin/calendar", label: "Calendar", icon: "CalendarDays", flower: "anise-hyssop", description: "Everything, by day" },
+      { href: "/admin/calendar", label: "Calendar", icon: "CalendarDays", flower: "anise-hyssop", description: "Orders, tasks, plantings and harvest by day" },
     ],
   },
   {
@@ -105,7 +105,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
       { href: "/admin/reports/labor-efficiency", label: "Labor per Delivery", icon: "Clock", flower: "lavender", description: "Report — needs hours to be tracked", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/notes", label: "Notes", icon: "StickyNote", flower: "pansy", description: "Field notes; row notes are on the Planting Calendar's Walk", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/forecast", label: "Forecast", icon: "TrendingUp", flower: "bachelor-button", description: "Predicted order demand", hideFrom: ["sheet", "dashboard"] },
-      { href: "/admin/foraging-calendar", label: "Foraging", icon: "TreePine", flower: "green-leaf", description: "Wild harvest by season", hideFrom: ["sheet", "dashboard"] },
+      { href: "/admin/foraging-calendar", label: "Foraging", icon: "TreePine", flower: "green-leaf", description: "Full wild-harvest reference; in season is a Calendar layer", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/event-requests", label: "Event Requests", icon: "CalendarHeart", flower: "pea-flower", description: "Chef event requests — none so far", hideFrom: ["sheet", "dashboard"] },
     ],
   },

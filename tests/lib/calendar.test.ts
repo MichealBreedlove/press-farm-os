@@ -6,6 +6,8 @@ import {
   monthTotals,
   parseMonthKey,
   shiftMonth,
+  calendarPlantingSteps,
+  foragingForMonth,
 } from "@/lib/calendar";
 import type { CalendarRawRows } from "@/lib/calendar";
 
@@ -264,5 +266,43 @@ describe("dayHasActivity", () => {
   it("always counts a delivery day, and never an unknown day", () => {
     expect(dayHasActivity(m.days["2026-09-03"], new Set())).toBe(true);
     expect(dayHasActivity(undefined, new Set(["orders"]))).toBe(false);
+  });
+});
+
+describe("plantings and foraging layers", () => {
+  const planting = (over: Record<string, unknown>) =>
+    ({
+      id: "p1", crop_name: "Radish", variety: "French Breakfast", status: "planted",
+      sow_date: "2026-12-03", transplant_date: null, harvest_start: "2026-12-28", harvest_end: "2027-01-10", termination_date: null,
+      location_place: "farm", location_quadrant: 1, location_rows: "4-5", location: null,
+      ...over,
+    }) as never;
+
+  it("turns each planting into dated steps and leaves cancelled ones out", () => {
+    const steps = calendarPlantingSteps([planting({}), planting({ id: "p2", status: "cancelled" })]);
+    expect(steps.map((s) => [s.plantingId, s.kind, s.date, s.done])).toEqual([
+      ["p1", "sow", "2026-12-03", true],
+      ["p1", "harvest_start", "2026-12-28", false],
+      ["p1", "pull", "2027-01-10", false],
+    ]);
+    expect(steps[0].label).toBe("Radish · French Breakfast");
+    expect(steps[0].where).toContain("Quadrant 1");
+  });
+
+  it("puts a month's steps on their days, sow before first harvest", () => {
+    const steps = calendarPlantingSteps([planting({}), planting({ id: "p3", crop_name: "Arugula", variety: null, sow_date: "2026-12-28", harvest_start: null, harvest_end: null })]);
+    const m = buildCalendarMonth(2026, 12, { ...({ deliveryDates: [], orders: [], deliveries: [], notifyRows: [], publishedDates: [], tasks: [], taskItemNames: {}, taskCropNames: {}, notes: [], eventRequests: [], labor: [], eventOrders: [], harvest: [], restaurants: [] }), plantings: steps });
+    expect(m.days["2026-12-28"].plantings.map((p) => p.kind)).toEqual(["sow", "harvest_start"]);
+    expect(m.days["2027-01-10"]).toBeUndefined();
+    expect(dayHasActivity(m.days["2026-12-03"], new Set(["plantings"]))).toBe(true);
+    expect(dayHasActivity(m.days["2026-12-03"], new Set(["orders"]))).toBe(false);
+  });
+
+  it("lists what is in season to forage, peak first", () => {
+    const dec = foragingForMonth(12);
+    expect(dec.length).toBeGreaterThan(0);
+    const firstShoulder = dec.findIndex((f) => !f.peak);
+    if (firstShoulder >= 0) expect(dec.slice(firstShoulder).every((f) => !f.peak)).toBe(true);
+    expect(buildCalendarMonth(2026, 12, { deliveryDates: [], orders: [], deliveries: [], notifyRows: [], publishedDates: [], tasks: [], taskItemNames: {}, taskCropNames: {}, notes: [], eventRequests: [], labor: [], eventOrders: [], harvest: [], restaurants: [] }).foraging).toEqual(dec);
   });
 });

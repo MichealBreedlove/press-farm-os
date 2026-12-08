@@ -41,7 +41,7 @@ export function CropRecommendations() {
   }
 
   return (
-    <section className="px-4 py-6 max-w-3xl mx-auto">
+    <section>
       <div className="bg-white rounded-2xl border border-pf-master-violet/15 shadow-sm overflow-hidden">
         <div className="px-5 py-4 bg-pf-master-violet/[0.04] border-b border-pf-master-violet/10 flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">

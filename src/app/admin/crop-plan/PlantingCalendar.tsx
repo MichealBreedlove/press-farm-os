@@ -9,7 +9,6 @@ import {
   applyMilestone,
   buildLaneGroups,
   comingUp,
-  eventsByDate,
   feetText,
   fieldSpan,
   findRowOverflows,
@@ -62,21 +61,26 @@ import { PlantingFilters } from "./PlantingFilters";
 import { PlantingList } from "./PlantingList";
 import { PlantingWalk } from "./PlantingWalk";
 import { RotationCard } from "./RotationCard";
-import { PlantingMonth } from "./PlantingMonth";
+import { CropRecommendations } from "./CropRecommendations";
 import { PlantingSheet } from "./PlantingSheet";
 import { PlantingTimeline, type TimelineBar, type TimelineGroup, type TimelineLane } from "./PlantingTimeline";
 import { SupplyWeeks } from "./SupplyWeeks";
 import { monthDay } from "./format";
 import type { CatalogItem, FieldTask, SaveResult, SheetDefaults } from "./types";
 
-type View = "month" | "rows" | "crops" | "list" | "walk";
+// Trimmed 2026-12-07 ("too much everywhere"): three views of the plantings and
+// one tab of planning tools. Sowing / transplant / pull-out dates by day are the
+// Plantings layer of the one Calendar (/admin/calendar); the old List is the
+// Table switch on Crops.
+type View = "rows" | "crops" | "walk" | "tools";
 const VIEWS: { key: View; label: string }[] = [
-  { key: "month", label: "Month" },
   { key: "rows", label: "Rows" },
   { key: "crops", label: "Crops" },
-  { key: "list", label: "List" },
   { key: "walk", label: "Walk" },
+  { key: "tools", label: "Plan tools" },
 ];
+/** Views that no longer exist, as a phone may still remember them. */
+const OLD_VIEWS: Record<string, View> = { month: "rows", list: "crops" };
 const VIEW_STORAGE_KEY = "pf-planting-calendar-view";
 const HORIZON_DAYS = 14;
 
@@ -212,20 +216,23 @@ export function PlantingCalendar({
   const [filter, setFilter] = useState<PlantingFilter>(NO_FILTER);
   const [frost, setFrost] = useState<FrostDates>(initialFrost);
   const [layout, setLayout] = useState<FieldLayout>(initialLayout);
-  const [view, setView] = useState<View>("month");
+  const [view, setView] = useState<View>("rows");
+  const [asTable, setAsTable] = useState(false);
   const todayYear = Number(todayIso.slice(0, 4));
   const todayMonth = Number(todayIso.slice(5, 7));
-  const [cursor, setCursor] = useState({ year: todayYear, month: todayMonth });
   const [winStart, setWinStart] = useState(() => shiftMonth(todayYear, todayMonth, -1));
   const [winMonths, setWinMonths] = useState<6 | 12>(12);
   const [everyRow, setEveryRow] = useState(false);
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetState | null>(null);
 
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
       if (VIEWS.some((v) => v.key === saved)) setView(saved as View);
+      else if (saved && OLD_VIEWS[saved]) {
+        setView(OLD_VIEWS[saved]);
+        if (saved === "list") setAsTable(true);
+      }
     } catch {
       // localStorage unavailable — the default view stands
     }
@@ -271,7 +278,6 @@ export function PlantingCalendar({
     [live, filter, filtering, todayIso],
   );
   const shownIds = useMemo(() => new Set(shown.map((p) => p.id)), [shown]);
-  const events = useMemo(() => eventsByDate(shown), [shown]);
   const win = useMemo(() => timelineWindow(winStart.year, winStart.month, winMonths), [winStart, winMonths]);
   // A planting with no dates has no year, so the year filter does not hide it here.
   const undated = useMemo(
@@ -282,22 +288,15 @@ export function PlantingCalendar({
   const categories = useMemo(() => Array.from(new Set(live.map((p) => p.category ?? "other"))).sort(), [live]);
   const years = useMemo(() => yearOptions(live, todayIso), [live, todayIso]);
 
-  /** Choosing a year also turns the calendar to it: Jan–Dec on the timelines, January on the month grid. */
+  /** Choosing a year also turns the timelines to it: Jan–Dec. */
   function changeFilter(next: PlantingFilter) {
     if (next.year !== null && next.year !== filter.year) {
       setWinStart({ year: next.year, month: 1 });
       setWinMonths(12);
-      setCursor((c) => (c.year === next.year ? c : { year: next.year as number, month: next.year === todayYear ? todayMonth : 1 }));
-      setSelectedDay(null);
     }
     setFilter(next);
   }
 
-  const tasksByDate = useMemo(() => {
-    const out: Record<string, FieldTask[]> = {};
-    for (const t of fieldTasks) (out[t.due_date] ??= []).push(t);
-    return out;
-  }, [fieldTasks]);
   const tasksSoon = useMemo(() => {
     const until = addDaysISO(todayIso, HORIZON_DAYS);
     return fieldTasks.filter((t) => t.due_date <= until);
@@ -365,12 +364,11 @@ export function PlantingCalendar({
     const wasNew = sheet?.mode === "new";
     upsert(saved, result);
     setSheet(null);
-    // A new planting usually starts in a month that isn't on screen — go there.
+    // A new planting usually starts in a month that isn't on screen — turn the timelines there.
     const first = saved[0];
     const start = first ? plantingSpan(first)?.start : null;
-    if (wasNew && start) {
-      setCursor({ year: Number(start.slice(0, 4)), month: Number(start.slice(5, 7)) });
-      setSelectedDay(null);
+    if (wasNew && start && (start < win.start || start > win.end)) {
+      setWinStart(shiftMonth(Number(start.slice(0, 4)), Number(start.slice(5, 7)), -1));
     }
   }
 
@@ -578,7 +576,7 @@ export function PlantingCalendar({
 
       {/* View switch + add */}
       <div className="flex items-center gap-2">
-        <div className="flex-1 grid grid-cols-5 rounded-xl border border-farm-dark/10 bg-white p-1" role="tablist" aria-label="Calendar view">
+        <div className="flex-1 grid grid-cols-4 rounded-xl border border-farm-dark/10 bg-white p-1" role="tablist" aria-label="Calendar view">
           {VIEWS.map((v) => (
             <button
               key={v.key}
@@ -601,7 +599,7 @@ export function PlantingCalendar({
       </div>
 
       {/* The walk is the whole farm as it stands today, so the search and filters do not apply to it. */}
-      {view !== "walk" && (
+      {view !== "walk" && view !== "tools" && (
         <PlantingFilters
           filter={filter}
           onChange={changeFilter}
@@ -627,42 +625,32 @@ export function PlantingCalendar({
         />
       )}
 
-      {view === "list" && (
-        <>
-          <PlantingList plantings={shown} todayIso={todayIso} filtered={filtering} onOpen={openEdit} onMoved={upsert} />
-          {/* Copies are made from the whole calendar, whatever the search or filters show. */}
-          <CopySeason plantings={live} todayIso={todayIso} onAdded={upsert} />
-        </>
+      {view === "crops" && (
+        <div className="flex items-center justify-between gap-3">
+          <div className="inline-flex rounded-lg border border-farm-dark/10 bg-white p-0.5" role="group" aria-label="Show crops as">
+            {([false, true] as const).map((table) => (
+              <button
+                key={String(table)}
+                type="button"
+                aria-pressed={asTable === table}
+                onClick={() => setAsTable(table)}
+                className={cn("min-h-[36px] px-3 rounded-md text-xs font-medium", asTable === table ? "bg-farm-cream text-farm-dark" : "text-farm-muted")}
+              >
+                {table ? "Table" : "Timeline"}
+              </button>
+            ))}
+          </div>
+          <a href="/admin/calendar" className="text-xs text-farm-green underline underline-offset-2 min-h-[36px] inline-flex items-center">
+            Dates by day are on the Calendar ›
+          </a>
+        </div>
       )}
 
-      {view === "month" && (
-        <PlantingMonth
-          year={cursor.year}
-          month={cursor.month}
-          todayIso={todayIso}
-          events={events}
-          tasks={tasksByDate}
-          plantings={byId}
-          selected={selectedDay}
-          onSelect={setSelectedDay}
-          onPrev={() => {
-            setCursor((c) => shiftMonth(c.year, c.month, -1));
-            setSelectedDay(null);
-          }}
-          onNext={() => {
-            setCursor((c) => shiftMonth(c.year, c.month, 1));
-            setSelectedDay(null);
-          }}
-          onToday={() => {
-            setCursor({ year: todayYear, month: todayMonth });
-            setSelectedDay(todayIso);
-          }}
-          onOpen={openEdit}
-          onAdd={(date) => openNew({ sow_date: date })}
-        />
+      {view === "crops" && asTable && (
+        <PlantingList plantings={shown} todayIso={todayIso} filtered={filtering} onOpen={openEdit} onMoved={upsert} />
       )}
 
-      {(view === "rows" || view === "crops") && (
+      {(view === "rows" || (view === "crops" && !asTable)) && (
         <div className="bg-white rounded-2xl border border-farm-dark/5 shadow-sm overflow-hidden">
           <div className="flex items-center justify-between px-2 py-2 border-b border-farm-dark/5 bg-farm-cream/40">
             <button
@@ -750,39 +738,36 @@ export function PlantingCalendar({
           full its rows are, week by week.
         </p>
       )}
-      {view === "crops" && cropGroups.length > 0 && (
+      {view === "crops" && !asTable && cropGroups.length > 0 && (
         <p className="text-[11px] text-farm-muted leading-relaxed px-1">
           Scroll sideways for later months. A dashed red block is a stretch with no harvest between two sowings of the
           same crop — the days the kitchen would need the substitute.
         </p>
       )}
-      {(view === "rows" || view === "crops") && (
+      {(view === "rows" || (view === "crops" && !asTable)) && (
+        <p className="text-[11px] text-farm-muted leading-relaxed px-1 print-hide">
+          The small dates under a bar are the day it is sown, transplanted and first picked, and its last day. The
+          numbers under the months are week numbers. Frost dates, row lengths, rotation and the rest are under Plan tools.
+        </p>
+      )}
+
+      {view === "tools" && (
         <>
-          <p className="text-[11px] text-farm-muted leading-relaxed px-1 print-hide">
-            The small dates under a bar are the day it is sown, transplanted and first picked, and its last day. The
-            numbers under the months are week numbers.
+          <p className="text-[11px] text-farm-muted leading-relaxed px-1">
+            Everything for planning the season, in one place. Each card opens when tapped.
           </p>
+          <SupplyWeeks plantings={live} items={items} layout={layout} todayIso={todayIso} orders={orders} ordersSpan={ordersSpan} onOpen={openEdit} />
+          <GrowingCheck
+            plantings={live}
+            items={items}
+            onSaved={(id, growing) => setItems((list) => list.map((i) => (i.id === id ? { ...i, ...growing } : i)))}
+          />
+          <RotationCard rotations={rotations} noFamily={noFamily} todayIso={todayIso} onOpen={openEdit} />
+          {/* Copies are made from the whole calendar, whatever the search or filters show. */}
+          <CopySeason plantings={live} todayIso={todayIso} onAdded={upsert} />
+          <FieldLayoutSettings layout={layout} onSaved={setLayout} />
           <FrostSettings frost={frost} onSaved={setFrost} />
-          {view === "rows" && <RotationCard rotations={rotations} noFamily={noFamily} todayIso={todayIso} onOpen={openEdit} />}
-          {view === "rows" && <FieldLayoutSettings layout={layout} onSaved={setLayout} />}
-          {view === "crops" && (
-            <SupplyWeeks
-              plantings={live}
-              items={items}
-              layout={layout}
-              todayIso={todayIso}
-              orders={orders}
-              ordersSpan={ordersSpan}
-              onOpen={openEdit}
-            />
-          )}
-          {view === "crops" && (
-            <GrowingCheck
-              plantings={live}
-              items={items}
-              onSaved={(id, growing) => setItems((list) => list.map((i) => (i.id === id ? { ...i, ...growing } : i)))}
-            />
-          )}
+          <CropRecommendations />
         </>
       )}
 

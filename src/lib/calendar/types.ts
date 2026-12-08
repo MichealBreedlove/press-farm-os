@@ -16,7 +16,9 @@ export type CalendarLayer =
   | "harvest"
   | "events"
   | "notes"
-  | "labor";
+  | "labor"
+  | "plantings"
+  | "foraging";
 
 export const CALENDAR_LAYERS: CalendarLayer[] = [
   "orders",
@@ -26,6 +28,8 @@ export const CALENDAR_LAYERS: CalendarLayer[] = [
   "events",
   "notes",
   "labor",
+  "plantings",
+  "foraging",
 ];
 
 export interface CalendarOrder {
@@ -85,6 +89,26 @@ export interface CalendarLabor {
   entries: number;
 }
 
+/** One dated step of a planting on the Planting Calendar (the Plantings layer). */
+export interface CalendarPlanting {
+  plantingId: string;
+  date: string;
+  kind: "sow" | "transplant" | "harvest_start" | "pull";
+  /** "Radish · French Breakfast" */
+  label: string;
+  /** "Quadrant 1 · Rows 4-5", when placed. Admin calendar only. */
+  where: string | null;
+  /** True once the planting's status says this step already happened. */
+  done: boolean;
+}
+
+/** A wild food in season in the month shown (the Foraging layer — by month, not by day). */
+export interface CalendarForage {
+  slug: string;
+  name: string;
+  peak: boolean;
+}
+
 export interface CalendarDay {
   date: string;
   /** Row from delivery_dates, if this is a scheduled delivery day. */
@@ -99,6 +123,7 @@ export interface CalendarDay {
   eventRequests: CalendarEventRequest[];
   harvest: ForecastCalendarEvent[];
   labor: CalendarLabor | null;
+  plantings: CalendarPlanting[];
 }
 
 export interface CalendarMonth {
@@ -112,6 +137,8 @@ export interface CalendarMonth {
   days: Record<string, CalendarDay>;
   /** Restaurant names in display order, for consistent lane ordering. */
   restaurants: string[];
+  /** In season to forage this month, peak first. */
+  foraging: CalendarForage[];
   generatedAt: string;
 }
 
@@ -175,5 +202,7 @@ export interface CalendarRawRows {
     order_items: Array<{ id: string }> | null;
   }>;
   harvest: ForecastCalendarEvent[];
+  /** Planting steps, already dated (see `calendarPlantingSteps`). Optional so older fixtures still build. */
+  plantings?: CalendarPlanting[];
   restaurants: string[];
 }

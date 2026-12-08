@@ -8,7 +8,6 @@ import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, t
 import { loadHarvestRecords, loadOrderedLines, loadPlantingSeedLogs, loadPlantingTaskInfo, loadSeedLots } from "@/lib/planting-calendar/server";
 import { listTaskPeople } from "@/lib/tasks/people";
 import { addDaysISO, todayPacific } from "@/lib/utils";
-import { CropRecommendations } from "./CropRecommendations";
 import type { ScheduledSowing } from "./ScheduledSowings";
 import { PlantingCalendar } from "./PlantingCalendar";
 import type { CatalogItem, FieldTask } from "./types";
@@ -178,7 +177,6 @@ export default async function PlantingCalendarPage() {
         layout={parseFieldLayout(frostRes.data?.find((r) => r.key === "field_layout")?.value)}
         locationReady={locationReady}
       />
-      <CropRecommendations />
     </main>
   );
 }

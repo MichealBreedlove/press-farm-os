@@ -10,8 +10,9 @@ import {
   shiftMonth,
 } from "@/lib/calendar";
 import type { CalendarDay, CalendarLayer, CalendarMonth } from "@/lib/calendar";
+import { PLANTING_STEP_LABELS } from "@/lib/calendar";
 import { cn, formatDateShort } from "@/lib/utils";
-import { LAYER_META, LAYER_STORAGE_KEY } from "./layers";
+import { LAYER_META, LAYER_STORAGE_KEY, VISIBLE_LAYER_META } from "./layers";
 import { DayPanel } from "./DayPanel";
 
 interface Props {
@@ -31,13 +32,15 @@ const COUNT_NOUNS: Record<CalendarLayer, [string, string]> = {
   events: ["event", "events"],
   notes: ["note", "notes"],
   labor: ["labor", "labor"],
+  plantings: ["planting step", "planting steps"],
+  foraging: ["in season", "in season"],
 };
 
 function layerCountLabel(layer: CalendarLayer, n: number): string {
   const [one, many] = COUNT_NOUNS[layer];
   return `${n} ${n === 1 ? one : many}`;
 }
-const DEFAULT_LAYERS: CalendarLayer[] = ["orders", "deliveries", "tasks", "harvest", "events"];
+const DEFAULT_LAYERS: CalendarLayer[] = ["orders", "deliveries", "tasks", "plantings", "harvest", "events"];
 const SWIPE_MIN_PX = 56;
 
 /**
@@ -45,7 +48,7 @@ const SWIPE_MIN_PX = 56;
  *
  *  - Month paging is client-side against GET /api/calendar (adjacent months
  *    are prefetched, so ‹ › and swipe feel instant; no page reload).
- *  - Layers (orders / deliveries / tasks / harvest / events / notes / labor)
+ *  - Layers (orders / deliveries / tasks / harvest / plantings / events / notes / foraging)
  *    toggle from the chip row and persist in localStorage.
  *  - Tapping a day opens the DayPanel: everything on that date plus quick
  *    actions (open/close ordering, complete/snooze tasks, add task, add note,
@@ -82,7 +85,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
           const valid = parsed.filter((l): l is CalendarLayer =>
-            LAYER_META.some((m) => m.key === l),
+            VISIBLE_LAYER_META.some((m) => m.key === l),
           );
           if (valid.length > 0) setLayers(new Set(valid));
         }
@@ -264,6 +267,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
           eventRequests: [],
           harvest: [],
           labor: null,
+          plantings: [],
         }
       : null;
 
@@ -276,11 +280,14 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
       events: 0,
       notes: 0,
       labor: 0,
+      plantings: 0,
+      foraging: 0,
     };
     if (!monthData) return counts;
     for (const day of Object.values(monthData.days)) {
       for (const m of LAYER_META) counts[m.key] += m.count(day);
     }
+    counts.foraging = (monthData.foraging ?? []).filter((f) => f.peak).length;
     return counts;
   }, [monthData]);
 
@@ -306,7 +313,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
 
         {/* Layer chips — act as both filter and legend */}
         <div className="flex gap-1.5 overflow-x-auto -mx-4 px-4 pb-1 no-scrollbar" role="group" aria-label="Calendar layers">
-          {LAYER_META.map((m) => {
+          {VISIBLE_LAYER_META.map((m) => {
             const on = layers.has(m.key);
             const n = layerCountsForMonth[m.key];
             return (
@@ -331,6 +338,34 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
             );
           })}
         </div>
+
+        {/* Foraging is by month, not by day: one folded strip above the grid. */}
+        {layers.has("foraging") && monthData && (
+          <details className="bg-white rounded-2xl border border-farm-dark/5 shadow-sm px-4 py-3">
+            <summary className="cursor-pointer text-sm text-farm-dark min-h-[32px] flex items-center justify-between gap-2">
+              <span>
+                In season to forage · {(monthData.foraging ?? []).filter((f) => f.peak).length} at peak
+              </span>
+              <span className="text-[11px] text-farm-muted">Show</span>
+            </summary>
+            {(monthData.foraging ?? []).length === 0 ? (
+              <p className="mt-2 text-sm text-farm-muted">Nothing listed for this month.</p>
+            ) : (
+              <p className="mt-2 text-sm text-farm-dark leading-relaxed">
+                {(monthData.foraging ?? []).map((f, i) => (
+                  <span key={f.slug} className={f.peak ? "" : "text-farm-muted"}>
+                    {i > 0 && " · "}
+                    {f.name}
+                  </span>
+                ))}
+              </p>
+            )}
+            <p className="mt-2 text-[11px] text-farm-muted">
+              Grey = coming in or fading out. Windows shift by weeks with the weather; identify before picking.{" "}
+              <a href="/admin/foraging-calendar" className="text-farm-green underline underline-offset-2">Full foraging reference</a>
+            </p>
+          </details>
+        )}
 
         {/* Grid */}
         <div
@@ -556,7 +591,9 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
                                       ? d.harvest.map((h) => h.name).slice(0, 3).join(", ") + (n > 3 ? ` +${n - 3}` : "")
                                       : m.key === "events"
                                         ? d.eventRequests.map((e) => e.eventName ?? e.itemName).slice(0, 2).join(", ")
-                                        : `${n} note${n === 1 ? "" : "s"}`;
+                                        : m.key === "plantings"
+                                          ? d.plantings.map((x) => `${PLANTING_STEP_LABELS[x.kind]} ${x.label}`).slice(0, 2).join(" · ") + (n > 2 ? ` +${n - 2}` : "")
+                                          : `${n} note${n === 1 ? "" : "s"}`;
                           return (
                             <span
                               key={m.key}

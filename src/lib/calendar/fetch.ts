@@ -5,7 +5,8 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCalendarEvents } from "@/lib/forecasting";
-import { buildCalendarMonth, monthRange } from "./compute";
+import { toPlantingRow } from "@/lib/planting-calendar/row";
+import { buildCalendarMonth, calendarPlantingSteps, monthRange } from "./compute";
 import type { CalendarMonth, CalendarRawRows } from "./types";
 
 export async function getCalendarMonth(year: number, month: number): Promise<CalendarMonth> {
@@ -132,6 +133,17 @@ export async function getCalendarMonth(year: number, month: number): Promise<Cal
       : Promise.resolve({} as Record<string, string>),
   ]);
 
+  // Planting steps for the Plantings layer. The table is small (one row per
+  // sowing), so every planting is read and the month is cut in compute. A
+  // failed read leaves the layer empty; the rest of the calendar still loads.
+  let plantings: CalendarRawRows["plantings"] = [];
+  try {
+    const { data } = await createAdminClient().from("plantings").select("*").neq("status", "cancelled");
+    plantings = calendarPlantingSteps((data ?? []).map(toPlantingRow));
+  } catch (err) {
+    console.error("[CALENDAR] plantings read failed", err);
+  }
+
   const rows: CalendarRawRows = {
     deliveryDates: deliveryDates ?? [],
     orders: orders ?? [],
@@ -146,6 +158,7 @@ export async function getCalendarMonth(year: number, month: number): Promise<Cal
     labor: labor ?? [],
     eventOrders: eventOrders ?? [],
     harvest,
+    plantings,
     restaurants: ((restaurantRows ?? []) as Array<{ name: string }>).map((r) => r.name),
   };
 
