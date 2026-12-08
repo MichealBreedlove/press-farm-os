@@ -57,7 +57,9 @@ export function pickPlanting(plantings: PlantingRow[], itemId: string, date: str
 export interface PickSource {
   /** Where to pick it, most likely place first ("Farm · Quadrant 1 · Rows 4-5"). Empty when nothing is in harvest. */
   where: string[];
-  /** The same places written short, for a narrow list ("Q1 · Rows 4-5"). */
+  /** The same places in Spanish, for the crew's pick list ("Granja · Cuadrante 1 · Hileras 4-5"). */
+  whereEs: string[];
+  /** The same places written short, for a narrow list ("Q1 R4-5"). */
   whereShort: string[];
   /**
    * True when the calendar knows this crop (it has a planting of it on
@@ -81,7 +83,8 @@ export function pickSourcesByItem(plantings: PlantingRow[], itemIds: string[], d
     const sources = plantingsInHarvest(plantings, itemId, date);
     const where = Array.from(new Set(sources.flatMap((p) => plantingWhere(p) ?? [])));
     const whereShort = Array.from(new Set(sources.flatMap((p) => plantingWhereShort(p) ?? plantingWhere(p) ?? [])));
-    out[itemId] = { where, whereShort, noneInHarvest: sources.length === 0 };
+    const whereEs = Array.from(new Set(sources.flatMap((p) => plantingWhere(p, "es") ?? [])));
+    out[itemId] = { where, whereEs, whereShort, noneInHarvest: sources.length === 0 };
   }
   return out;
 }

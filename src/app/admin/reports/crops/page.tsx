@@ -4,6 +4,10 @@ import { fetchAllRows } from "@/lib/fetch-all";
 import { redirect } from "next/navigation";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { PrintButton } from "@/components/shared/PrintButton";
+import { UNIT_LABELS } from "@/lib/constants";
+import { aboutAmount } from "@/lib/planting-calendar";
+import { loadYieldReport } from "@/lib/planting-calendar/server";
+import { todayPacific } from "@/lib/utils";
 
 interface Props {
   searchParams: Promise<{ year?: string; category?: string }>;
@@ -26,6 +30,9 @@ function fmtUnit(n: number) {
   }).format(n);
 }
 
+const yieldAmount = (n: number) => String(Number(n.toFixed(1)));
+const unitText = (unit: string | null) => (unit ? ((UNIT_LABELS as Record<string, string>)[unit] ?? unit).toString().toUpperCase() : "");
+
 /**
  * /admin/reports/crops — Per-crop revenue ranking
  *
@@ -43,6 +50,8 @@ export default async function CropRevenueReportPage({ searchParams }: Props) {
   if (!user) redirect("/login");
 
   const admin = createAdminClient();
+  // Planted against picked (Planting Calendar) — independent of the year filter below.
+  const yields = await loadYieldReport(admin, todayPacific());
 
   // Year filter — default to all-time, "current" / "2026" allowed
   const now = new Date();
@@ -236,6 +245,49 @@ export default async function CropRevenueReportPage({ searchParams }: Props) {
           </div>
         )}
       </div>
+
+      {/* Planted and picked — the Planting Calendar's estimate against what was recorded. No dollars. */}
+      {yields.length > 0 && (
+        <section className="px-4 pt-8" aria-label="Planted and picked">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-farm-muted mb-1">Planted and picked</h2>
+          <p className="text-xs text-farm-muted mb-3">
+            Each planting on the Planting Calendar: what the plan expected and what has been recorded as picked. Amounts
+            only — revenue above comes from deliveries, not from this.
+          </p>
+          <div className="space-y-3">
+            {yields.map((crop) => (
+              <div key={crop.itemId ?? crop.crop} className="card-soft px-4 py-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="font-medium text-farm-dark">{crop.crop}</p>
+                  <p className="text-sm text-farm-dark tabular-nums">
+                    {yieldAmount(crop.picked)} {unitText(crop.unit)}
+                    <span className="text-farm-muted">
+                      {crop.expected !== null ? ` of about ${aboutAmount(crop.expected)} expected` : " picked · no estimate"}
+                    </span>
+                  </p>
+                </div>
+                <ul className="mt-2 space-y-1">
+                  {crop.plantings.map((p) => (
+                    <li key={p.plantingId} className="flex items-baseline justify-between gap-3 text-xs">
+                      <span className="min-w-0 text-farm-muted truncate">
+                        {p.where ?? "No place on record"}
+                        {p.lastPick ? ` · last picked ${p.lastPick.slice(5).replace("-", "/")}` : " · nothing recorded"}
+                      </span>
+                      <span className="flex-shrink-0 tabular-nums text-farm-dark">
+                        {yieldAmount(p.picked)} {unitText(p.unit)}
+                        {p.expected !== null && <span className="text-farm-muted"> / {aboutAmount(p.expected)}</span>}
+                        {p.otherUnits.map((o) => (
+                          <span key={o.unit} className="text-farm-muted"> + {yieldAmount(o.quantity)} {unitText(o.unit)}</span>
+                        ))}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </main>
   );
 }

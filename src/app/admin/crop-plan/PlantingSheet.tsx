@@ -41,6 +41,7 @@ import {
   wantedSteps,
 } from "@/lib/planting-calendar";
 import { UNIT_TYPES } from "@/lib/constants";
+import { HarvestLog } from "./HarvestLog";
 import type {
   DateSpan,
   FieldLayout,
@@ -51,6 +52,7 @@ import type {
   PlanDraft,
   PlanField,
   PlantingRow,
+  HarvestRecord,
   PlantingSeedLog,
   PlantingStatus,
   PlantingStep,
@@ -80,6 +82,9 @@ interface Props {
   /** What this planting has already taken off a lot (edit only). */
   seedLog: PlantingSeedLog | null;
   onSeedLogged: (log: PlantingSeedLog) => void;
+  /** What this planting has given so far (edit only). */
+  harvests: HarvestRecord[];
+  onHarvestsChange: (records: HarvestRecord[]) => void;
   /** The tasks this planting already has on the task list (edit only). */
   tasks: PlantingTaskInfo[];
   /** People its tasks can go to — the farm owner first. */
@@ -312,6 +317,8 @@ export function PlantingSheet({
   seedLots,
   seedLog,
   onSeedLogged,
+  harvests,
+  onHarvestsChange,
   tasks,
   people,
   locationReady,
@@ -504,6 +511,14 @@ export function PlantingSheet({
       setRepeatCount(Math.min(26, sized.sowings));
     }
   }
+  // Units for a harvest added by hand: the crop's own first, then every other one.
+  const harvestUnits = Array.from(
+    new Set([
+      ...(pickedItem?.yield_unit ? [pickedItem.yield_unit] : []),
+      ...(pickedItem?.unit_type ?? "").split(",").map((u) => u.trim().toLowerCase()).filter(Boolean),
+      ...UNIT_TYPES.map((u) => u.value as string),
+    ]),
+  );
   /** What the planting on the form should give, when the crop's yield and the feet of row are known. */
   const expected = pickedItem
     ? expectedYield(
@@ -1079,6 +1094,18 @@ export function PlantingSheet({
               </div>
             </div>
           </section>
+
+          {/* What it has given — once it is in the ground, or as soon as anything is recorded */}
+          {mode === "edit" && planting && (harvests.length > 0 || (planting.status !== "planned" && planting.status !== "cancelled")) && (
+            <HarvestLog
+              plantingId={planting.id}
+              records={harvests}
+              units={harvestUnits}
+              expected={expected}
+              todayIso={todayIso}
+              onChange={onHarvestsChange}
+            />
+          )}
 
           {/* Size it from what the kitchen needs — needs the crop's yield per foot and harvest length */}
           {pickedItem && (

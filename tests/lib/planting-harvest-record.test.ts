@@ -86,10 +86,11 @@ describe("where a pick comes from", () => {
     const sources = pickSourcesByItem([radish, second, turnip], ["radish", "turnip", "sunflower", "radish"], "2026-12-28");
     expect(sources.radish).toEqual({
       where: ["Farm · Quadrant 1 · Row 6", "Farm · Quadrant 1 · Rows 4-5"],
+      whereEs: ["Granja · Cuadrante 1 · Hilera 6", "Granja · Cuadrante 1 · Hileras 4-5"],
       whereShort: ["Q1 R6", "Q1 R4-5"],
       noneInHarvest: false,
     });
-    expect(sources.turnip).toEqual({ where: [], whereShort: [], noneInHarvest: true });
+    expect(sources.turnip).toEqual({ where: [], whereEs: [], whereShort: [], noneInHarvest: true });
     // Never planted through the calendar: nothing to say about it.
     expect(sources.sunflower).toBeUndefined();
   });

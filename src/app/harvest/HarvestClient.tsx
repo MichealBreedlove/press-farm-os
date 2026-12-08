@@ -44,6 +44,8 @@ interface Props {
   /** Restaurants with orders this date; orderId targets the extras API. */
   restaurants: { id: string; name: string; orderId: string | null }[];
   categories: HarvestGridCategory[];
+  /** Where each ordered crop is picked (Planting Calendar), in both languages. */
+  pickSources?: Record<string, { where: string[]; whereEs: string[] }>;
   containers: HarvestGridContainer[];
   itemCount: number;
   extrasByRestaurant: Record<string, HarvestExtra[]>;
@@ -72,6 +74,7 @@ export function HarvestClient({
   dates,
   restaurants,
   categories,
+  pickSources,
   containers,
   itemCount,
   extrasByRestaurant,
@@ -292,6 +295,13 @@ export function HarvestClient({
               restaurants={restaurants}
               categories={displayCategories}
               containers={localizedContainers}
+              sources={
+                pickSources
+                  ? Object.fromEntries(
+                      Object.entries(pickSources).map(([id, s]) => [id, { where: lang === "es" ? s.whereEs : s.where, noneInHarvest: false }]),
+                    )
+                  : undefined
+              }
               labels={{
                 containersNeeded: t.containersNeeded,
                 item: t.item,

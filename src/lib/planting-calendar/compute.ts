@@ -242,15 +242,19 @@ function placeOf(p: Pick<PlantingRow, "location_place">): TaskPlace | null {
 /** "Farm · Quadrant 3 · Rows 5-6", "Garlic field · Rows 1-14", or null. */
 export function plantingWhere(
   p: Pick<PlantingRow, "location" | "location_place" | "location_quadrant" | "location_rows">,
+  lang: "en" | "es" = "en",
 ): string | null {
   const place = placeOf(p);
   const area = p.location?.trim() || null;
   // A named spot stands in for the generic "Farm".
-  const base = formatLocation({
-    location_place: area && (place === "farm" || place === null) ? null : place,
-    location_quadrant: p.location_quadrant,
-    location_rows: p.location_rows,
-  });
+  const base = formatLocation(
+    {
+      location_place: area && (place === "farm" || place === null) ? null : place,
+      location_quadrant: p.location_quadrant,
+      location_rows: p.location_rows,
+    },
+    lang,
+  );
   return [area, base].filter(Boolean).join(" · ") || null;
 }
 

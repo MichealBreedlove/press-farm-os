@@ -5,7 +5,7 @@ import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
 import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, toPlantingRow } from "@/lib/planting-calendar";
-import { loadOrderedLines, loadPlantingSeedLogs, loadPlantingTaskInfo, loadSeedLots } from "@/lib/planting-calendar/server";
+import { loadHarvestRecords, loadOrderedLines, loadPlantingSeedLogs, loadPlantingTaskInfo, loadSeedLots } from "@/lib/planting-calendar/server";
 import { listTaskPeople } from "@/lib/tasks/people";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { CropRecommendations } from "./CropRecommendations";
@@ -38,7 +38,7 @@ export default async function PlantingCalendarPage() {
   const admin = createAdminClient();
   const today = todayPacific();
 
-  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people, notesRes, seedLots, seedLogs] = await Promise.all([
+  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people, notesRes, seedLots, seedLogs, harvests] = await Promise.all([
     admin
       .from("plantings")
       .select("*")
@@ -84,6 +84,8 @@ export default async function PlantingCalendarPage() {
     // Seed on the shelf a planting can be sown from, and what plantings have already taken (build 5).
     loadSeedLots(admin),
     loadPlantingSeedLogs(admin),
+    // What each planting has given so far (none until the table exists).
+    loadHarvestRecords(admin),
   ]);
 
   const locationReady = !locationProbe.error;
@@ -149,6 +151,7 @@ export default async function PlantingCalendarPage() {
         ordersSpan={ordersSpan}
         seedLots={seedLots}
         seedLogs={seedLogs}
+        harvests={harvests}
         todayIso={today}
         frost={frostFromSettings(frostRes.data)}
         layout={parseFieldLayout(frostRes.data?.find((r) => r.key === "field_layout")?.value)}

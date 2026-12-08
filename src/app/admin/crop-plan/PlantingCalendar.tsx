@@ -43,6 +43,7 @@ import type {
   MilestoneKind,
   OrderedLine,
   PlantingFilter,
+  HarvestRecord,
   PlantingSeedLog,
   PlantingRow,
   PlantingTaskInfo,
@@ -98,6 +99,8 @@ interface Props {
   /** Seed lots a planting can be sown from, and what plantings have taken from them (build 5). */
   seedLots: SeedLot[];
   seedLogs: PlantingSeedLog[];
+  /** Every recorded harvest, newest first. */
+  harvests: HarvestRecord[];
   todayIso: string;
   /** First and last frost (MM-DD) for the band on the timelines. */
   frost: FrostDates;
@@ -183,6 +186,7 @@ export function PlantingCalendar({
   ordersSpan,
   seedLots,
   seedLogs: initialSeedLogs,
+  harvests: initialHarvests,
   todayIso,
   frost: initialFrost,
   layout: initialLayout,
@@ -199,6 +203,7 @@ export function PlantingCalendar({
     for (const log of initialSeedLogs) out[log.planting_id] ??= log;
     return out;
   });
+  const [harvests, setHarvests] = useState<HarvestRecord[]>(initialHarvests);
   const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState<PlantingFilter>(NO_FILTER);
   const [frost, setFrost] = useState<FrostDates>(initialFrost);
@@ -806,6 +811,11 @@ export function PlantingCalendar({
           seedLots={seedLots}
           seedLog={sheet.mode === "edit" ? (seedLogs[sheet.planting.id] ?? null) : null}
           onSeedLogged={(log) => setSeedLogs((prev) => ({ ...prev, [log.planting_id]: log }))}
+          harvests={sheet.mode === "edit" ? harvests.filter((h) => h.planting_id === sheet.planting.id) : []}
+          onHarvestsChange={(list) => {
+            const id = sheet.planting?.id;
+            if (id) setHarvests((prev) => [...prev.filter((h) => h.planting_id !== id), ...list]);
+          }}
           tasks={sheet.mode === "edit" ? (taskMap[sheet.planting.id] ?? []) : []}
           people={people}
           locationReady={locationReady}

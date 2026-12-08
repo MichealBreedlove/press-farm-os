@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/fetch-all";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { loadReadySoon } from "@/lib/planting-calendar/server";
+import { todayPacific } from "@/lib/utils";
 import { findRolloverSourceDate } from "@/lib/availability";
 import { AvailabilityEditor } from "@/components/admin/AvailabilityEditor";
 import { SendAvailabilityButton } from "../SendAvailabilityButton";
@@ -141,6 +144,7 @@ export default async function AdminAvailabilityEditorPage({
   }
 
   const pageTitle = formatPageTitle(date);
+  const readySoonLines = await loadReadySoon(createAdminClient(), todayPacific());
 
   return (
     <main>
@@ -193,6 +197,31 @@ export default async function AdminAvailabilityEditorPage({
           Offer Sheet
         </a>
       </div>
+
+      {/* From the Planting Calendar: plantings whose first harvest is within a week — a nudge to list them. */}
+      {readySoonLines.length > 0 && (
+        <details className="mx-4 mt-3 rounded-xl border border-farm-dark/10 bg-white text-sm">
+          <summary className="min-h-[44px] px-3 flex items-center cursor-pointer text-farm-dark font-medium">
+            Ready soon · {readySoonLines.length} planting{readySoonLines.length === 1 ? "" : "s"} within a week
+          </summary>
+          <ul className="px-3 pb-3 space-y-1.5">
+            {readySoonLines.map((l) => (
+              <li key={l.plantingId} className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0">
+                  <span className="text-farm-dark">{l.label}</span>
+                  {l.where && <span className="text-farm-muted text-xs"> · {l.where}</span>}
+                </span>
+                <span className="text-xs text-farm-muted flex-shrink-0">
+                  {new Date(l.firstHarvest + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="px-3 pb-3 text-[11px] text-farm-muted">
+            First harvest dates from the <Link href="/admin/crop-plan" className="text-farm-green underline">Planting Calendar</Link>. Nothing is listed for you.
+          </p>
+        </details>
+      )}
 
       <AvailabilityEditor
         items={items}

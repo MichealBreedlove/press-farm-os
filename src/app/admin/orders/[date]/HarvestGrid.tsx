@@ -22,6 +22,9 @@ export interface HarvestGridLabels {
   categoryLabels: Record<string, string>;
 }
 
+/** Where a crop is picked, from the Planting Calendar (item id → places). */
+export type HarvestGridSources = Record<string, { where: string[]; noneInHarvest: boolean }>;
+
 /**
  * Short, harvester-friendly column code for a restaurant.
  * Two letters keep the table readable on iPhone during pick.
@@ -51,6 +54,8 @@ export function HarvestGrid({
   labels,
   onToggleRow,
   busyRowKey,
+  sources,
+  nothingInHarvestLabel,
 }: {
   restaurants: { id: string; name: string }[];
   categories: HarvestGridCategory[];
@@ -65,6 +70,13 @@ export function HarvestGrid({
   onToggleRow?: (row: HarvestGridRow, next: boolean) => void;
   /** Row key (harvestRowKey) currently saving — dims + disables that row. */
   busyRowKey?: string | null;
+  /** Where each crop is picked (Planting Calendar). Crops the calendar does not hold have no entry. */
+  sources?: HarvestGridSources;
+  /**
+   * Shown under a crop the calendar holds but has nothing in harvest for on
+   * this date. Left out on the crew's list — it is a planning note.
+   */
+  nothingInHarvestLabel?: string;
 }) {
   const t: HarvestGridLabels = labels ?? {
     containersNeeded: "Containers Needed",
@@ -134,6 +146,9 @@ export function HarvestGrid({
               const done = onToggleRow ? isRowResolved(row) : false;
               const busy = busyRowKey === rowKey;
               const RowTag = onToggleRow ? "button" : "div";
+              const source = sources?.[row.itemId];
+              const whereLine = source && source.where.length > 0 ? source.where.join("; ") : null;
+              const warnLine = source && source.noneInHarvest && nothingInHarvestLabel ? nothingInHarvestLabel : null;
               return (
               <RowTag
                 key={rowKey}
@@ -153,7 +168,7 @@ export function HarvestGrid({
                 )}
                 style={{ gridTemplateColumns: gridTemplate }}
               >
-                <span className={cn("text-sm text-farm-dark truncate flex items-center gap-1.5", done && "text-farm-muted")}>
+                <span className={cn("text-sm text-farm-dark min-w-0 flex items-center gap-1.5", done && "text-farm-muted")}>
                   {onToggleRow && (
                     <span
                       aria-hidden="true"
@@ -167,6 +182,7 @@ export function HarvestGrid({
                       ✓
                     </span>
                   )}
+                  <span className="min-w-0 flex flex-col">
                   <span className={cn("truncate", done && "line-through decoration-farm-muted/60")}>
                   {row.name}
                   {row.sizeLabel && (
@@ -184,6 +200,9 @@ export function HarvestGrid({
                       {" "}· {row.colorKey.split(",").map((c) => c.trim()).filter(Boolean).join(", ")}
                     </span>
                   )}
+                  </span>
+                  {whereLine && <span className="text-[11px] leading-tight text-farm-green truncate">{whereLine}</span>}
+                  {warnLine && <span className="text-[11px] leading-tight text-amber-800 truncate">{warnLine}</span>}
                   </span>
                 </span>
                 <span className="w-12 sm:w-16 text-center">

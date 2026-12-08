@@ -19,9 +19,9 @@ import { fetchAllRows } from "@/lib/fetch-all";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import type { Database, Json } from "@/types/database";
-import { STATUS_RANK, applyMilestone, plantingCategoryForItem, plantingEvents } from "./compute";
+import { STATUS_RANK, applyMilestone, harvestWindow, plantingCategoryForItem, plantingEvents, plantingLabel, plantingWhere } from "./compute";
 import { growingFromItem, readStandardTasks, type StandardTask } from "./growing";
-import { pickPlanting, type HarvestRecord } from "./harvest-record";
+import { pickPlanting, pickSourcesByItem, readySoon, yieldReport, type CropYield, type HarvestRecord, type PickSource } from "./harvest-record";
 import { parseFieldLayout } from "./layout";
 import { seedNeedFor, seedUnit, type PlantingSeedLog, type SeedLot } from "./seed-order";
 import { toPlantingRow } from "./row";
@@ -230,7 +230,7 @@ export async function retirePlantingTasks(admin: AdminClient, plantingId: string
 
 // ── Harvest record (build 3) ─────────────────────────────────────────
 
-const HARVEST_SELECT = "id, planting_id, harvested_on, quantity, unit, source, order_item_id, notes";
+export const HARVEST_SELECT = "id, planting_id, harvested_on, quantity, unit, source, order_item_id, notes";
 
 type HarvestRow = Pick<
   Database["public"]["Tables"]["planting_harvests"]["Row"],
@@ -261,6 +261,80 @@ export async function loadHarvestRecords(admin: AdminClient, plantingId?: string
     return [];
   }
   return data.map(toHarvestRecord);
+}
+
+/**
+ * Planted against picked, by crop, for the Crop report: what each planting
+ * was expected to give and what has been recorded. A failed read gives none.
+ */
+export async function loadYieldReport(admin: AdminClient, today: string): Promise<CropYield[]> {
+  try {
+    const [plantingsRes, itemsRes, layoutRes, records] = await Promise.all([
+      admin.from("plantings").select("*").limit(2000),
+      admin.from("items").select("id, name, yield_per_row_ft, yield_unit, harvest_window_days"),
+      admin.from("farm_settings").select("key, value").eq("key", "field_layout"),
+      loadHarvestRecords(admin),
+    ]);
+    if (plantingsRes.error || !plantingsRes.data) return [];
+    const crops = new Map(
+      (itemsRes.data ?? []).map((i) => [
+        i.id,
+        {
+          name: i.name,
+          yield_per_row_ft: i.yield_per_row_ft === null ? null : Number(i.yield_per_row_ft),
+          yield_unit: i.yield_unit,
+          harvest_window_days: i.harvest_window_days,
+        },
+      ]),
+    );
+    return yieldReport(plantingsRes.data.map(toPlantingRow), records, crops, parseFieldLayout(layoutRes.data?.[0]?.value), today);
+  } catch (err) {
+    console.error("[PLANTING] yield report failed", err);
+    return [];
+  }
+}
+
+export interface ReadySoonLine {
+  plantingId: string;
+  label: string;
+  where: string | null;
+  /** The first day the plan says it can be picked. */
+  firstHarvest: string;
+}
+
+/** Plantings whose first harvest comes up in the next `days` days — a nudge to put them on the availability list. */
+export async function loadReadySoon(admin: AdminClient, today: string, days = 7): Promise<ReadySoonLine[]> {
+  try {
+    const { data, error } = await admin.from("plantings").select("*").gte("harvest_start", today).lte("harvest_start", addDaysISO(today, days));
+    if (error || !data) return [];
+    return readySoon(data.map(toPlantingRow), today, days).map((p) => ({
+      plantingId: p.id,
+      label: plantingLabel(p),
+      where: plantingWhere(p),
+      firstHarvest: harvestWindow(p)?.start ?? today,
+    }));
+  } catch (err) {
+    console.error("[PLANTING] ready-soon read failed", err);
+    return [];
+  }
+}
+
+/**
+ * Where each ordered crop is picked on a delivery date, for the pick lists.
+ * Only crops the calendar has a planting of get an entry. A failed read gives
+ * none — the pick list must still open.
+ */
+export async function loadPickSources(admin: AdminClient, itemIds: string[], date: string): Promise<Record<string, PickSource>> {
+  const ids = Array.from(new Set(itemIds.filter(Boolean)));
+  if (ids.length === 0) return {};
+  try {
+    const { data, error } = await admin.from("plantings").select("*").in("item_id", ids);
+    if (error || !data) return {};
+    return pickSourcesByItem(data.map(toPlantingRow), ids, date);
+  } catch (err) {
+    console.error("[PLANTING] pick sources read failed", err);
+    return {};
+  }
 }
 
 /**

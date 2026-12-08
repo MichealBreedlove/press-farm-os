@@ -20,6 +20,7 @@ import { EditorialHero } from "@/components/shared/EditorialHero";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { OrderActivity } from "@/components/shared/OrderActivity";
 import Link from "next/link";
+import { loadPickSources } from "@/lib/planting-calendar/server";
 import type { ItemCategory, OrderStatus, OrderAudit } from "@/types";
 
 interface AdminOrdersByDatePageProps {
@@ -152,6 +153,14 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
     submittedOrderCount,
   } = aggregateHarvest(orders);
 
+  // Where each ordered crop is picked, from the Planting Calendar — and a
+  // note when the calendar holds the crop but has nothing in harvest for it.
+  const pickSources = await loadPickSources(
+    admin,
+    harvestCategories.flatMap((c) => c.rows.map((r) => r.itemId)),
+    date,
+  );
+
   // Per-order picked counts for the restaurant-card header badges
   const orderProgress = new Map<string, { picked: number; total: number; shorted: number }>();
   for (const order of orders) {
@@ -211,6 +220,8 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
             restaurants={restaurantsInPlay}
             categories={harvestCategories}
             containers={harvestContainers}
+            sources={pickSources}
+            nothingInHarvestLabel="Nothing in harvest on the Planting Calendar"
           />
         )}
 

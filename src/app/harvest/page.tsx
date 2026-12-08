@@ -5,6 +5,7 @@ import { aggregateHarvest, type HarvestOrder } from "@/lib/harvest";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { HarvestClient, type HarvestExtra } from "./HarvestClient";
 import { loadTaskBoard } from "@/lib/tasks/board";
+import { loadPickSources } from "@/lib/planting-calendar/server";
 
 export const dynamic = "force-dynamic";
 
@@ -113,6 +114,12 @@ export default async function HarvestPage({ searchParams }: Props) {
 
   const orders: any[] = ordersRaw ?? [];
   const agg = aggregateHarvest(orders as HarvestOrder[]);
+  // Where each ordered crop is picked, from the Planting Calendar.
+  const pickSources = await loadPickSources(
+    admin,
+    agg.categories.flatMap((c) => c.rows.map((r) => r.itemId)),
+    selected,
+  );
 
   // restaurantId → orderId so the client can hit /api/orders/[orderId]/extras.
   const orderIdByRestaurant: Record<string, string> = {};
@@ -149,6 +156,7 @@ export default async function HarvestPage({ searchParams }: Props) {
         orderId: orderIdByRestaurant[r.id] ?? null,
       }))}
       categories={agg.categories}
+      pickSources={Object.fromEntries(Object.entries(pickSources).map(([id, s]) => [id, { where: s.where, whereEs: s.whereEs }]))}
       containers={agg.containers}
       itemCount={agg.itemCount}
       extrasByRestaurant={extrasByRestaurant}
