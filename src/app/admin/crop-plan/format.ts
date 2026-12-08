@@ -1,5 +1,7 @@
 /** Display helpers for the planting calendar. Dates are date-only, so UTC-anchored. */
 
+import type { PlantingRow } from "@/lib/planting-calendar";
+
 /** "Wed, Feb 10" — with `withYear`, "Wed, Feb 10, 2027". */
 export function shortDate(iso: string, withYear = false): string {
   return new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", {
@@ -25,6 +27,21 @@ export function slashDate(iso: string): string {
 export function monthDayYear(iso: string, thisYear: number): string {
   const year = Number(iso.slice(0, 4));
   return year === thisYear ? monthDay(iso) : `${monthDay(iso)} ’${String(year).slice(2)}`;
+}
+
+/** "Sow Nov 22 → Transplant Dec 7 → Harvest Jan 21 – Feb 20". */
+export function plantingDateLine(
+  p: Pick<PlantingRow, "sow_date" | "transplant_date" | "harvest_start" | "harvest_end" | "termination_date">,
+  thisYear: number,
+): string {
+  const d = (iso: string) => monthDayYear(iso, thisYear);
+  const tray = !!(p.sow_date && p.transplant_date && p.sow_date < p.transplant_date);
+  const parts: string[] = [];
+  if (p.sow_date) parts.push(`Sow ${d(p.sow_date)}`);
+  if (p.transplant_date && (tray || !p.sow_date)) parts.push(`Transplant ${d(p.transplant_date)}`);
+  if (p.harvest_start) parts.push(`Harvest ${d(p.harvest_start)}${p.harvest_end ? ` – ${d(p.harvest_end)}` : ""}`);
+  if (p.termination_date && p.termination_date !== p.harvest_end) parts.push(`Out ${d(p.termination_date)}`);
+  return parts.join(" → ") || "No dates yet";
 }
 
 /** "today", "tomorrow", "in 9 days", "3 days late". */

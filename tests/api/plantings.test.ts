@@ -67,6 +67,36 @@ describe("POST /api/plantings", () => {
     expect((await res.json()).data).toHaveLength(4);
   });
 
+  it("adds a list of plantings in one save — a season copied forward", async () => {
+    const sb = seed();
+    const one = (crop: string, sow: string) => ({
+      crop_name: crop,
+      sow_date: sow,
+      harvest_start: null,
+      harvest_end: null,
+      status: "planned",
+      tasks_on: false,
+      location_place: "farm",
+      location_quadrant: 1,
+      location_rows: "4",
+    });
+    const res = await post({ plantings: [one("Radish", "2027-11-22"), one("Turnip", "2028-01-03")] });
+    expect(res.status).toBe(200);
+    expect(sb._data.plantings.map((p: any) => [p.crop_name, p.season, p.farm_id, p.status])).toEqual([
+      ["Radish", 2027, "farm-1", "planned"],
+      ["Turnip", 2028, "farm-1", "planned"],
+    ]);
+    expect((await res.json()).data).toHaveLength(2);
+  });
+
+  it("saves none of a list when one planting in it is bad", async () => {
+    const sb = seed();
+    const res = await post({ plantings: [{ crop_name: "Radish", sow_date: "2027-11-22" }, { crop_name: "", sow_date: "2027-11-22" }] });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/Planting 2/);
+    expect(sb._data.plantings).toHaveLength(0);
+  });
+
   it("rejects a planting with no crop name and saves nothing", async () => {
     const sb = seed();
     const res = await post({ sow_date: "2027-02-10" });

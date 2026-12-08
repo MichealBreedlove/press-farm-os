@@ -6,6 +6,7 @@ export * from "./view";
 export * from "./layout";
 export * from "./tasks";
 export * from "./walk";
+export * from "./copy";
 export { toPlantingRow } from "./row";
-export { QUANTITY_UNITS, plantingRowsFromBody, sanitizePlantingInput } from "./sanitize";
+export { MAX_PLANTING_BATCH, QUANTITY_UNITS, plantingRowsFromBatch, plantingRowsFromBody, sanitizePlantingInput } from "./sanitize";
 export type { PlantingValues, SanitizedPlanting } from "./sanitize";

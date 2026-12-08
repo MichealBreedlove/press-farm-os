@@ -147,3 +147,33 @@ export function plantingRowsFromBody(
   });
   return { rows, error: null };
 }
+
+/** As many plantings as one batch save takes. */
+export const MAX_PLANTING_BATCH = 100;
+
+/**
+ * Rows to insert for a POST that carries `plantings: [...]` — a season copied
+ * forward (build 6). Each one is cleaned like a single planting. They must
+ * all carry the same fields: a bulk insert writes NULL, not the column's
+ * default, into a field one row has and another lacks.
+ */
+export function plantingRowsFromBatch(
+  list: unknown,
+  opts: { fallbackYear?: number } = {},
+): { rows: PlantingValues[]; error: string | null } {
+  if (!Array.isArray(list) || list.length === 0) return { rows: [], error: "There are no plantings to add." };
+  if (list.length > MAX_PLANTING_BATCH) {
+    return { rows: [], error: `Add at most ${MAX_PLANTING_BATCH} plantings at a time.` };
+  }
+  const rows: PlantingValues[] = [];
+  for (const [i, item] of list.entries()) {
+    const clean = sanitizePlantingInput(item, opts);
+    if (clean.error) return { rows: [], error: `Planting ${i + 1}: ${clean.error}` };
+    rows.push(clean.values);
+  }
+  const fields = (row: PlantingValues) => Object.keys(row).sort().join(",");
+  if (rows.some((row) => fields(row) !== fields(rows[0]!))) {
+    return { rows: [], error: "Every planting in the list needs the same fields." };
+  }
+  return { rows, error: null };
+}

@@ -16,7 +16,7 @@ import {
 } from "@/lib/planting-calendar";
 import type { PlantingRow, PlantingSort, PlantingStatus, PlantingTaskInfo } from "@/lib/planting-calendar";
 import { cn } from "@/lib/utils";
-import { monthDayYear, relativeDays, shortDate } from "./format";
+import { plantingDateLine, relativeDays, shortDate } from "./format";
 import type { SaveResult } from "./types";
 
 interface Props {
@@ -35,18 +35,6 @@ const toolButton =
 
 function statusOf(p: PlantingRow): PlantingStatus {
   return p.status && p.status in STATUS_META ? (p.status as PlantingStatus) : "planned";
-}
-
-/** "Sow Nov 22 → Transplant Dec 7 → Harvest Jan 21 – Feb 20". */
-function dateLine(p: PlantingRow, thisYear: number): string {
-  const d = (iso: string) => monthDayYear(iso, thisYear);
-  const tray = !!(p.sow_date && p.transplant_date && p.sow_date < p.transplant_date);
-  const parts: string[] = [];
-  if (p.sow_date) parts.push(`Sow ${d(p.sow_date)}`);
-  if (p.transplant_date && (tray || !p.sow_date)) parts.push(`Transplant ${d(p.transplant_date)}`);
-  if (p.harvest_start) parts.push(`Harvest ${d(p.harvest_start)}${p.harvest_end ? ` – ${d(p.harvest_end)}` : ""}`);
-  if (p.termination_date && p.termination_date !== p.harvest_end) parts.push(`Out ${d(p.termination_date)}`);
-  return parts.join(" → ") || "No dates yet";
 }
 
 /**
@@ -247,7 +235,7 @@ export function PlantingList({ plantings, todayIso, filtered, onOpen, onMoved }:
                 <span className="block text-[11px] text-farm-muted mt-0.5">
                   {[where ?? "No location yet", amount].filter(Boolean).join(" · ")}
                 </span>
-                <span className="block text-xs text-farm-dark/80 mt-1 leading-snug">{dateLine(p, thisYear)}</span>
+                <span className="block text-xs text-farm-dark/80 mt-1 leading-snug">{plantingDateLine(p, thisYear)}</span>
                 {next?.overdue && (
                   <span className="block text-[11px] text-red-700 font-medium mt-0.5">
                     {MILESTONE_META[next.kind].label} {relativeDays(next.inDays)}

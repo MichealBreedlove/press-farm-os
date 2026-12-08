@@ -48,6 +48,7 @@ import type {
 import type { TaskPerson } from "@/lib/tasks/people";
 import { addDaysISO, cn } from "@/lib/utils";
 import { ComingUp } from "./ComingUp";
+import { CopySeason } from "./CopySeason";
 import { FieldLayoutSettings } from "./FieldLayoutSettings";
 import { FrostSettings } from "./FrostSettings";
 import { PlantingFilters } from "./PlantingFilters";
@@ -146,10 +147,12 @@ function laneBars(
  *  - Rows: the field as a timeline, one lane per numbered row, so free ground
  *    and double-booked rows show.
  *  - Crops: each crop's sowings on one lane, with breaks in harvest flagged.
- *  - List: every planting as a row — sort, move several at once, CSV, print.
+ *  - List: every planting as a row — sort, move several at once, CSV, print;
+ *    under it, "Copy plantings to next year" (build 6).
+ *  - Walk: the farm in walking order, as it stands today (build 7).
  *
- * All four read the same `plantings` rows through src/lib/planting-calendar,
- * narrowed by one search-and-filter bar. The tiles, "Coming up" and the
+ * All five read the same `plantings` rows through src/lib/planting-calendar;
+ * one search-and-filter bar narrows the first four. The tiles, "Coming up" and the
  * shared-row notice always describe the whole farm, filter or not.
  * Saves update local state from the API response — no page reload, which
  * matters on a phone in the field. A save also brings back the planting's
@@ -565,7 +568,11 @@ export function PlantingCalendar({
       )}
 
       {view === "list" && (
-        <PlantingList plantings={shown} todayIso={todayIso} filtered={filtering} onOpen={openEdit} onMoved={upsert} />
+        <>
+          <PlantingList plantings={shown} todayIso={todayIso} filtered={filtering} onOpen={openEdit} onMoved={upsert} />
+          {/* Copies are made from the whole calendar, whatever the search or filters show. */}
+          <CopySeason plantings={live} todayIso={todayIso} onAdded={upsert} />
+        </>
       )}
 
       {view === "month" && (

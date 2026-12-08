@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { plantingRowsFromBody } from "@/lib/planting-calendar";
+import { plantingRowsFromBatch, plantingRowsFromBody } from "@/lib/planting-calendar";
 import { syncPlantingTasks } from "@/lib/planting-calendar/server";
 import { resolveAssignees } from "@/lib/tasks/people";
 import { todayPacific } from "@/lib/utils";
@@ -34,8 +34,10 @@ export async function GET(request: Request) {
  *
  * The body is cleaned by `plantingRowsFromBody` (known columns only). With
  * `repeat: { everyDays, count }` it becomes that many sowings spaced apart,
- * inserted together. A planting saved with `tasks_on` then gets its sow /
- * transplant / pull-out on the task list (`syncPlantingTasks`). Returns
+ * inserted together. With `plantings: [...]` it is a list of plantings added
+ * in one go (a season copied forward), all or none. A planting saved with
+ * `tasks_on` then gets its sow / transplant / pull-out on the task list
+ * (`syncPlantingTasks`). Returns
  * `{ data: rows[], tasks, tasksError }` — `tasksError` is set when the
  * plantings saved but their tasks did not.
  *
@@ -50,13 +52,14 @@ export async function POST(request: Request) {
   if (!auth.ok) return auth.response;
 
   const body = await request.json().catch(() => null);
-  const { rows, error: invalid } = plantingRowsFromBody(body, {
-    fallbackYear: Number(todayPacific().slice(0, 4)),
-  });
+  const opts = { fallbackYear: Number(todayPacific().slice(0, 4)) };
+  const list = (body as { plantings?: unknown } | null)?.plantings;
+  const { rows, error: invalid } = list !== undefined ? plantingRowsFromBatch(list, opts) : plantingRowsFromBody(body, opts);
   if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
 
   const admin = createAdminClient();
-  const people = await resolveAssignees(admin, rows[0]?.task_assignee_ids ?? null);
+  const picked = rows.flatMap((row) => (Array.isArray(row.task_assignee_ids) ? row.task_assignee_ids : []));
+  const people = await resolveAssignees(admin, picked.length > 0 ? picked : null);
   if (!people.ok) return NextResponse.json({ error: "Pick people from the list for its tasks." }, { status: 400 });
 
   const { data: farms } = await admin.from("farms").select("id").limit(1);
