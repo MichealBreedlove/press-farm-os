@@ -3,7 +3,6 @@ import { activeDelay, slotTimeLabel } from "@/lib/weekly-update-schedule";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
-import { SendDigestButton } from "./SendDigestButton";
 import { RefreshButton } from "./RefreshButton";
 import { WeatherWidget } from "@/components/shared/WeatherWidget";
 import { loadReadySoon } from "@/lib/planting-calendar/server";
@@ -374,9 +373,6 @@ export default async function AdminDashboardPage() {
             })()}
           </div>
         </section>
-
-        {/* Quick actions */}
-        <SendDigestButton />
 
         {/* Footer signature */}
         <footer className="pt-8 text-center">
