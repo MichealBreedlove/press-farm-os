@@ -59,6 +59,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
     title: "Farm",
     eyebrow: "The work and the ground",
     links: [
+      { href: "/admin/calendar", label: "Calendar", icon: "CalendarDays", flower: "anise-hyssop", description: "Orders, tasks, plantings and harvest by day" },
       { href: "/admin/tasks", label: "Tasks", icon: "CheckSquare", flower: "borage", description: "Today's farm work" },
       {
         href: "/admin/growing",
@@ -68,7 +69,6 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
         description: "Planting calendar · planter boxes · seeds · microgreens",
         matches: ["/admin/crop-plan", "/admin/planter-boxes", "/admin/microgreens", ...(SEEDS_ENABLED ? ["/admin/seeds"] : [])],
       },
-      { href: "/admin/calendar", label: "Calendar", icon: "CalendarDays", flower: "anise-hyssop", description: "Orders, tasks, plantings and harvest by day" },
     ],
   },
   {
@@ -111,14 +111,26 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
   },
 ];
 
-/** The five fixed tabs on the admin bottom bar (label overrides for width). */
+/**
+ * The five fixed tabs on the admin bottom bar — Micheal's pick, 2026-12-07:
+ * Growing is one tap away; Deliveries moved into the More sheet. The More
+ * sheet lists only what is NOT on the bar, so nothing appears twice.
+ */
 export const ADMIN_TABS: { href: string; label: string; icon: string }[] = [
   { href: "/admin/dashboard", label: "Today", icon: "Home" },
   { href: "/admin/tasks", label: "Tasks", icon: "CheckSquare" },
   { href: "/admin/orders", label: "Orders", icon: "ClipboardList" },
-  { href: "/admin/availability", label: "Avail", icon: "Leaf" },
-  { href: "/admin/deliveries", label: "Deliveries", icon: "PackageOpen" },
+  { href: "/admin/availability", label: "Availability", icon: "Leaf" },
+  { href: "/admin/growing", label: "Growing", icon: "Sprout" },
 ];
+
+/** The More sheet: every menu link that is not already a tab on the bar. */
+export function adminSheetSections(): AdminNavSection[] {
+  const onBar = new Set(ADMIN_TABS.map((t) => t.href));
+  return adminNavFor("sheet")
+    .map((s) => ({ ...s, links: s.links.filter((l) => !onBar.has(l.href)) }))
+    .filter((s) => s.links.length > 0);
+}
 
 /** Links for one surface, section by section, honouring `hideFrom`. */
 export function adminNavFor(surface: AdminSurface): AdminNavSection[] {

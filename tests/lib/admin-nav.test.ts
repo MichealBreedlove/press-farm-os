@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ADMIN_NAV_SECTIONS, adminNavFor, resolveActiveHref } from "@/lib/admin-nav";
+import { ADMIN_NAV_SECTIONS, adminNavFor, resolveActiveHref, ADMIN_TABS, adminSheetSections } from "@/lib/admin-nav";
 
 describe("resolveActiveHref", () => {
   it("picks the most specific href", () => {
@@ -41,6 +41,13 @@ describe("adminNavFor", () => {
     for (const href of ["/admin/labor", "/admin/inbox", "/admin/notes", "/admin/forecast", "/admin/foraging-calendar", "/admin/event-requests", "/admin/items"]) {
       expect(settings).toContain(href);
     }
+  });
+
+  it("keeps Growing on the bar and lists nothing twice in the More sheet", () => {
+    expect(ADMIN_TABS.map((t) => t.label)).toEqual(["Today", "Tasks", "Orders", "Availability", "Growing"]);
+    const sheet = adminSheetSections().flatMap((s) => s.links.map((l) => l.href));
+    expect(sheet).toEqual(["/admin/deliveries", "/admin/weekly-update", "/admin/calendar", "/admin/expenses", "/admin/reports", "/admin/settings"]);
+    for (const t of ADMIN_TABS) expect(sheet).not.toContain(t.href);
   });
 
   it("has no duplicate hrefs across sections", () => {

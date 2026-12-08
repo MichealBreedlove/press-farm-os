@@ -38,7 +38,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { purgeServiceWorkerCache } from "@/components/shared/sw-purge";
-import { ADMIN_TABS, adminNavFor, resolveActiveHref } from "@/lib/admin-nav";
+import { ADMIN_TABS, adminSheetSections, resolveActiveHref } from "@/lib/admin-nav";
 import { cn } from "@/lib/utils";
 
 /** Icon name (from src/lib/admin-nav.ts) → component. Unknown names fall
@@ -59,7 +59,7 @@ const NAV_ITEMS = ADMIN_TABS.map((t) => ({ label: t.label, Icon: iconFor(t.icon)
  * anything is reachable in two taps from anywhere without a round-trip
  * through Home.
  */
-const MENU_SECTIONS = adminNavFor("sheet").map((s) => ({
+const MENU_SECTIONS = adminSheetSections().map((s) => ({
   eyebrow: s.title,
   links: s.links.map((l) => ({ label: l.label, Icon: iconFor(l.icon), href: l.href })),
 }));
@@ -127,7 +127,7 @@ export function BottomNav({ inboxUnreadCount = 0, tasksOpenCount = 0 }: BottomNa
         >
           <div className="px-5 pt-6 pb-8 max-w-3xl mx-auto">
             <div className="flex items-center justify-between mb-2">
-              <h2 className="font-display text-2xl text-farm-dark">Everything</h2>
+              <h2 className="font-display text-2xl text-farm-dark">More</h2>
               <button
                 onClick={() => setMenuOpen(false)}
                 aria-label="Close menu"
