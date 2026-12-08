@@ -2384,6 +2384,7 @@ export type Database = {
           packed_for_year: number | null
           purchase_date: string | null
           quantity_unit: string
+          seeds_per_unit: number | null
           status: string
           supplier: string | null
           updated_at: string | null
@@ -2400,6 +2401,7 @@ export type Database = {
           packed_for_year?: number | null
           purchase_date?: string | null
           quantity_unit: string
+          seeds_per_unit?: number | null
           status?: string
           supplier?: string | null
           updated_at?: string | null
@@ -2416,6 +2418,7 @@ export type Database = {
           packed_for_year?: number | null
           purchase_date?: string | null
           quantity_unit?: string
+          seeds_per_unit?: number | null
           status?: string
           supplier?: string | null
           updated_at?: string | null

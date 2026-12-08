@@ -19,6 +19,8 @@ interface PlantingOption {
 }
 
 interface Props {
+  /** Seeds in one of the lot's unit (seeds per gram…), when entered. */
+  seedsPerUnit: number | null;
   seed: SeedWithItem;
   sowings: SeedSowingWithPlanting[];
   germTests: SeedGerminationTestRow[];
@@ -42,13 +44,34 @@ function formatDate(iso: string | null | undefined) {
   });
 }
 
-export function SeedDetailClient({ seed, sowings, germTests, items, plantings }: Props) {
+export function SeedDetailClient({ seed, seedsPerUnit, sowings, germTests, items, plantings }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [sowingOpen, setSowingOpen] = useState(false);
   const [germTestOpen, setGermTestOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [weighed, setWeighed] = useState("");
+
+  /** The lot was weighed: make on-hand what the scale says, with one line in the log. */
+  function saveWeighed() {
+    const n = Number(weighed);
+    if (weighed.trim() === "" || !Number.isFinite(n) || n < 0) {
+      setError("Enter what is left, zero or more.");
+      return;
+    }
+    setError(null);
+    startTransition(async () => {
+      const res = await fetch(`/api/seeds/${seed.id}/weigh`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on_hand: n }) });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        setError(j.error ?? "That did not save.");
+        return;
+      }
+      setWeighed("");
+      router.refresh();
+    });
+  }
 
   const onHand = seed.on_hand ?? 0;
   const hasSowings = sowings.length > 0;
@@ -134,6 +157,13 @@ export function SeedDetailClient({ seed, sowings, germTests, items, plantings }:
             <p className="text-xs text-farm-muted mt-1">
               of {formatQty(seed.initial_quantity, seed.quantity_unit)} initial
             </p>
+            {seed.quantity_unit.trim().toLowerCase() !== "seeds" && (
+              <p className="text-xs text-farm-muted mt-1">
+                {seedsPerUnit
+                  ? `About ${Math.round(onHand * seedsPerUnit).toLocaleString()} seeds (${seedsPerUnit} in one ${seed.quantity_unit})`
+                  : `Seeds in one ${seed.quantity_unit} not entered — Edit to add it, and the seed order can count this lot.`}
+              </p>
+            )}
           </div>
           <div className="text-right space-y-1">
             <StatusBadge status={seed.status} isLow={seed.is_low} />
@@ -166,6 +196,17 @@ export function SeedDetailClient({ seed, sowings, germTests, items, plantings }:
             className="px-3 py-3 rounded-lg border border-farm-green text-farm-green text-sm font-medium min-h-[44px]"
           >
             Log germ test
+          </button>
+        </div>
+
+        {/* Weighed what is left: on-hand becomes the scale's number. */}
+        <div className="flex items-end gap-2 pt-1">
+          <div className="flex-1">
+            <label className="form-label" htmlFor="seed-weighed">Weighed what is left ({seed.quantity_unit})</label>
+            <input id="seed-weighed" type="number" inputMode="decimal" step="any" min="0" value={weighed} onChange={(e) => setWeighed(e.target.value)} className="input-field" />
+          </div>
+          <button type="button" onClick={saveWeighed} disabled={pending || weighed.trim() === ""} className="min-h-[44px] px-4 rounded-lg border border-farm-green text-farm-green text-sm font-medium disabled:opacity-50">
+            Set on hand
           </button>
         </div>
       </section>
@@ -213,6 +254,7 @@ export function SeedDetailClient({ seed, sowings, germTests, items, plantings }:
                 variety: seed.variety,
                 initial_quantity: seed.initial_quantity,
                 quantity_unit: seed.quantity_unit,
+                seeds_per_unit: seedsPerUnit,
                 packed_for_year: seed.packed_for_year,
                 purchase_date: seed.purchase_date,
                 supplier: seed.supplier,

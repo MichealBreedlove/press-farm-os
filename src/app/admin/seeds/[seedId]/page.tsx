@@ -30,6 +30,8 @@ export default async function SeedDetailPage({ params }: PageProps) {
     .single();
 
   if (!seed) notFound();
+  // Seeds in each unit lives on the table, not the view.
+  const { data: lotRow } = await admin.from("seeds").select("seeds_per_unit").eq("id", seedId).maybeSingle();
 
   const [{ data: sowings }, { data: germTests }, { data: itemsRaw }, { data: plantings }] = await Promise.all([
     (admin as any)
@@ -76,6 +78,7 @@ export default async function SeedDetailPage({ params }: PageProps) {
       <div className="px-4 py-4 max-w-2xl mx-auto">
         <SeedDetailClient
           seed={seed as SeedWithItem}
+          seedsPerUnit={lotRow?.seeds_per_unit != null ? Number(lotRow.seeds_per_unit) : null}
           sowings={(sowings ?? []) as SeedSowingWithPlanting[]}
           germTests={(germTests ?? []) as SeedGerminationTestRow[]}
           items={(itemsRaw ?? []) as { id: string; name: string; category: string }[]}

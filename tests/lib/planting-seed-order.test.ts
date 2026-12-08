@@ -206,3 +206,13 @@ describe("the seed order", () => {
     ]);
   });
 });
+
+describe("lots kept by weight", () => {
+  it("counts a lot in seeds only when seeds-in-each-unit is known", async () => {
+    const { lotSeeds } = await import("@/lib/planting-calendar");
+    expect(lotSeeds({ onHand: 1500, unit: "seeds" })).toBe(1500);
+    expect(lotSeeds({ onHand: 12, unit: "g", seedsPerUnit: 90 })).toBe(1080);
+    expect(lotSeeds({ onHand: 12, unit: "g", seedsPerUnit: null })).toBeNull();
+    expect(lotSeeds({ onHand: 2, unit: "packets" })).toBeNull();
+  });
+});

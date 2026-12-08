@@ -74,6 +74,15 @@ export interface SeedLot {
   unit: string;
   status: string | null;
   packedForYear: number | null;
+  /** Seeds in one of the lot's unit (seeds per gram…); null = not known. */
+  seedsPerUnit?: number | null;
+}
+
+/** A lot's seed as a count: its amount when it is kept in seeds, else amount × seeds in each unit. Null when that is not known. */
+export function lotSeeds(lot: Pick<SeedLot, "onHand" | "unit" | "seedsPerUnit">): number | null {
+  if (seedUnit(lot.unit) === "seeds") return lot.onHand;
+  const each = positive(lot.seedsPerUnit);
+  return each ? lot.onHand * each : null;
 }
 
 /** A planting's seed log entry (a `seed_sowings` row tied to it), as the calendar shows it. */
@@ -111,11 +120,14 @@ export interface SeedOrderLine {
   uncounted: { plantingId: string; label: string; reason: SeedNeedReason }[];
   /** Active seed of this crop and variety on hand, by unit. */
   onHand: { unit: string; amount: number; lots: number }[];
+  /** That seed as a count, when every lot is kept in seeds or says how many seeds are in each unit; null otherwise. */
+  onHandSeeds: number | null;
   /** Other varieties of the same crop on the shelf. */
   otherVarieties: number;
   /**
-   * Seeds short — only when everything on hand is counted in seeds (or
-   * nothing is on hand) and something was worked out. Null = compare by hand.
+   * Seeds short — only when everything on hand can be counted in seeds (kept
+   * in seeds, or with seeds-in-each-unit entered; or nothing is on hand) and
+   * something was worked out. Null = compare by hand.
    */
   toOrder: number | null;
 }
@@ -153,6 +165,7 @@ export function seedOrderList(
         seedsNeeded: 0,
         uncounted: [],
         onHand: [],
+        onHandSeeds: 0,
         otherVarieties: 0,
         toOrder: null,
       } satisfies SeedOrderLine);
@@ -181,12 +194,12 @@ export function seedOrderList(
       byUnit.set(unit, entry);
     }
     line.onHand = Array.from(byUnit.values()).sort((a, b) => a.unit.localeCompare(b.unit));
+    const counts = matching.map(lotSeeds);
+    line.onHandSeeds = counts.every((n) => n !== null) ? counts.reduce<number>((sum, n) => sum + (n ?? 0), 0) : null;
   }
   for (const line of lines.values()) {
-    const comparable = line.onHand.every((h) => h.unit === "seeds");
-    if (line.seedsNeeded > 0 && comparable) {
-      const have = line.onHand.reduce((n, h) => n + h.amount, 0);
-      line.toOrder = Math.max(0, Math.ceil(line.seedsNeeded - have));
+    if (line.seedsNeeded > 0 && line.onHandSeeds !== null) {
+      line.toOrder = Math.max(0, Math.ceil(line.seedsNeeded - line.onHandSeeds));
     }
   }
   return Array.from(lines.values()).sort((a, b) => a.earliestSow.localeCompare(b.earliestSow) || a.crop.localeCompare(b.crop) || norm(a.variety).localeCompare(norm(b.variety)));

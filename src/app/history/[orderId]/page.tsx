@@ -1,6 +1,8 @@
 import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { loadLineSowDates } from "@/lib/planting-calendar/server";
 import { formatDeliveryDate, formatDateTimePacific } from "@/lib/utils";
 import { ORDER_STATUS_LABELS, UNIT_LABELS } from "@/lib/constants";
 import { formatSizeLabel } from "@/lib/leaf-sizes";
@@ -132,6 +134,16 @@ export default async function OrderDetailPage({
   const status = order.status as OrderStatus;
   const restaurant = (order.restaurants as any)?.name ?? "Restaurant";
   const orderItems = (order.order_items ?? []) as any[];
+
+  // When each line's crop was sown, so a chef sees how long it took to grow.
+  // The sow date only — never the row it came from (Micheal, 2026-12-07). The
+  // order above was read through the chef's own client, so it is theirs; the
+  // planting lookup needs the service role and returns just the short text.
+  const sownByLine = await loadLineSowDates(
+    createAdminClient(),
+    orderItems.map((oi: any) => ({ id: oi.id as string, itemId: (oi.availability_items?.item?.id ?? null) as string | null })),
+    order.delivery_date,
+  );
 
   const hasShortages = orderItems.some((oi: any) => oi.is_shorted);
 
@@ -275,6 +287,7 @@ export default async function OrderDetailPage({
                       </div>
                       <p className="text-xs text-farm-muted mt-0.5">
                         {UNIT_LABELS[unit] ?? unit}
+                        {sownByLine[oi.id] && <span className="text-farm-green"> · {sownByLine[oi.id]}</span>}
                       </p>
                       {/* The chef's per-line note (order_items.notes) — so a
                           note typed on the form can be confirmed after

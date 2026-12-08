@@ -20,6 +20,7 @@ interface InitialValues {
   variety?: string;
   initial_quantity?: number;
   quantity_unit?: string;
+  seeds_per_unit?: number | null;
   packed_for_year?: number | null;
   purchase_date?: string | null;
   supplier?: string | null;
@@ -46,6 +47,7 @@ export function SeedForm({ mode, items, initial, seedId }: Props) {
   const [variety, setVariety] = useState(initial?.variety ?? "");
   const [initialQty, setInitialQty] = useState(initial?.initial_quantity?.toString() ?? "");
   const [quantityUnit, setQuantityUnit] = useState(initial?.quantity_unit ?? "packets");
+  const [seedsPerUnit, setSeedsPerUnit] = useState(initial?.seeds_per_unit?.toString() ?? "");
   const [packedForYear, setPackedForYear] = useState(initial?.packed_for_year?.toString() ?? "");
   const [purchaseDate, setPurchaseDate] = useState(initial?.purchase_date ?? "");
   const [supplier, setSupplier] = useState(initial?.supplier ?? "");
@@ -72,6 +74,7 @@ export function SeedForm({ mode, items, initial, seedId }: Props) {
       variety: variety.trim(),
       initial_quantity: parseFloat(initialQty),
       quantity_unit: quantityUnit.trim(),
+      seeds_per_unit: seedsPerUnit ? Number(seedsPerUnit) : null,
       packed_for_year: packedForYear ? Number(packedForYear) : null,
       purchase_date: purchaseDate || null,
       supplier: supplier.trim() || null,
@@ -180,6 +183,20 @@ export function SeedForm({ mode, items, initial, seedId }: Props) {
             ))}
           </datalist>
         </Field>
+        {quantityUnit.trim().toLowerCase() !== "seeds" && (
+          <Field label={`Seeds in one ${quantityUnit.trim() || "unit"}`}>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min="0"
+              value={seedsPerUnit}
+              onChange={(e) => setSeedsPerUnit(e.target.value)}
+              placeholder="e.g. 90 seeds per g"
+              className="input-field"
+            />
+          </Field>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-3">

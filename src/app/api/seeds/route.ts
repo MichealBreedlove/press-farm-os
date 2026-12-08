@@ -85,6 +85,7 @@ export async function POST(request: Request) {
     supplier: body.supplier ? String(body.supplier).trim() : null,
     cost: body.cost != null ? Number(body.cost) : null,
     notes: body.notes ? String(body.notes).trim() : null,
+    seeds_per_unit: Number(body.seeds_per_unit) > 0 && Number(body.seeds_per_unit) <= 1_000_000 ? Number(body.seeds_per_unit) : null,
   };
 
   const { data: seed, error } = await (admin as any)

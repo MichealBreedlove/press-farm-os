@@ -9,6 +9,7 @@ import { loadHarvestRecords, loadOrderedLines, loadPlantingSeedLogs, loadPlantin
 import { listTaskPeople } from "@/lib/tasks/people";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { CropRecommendations } from "./CropRecommendations";
+import type { ScheduledSowing } from "./ScheduledSowings";
 import { PlantingCalendar } from "./PlantingCalendar";
 import type { CatalogItem, FieldTask } from "./types";
 
@@ -54,7 +55,7 @@ export default async function PlantingCalendarPage() {
       .order("name"),
     admin
       .from("farm_tasks")
-      .select("id, title, type, due_date, location_place, location_quadrant, location_rows")
+      .select("id, title, type, due_date, source, item_id, location_place, location_quadrant, location_rows")
       .eq("status", "open")
       // No type filter: tasks made on the task form are mostly typed "custom"
       // ("Transplant broccoli when ready"), so isPlantingTask reads the title too.
@@ -109,7 +110,26 @@ export default async function PlantingCalendarPage() {
     ...growingFromItem(i),
   }));
 
-  const fieldTasks: FieldTask[] = (tasksRes.data ?? []).filter(isPlantingTask).map((t) => ({
+  // Sowings the nightly schedule expects that are not confirmed yet. They are
+  // kept OFF the calendar (and so away from chefs) until Micheal presses Sowed.
+  const scheduledTaskIds = new Set<string>();
+  const scheduledSowings: ScheduledSowing[] = (tasksRes.data ?? []).flatMap((t) => {
+    if (t.source !== "recurring-item" || t.type !== "sow" || !t.item_id || t.due_date > addDaysISO(today, 30)) return [];
+    const item = itemsRes.data?.find((i) => i.id === t.item_id);
+    if (!item) return [];
+    scheduledTaskIds.add(t.id);
+    return [
+      {
+        taskId: t.id,
+        crop: item.name,
+        due: t.due_date,
+        where: formatLocation({ location_place: t.location_place as TaskPlace | null, location_quadrant: t.location_quadrant, location_rows: t.location_rows }),
+        readyAbout: item.days_to_maturity && item.days_to_maturity >= 18 ? addDaysISO(t.due_date, item.days_to_maturity) : null,
+      },
+    ];
+  });
+
+  const fieldTasks: FieldTask[] = (tasksRes.data ?? []).filter((t) => isPlantingTask(t) && !scheduledTaskIds.has(t.id)).map((t) => ({
     id: t.id,
     title: t.title,
     type: t.type,
@@ -152,6 +172,7 @@ export default async function PlantingCalendarPage() {
         seedLots={seedLots}
         seedLogs={seedLogs}
         harvests={harvests}
+        scheduledSowings={scheduledSowings}
         todayIso={today}
         frost={frostFromSettings(frostRes.data)}
         layout={parseFieldLayout(frostRes.data?.find((r) => r.key === "field_layout")?.value)}

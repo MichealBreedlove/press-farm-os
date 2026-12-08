@@ -21,7 +21,7 @@ import { addDaysISO, todayPacific } from "@/lib/utils";
 import type { Database, Json } from "@/types/database";
 import { STATUS_RANK, applyMilestone, harvestWindow, plantingCategoryForItem, plantingEvents, plantingLabel, plantingWhere } from "./compute";
 import { growingFromItem, readStandardTasks, type StandardTask } from "./growing";
-import { lineTraces, pickPlanting, pickSourcesByItem, readySoon, yieldReport, type CropYield, type HarvestRecord, type PickSource } from "./harvest-record";
+import { lineSowDates, lineTraces, pickPlanting, pickSourcesByItem, readySoon, yieldReport, type CropYield, type HarvestRecord, type PickSource } from "./harvest-record";
 import { parseFieldLayout } from "./layout";
 import { seedNeedFor, seedUnit, type PlantingSeedLog, type SeedLot } from "./seed-order";
 import { toPlantingRow } from "./row";
@@ -323,6 +323,28 @@ export async function loadOrderTraces(
   }
 }
 
+/**
+ * For a chef's order page: when each line's crop was sown ("Sown Nov 23").
+ * The chef's own client cannot read plantings, so this runs with the
+ * service-role client and hands back ONLY that short text per line — no
+ * place, no notes, no amounts. A failed read gives none.
+ */
+export async function loadLineSowDates(admin: AdminClient, lines: { id: string; itemId: string | null }[], date: string): Promise<Record<string, string>> {
+  const itemIds = Array.from(new Set(lines.flatMap((l) => (l.itemId ? [l.itemId] : []))));
+  if (itemIds.length === 0) return {};
+  try {
+    const [plantingsRes, recordsRes] = await Promise.all([
+      admin.from("plantings").select("*").in("item_id", itemIds),
+      admin.from("planting_harvests").select("planting_id, order_item_id").in("order_item_id", lines.map((l) => l.id)),
+    ]);
+    if (plantingsRes.error || !plantingsRes.data) return {};
+    return lineSowDates(lines, plantingsRes.data.map(toPlantingRow), recordsRes.data ?? [], date);
+  } catch (err) {
+    console.error("[PLANTING] sow dates read failed", err);
+    return {};
+  }
+}
+
 export interface ReadySoonLine {
   plantingId: string;
   label: string;
@@ -478,18 +500,21 @@ export async function syncSeedLog(
 
     const { data: existing } = await admin.from("seed_sowings").select("id").eq("planting_id", after.id).limit(1);
     if (existing && existing.length > 0) return null;
-    const { data: lot } = await admin.from("seeds").select("id, variety, quantity_unit").eq("id", after.seed_id).maybeSingle();
+    const { data: lot } = await admin.from("seeds").select("id, variety, quantity_unit, seeds_per_unit").eq("id", after.seed_id).maybeSingle();
     if (!lot) return null;
 
     let amount = typeof seedUsed === "number" && Number.isFinite(seedUsed) && seedUsed > 0 ? seedUsed : null;
-    if (amount === null && seedUnit(lot.quantity_unit) === "seeds" && after.item_id) {
+    // The need is counted in seeds. A lot kept in seeds takes it as it is; a lot kept by
+    // weight takes it divided by its seeds per gram. Without that figure nothing is taken off.
+    const perUnit = seedUnit(lot.quantity_unit) === "seeds" ? 1 : Number(lot.seeds_per_unit) > 0 ? Number(lot.seeds_per_unit) : null;
+    if (amount === null && perUnit && after.item_id) {
       const [itemRes, layoutRes] = await Promise.all([
         admin.from("items").select("seeds_per_row_ft, seeds_per_cell").eq("id", after.item_id).maybeSingle(),
         admin.from("farm_settings").select("key, value").eq("key", "field_layout"),
       ]);
       if (itemRes.data) {
         const need = seedNeedFor(toPlantingRow(after), growingFromItem(itemRes.data), parseFieldLayout(layoutRes.data?.[0]?.value));
-        amount = need.seeds;
+        amount = need.seeds === null ? null : Math.round((need.seeds / perUnit) * 100) / 100;
       }
     }
     if (amount === null) {
@@ -520,9 +545,12 @@ export async function loadSeedLots(admin: AdminClient): Promise<SeedLot[]> {
     console.error("[PLANTING] seed lots read failed", error);
     return [];
   }
+  // Seeds in each unit lives on the table, not the view.
+  const { data: each } = await admin.from("seeds").select("id, seeds_per_unit").not("seeds_per_unit", "is", null).limit(2000);
+  const perUnit = new Map((each ?? []).map((r) => [r.id, Number(r.seeds_per_unit) || null]));
   return (data ?? []).flatMap((s) =>
     s.id
-      ? [{ id: s.id, itemId: s.item_id, variety: s.variety, onHand: Number(s.on_hand) || 0, unit: s.quantity_unit ?? "", status: s.status, packedForYear: s.packed_for_year }]
+      ? [{ id: s.id, itemId: s.item_id, variety: s.variety, onHand: Number(s.on_hand) || 0, unit: s.quantity_unit ?? "", status: s.status, packedForYear: s.packed_for_year, seedsPerUnit: perUnit.get(s.id) ?? null }]
       : [],
   );
 }

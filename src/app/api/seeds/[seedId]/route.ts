@@ -78,6 +78,13 @@ export async function PATCH(request: Request, { params }: { params: Params }) {
     if (!u) return NextResponse.json({ error: "quantity_unit cannot be empty" }, { status: 400 });
     updates.quantity_unit = u;
   }
+  if (body.seeds_per_unit !== undefined) {
+    const n = body.seeds_per_unit === null || body.seeds_per_unit === "" ? null : Number(body.seeds_per_unit);
+    if (n !== null && (!Number.isFinite(n) || n <= 0 || n > 1_000_000)) {
+      return NextResponse.json({ error: "Seeds in each unit must be a number above zero" }, { status: 400 });
+    }
+    updates.seeds_per_unit = n;
+  }
   if (body.packed_for_year !== undefined) {
     updates.packed_for_year = body.packed_for_year == null ? null : Number(body.packed_for_year);
   }

@@ -53,6 +53,7 @@ import type {
 import type { TaskPerson } from "@/lib/tasks/people";
 import { addDaysISO, cn } from "@/lib/utils";
 import { ComingUp } from "./ComingUp";
+import { ScheduledSowings, type ScheduledSowing } from "./ScheduledSowings";
 import { CopySeason } from "./CopySeason";
 import { FieldLayoutSettings } from "./FieldLayoutSettings";
 import { FrostSettings } from "./FrostSettings";
@@ -101,6 +102,8 @@ interface Props {
   seedLogs: PlantingSeedLog[];
   /** Every recorded harvest, newest first. */
   harvests: HarvestRecord[];
+  /** Sowings the schedule expects that are not confirmed (not on the calendar). */
+  scheduledSowings: ScheduledSowing[];
   todayIso: string;
   /** First and last frost (MM-DD) for the band on the timelines. */
   frost: FrostDates;
@@ -187,6 +190,7 @@ export function PlantingCalendar({
   seedLots,
   seedLogs: initialSeedLogs,
   harvests: initialHarvests,
+  scheduledSowings,
   todayIso,
   frost: initialFrost,
   layout: initialLayout,
@@ -539,6 +543,8 @@ export function PlantingCalendar({
           </button>
         </p>
       )}
+
+      <ScheduledSowings sowings={scheduledSowings} todayIso={todayIso} />
 
       <ComingUp actions={actions} plantings={byId} tasks={tasksSoon} todayIso={todayIso} onOpen={openEdit} onDone={markDone} />
 

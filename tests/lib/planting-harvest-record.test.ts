@@ -194,3 +194,11 @@ describe("lineTraces", () => {
     });
   });
 });
+
+describe("lineSowDates", () => {
+  it("gives a chef the sow date and nothing about the place", async () => {
+    const { lineSowDates } = await import("@/lib/planting-calendar");
+    const p = { id: "a", crop_name: "Radish", item_id: "radish", status: "harvesting", sow_date: "2026-11-23", harvest_start: "2026-12-20", harvest_end: "2027-01-10", location_place: "farm", location_quadrant: 1, location_rows: "4" } as never;
+    expect(lineSowDates([{ id: "l1", itemId: "radish" }, { id: "l2", itemId: "mint" }], [p], [], "2026-12-28")).toEqual({ l1: "Sown Nov 23" });
+  });
+});

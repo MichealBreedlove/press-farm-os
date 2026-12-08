@@ -104,6 +104,50 @@ export function traceLine(p: PlantingRow): string | null {
   return `From ${[where?.replace(/^Farm · /, ""), when].filter(Boolean).join(" · ")}`;
 }
 
+/** "Sown Nov 23" — all a chef is shown of where a line came from: when it was sown, never where. Null with no date on record. */
+export function sownLine(p: PlantingRow): string | null {
+  const started = p.sow_date ?? p.transplant_date ?? null;
+  if (!started) return null;
+  const day = new Date(started + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return `${p.sow_date ? "Sown" : "Planted"} ${day}`;
+}
+
+/** The planting each order line came from: the one its pick was recorded against, else the only one in harvest on the date. */
+function linePlantings(
+  lines: { id: string; itemId: string | null }[],
+  plantings: PlantingRow[],
+  records: Pick<HarvestRecord, "planting_id" | "order_item_id">[],
+  date: string,
+): Map<string, PlantingRow> {
+  const byId = new Map(plantings.map((p) => [p.id, p]));
+  const recorded = new Map(records.flatMap((r) => (r.order_item_id ? [[r.order_item_id, r.planting_id] as const] : [])));
+  const out = new Map<string, PlantingRow>();
+  for (const line of lines) {
+    let planting = byId.get(recorded.get(line.id) ?? "") ?? null;
+    if (!planting && line.itemId) {
+      const candidates = plantingsInHarvest(plantings, line.itemId, date);
+      planting = candidates.length === 1 ? candidates[0] : null;
+    }
+    if (planting) out.set(line.id, planting);
+  }
+  return out;
+}
+
+/** For the chef's order history: "Sown Nov 23" per line, where the planting is known. Sow date only. */
+export function lineSowDates(
+  lines: { id: string; itemId: string | null }[],
+  plantings: PlantingRow[],
+  records: Pick<HarvestRecord, "planting_id" | "order_item_id">[],
+  date: string,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [lineId, planting] of linePlantings(lines, plantings, records, date)) {
+    const text = sownLine(planting);
+    if (text) out[lineId] = text;
+  }
+  return out;
+}
+
 /**
  * The trace for each order line: the planting its pick was recorded against,
  * or — for a line not picked yet — the planting in harvest on the delivery
@@ -116,17 +160,10 @@ export function lineTraces(
   records: Pick<HarvestRecord, "planting_id" | "order_item_id">[],
   date: string,
 ): Record<string, string> {
-  const byId = new Map(plantings.map((p) => [p.id, p]));
-  const recorded = new Map(records.flatMap((r) => (r.order_item_id ? [[r.order_item_id, r.planting_id] as const] : [])));
   const out: Record<string, string> = {};
-  for (const line of lines) {
-    let planting = byId.get(recorded.get(line.id) ?? "") ?? null;
-    if (!planting && line.itemId) {
-      const candidates = plantingsInHarvest(plantings, line.itemId, date);
-      planting = candidates.length === 1 ? candidates[0] : null;
-    }
-    const text = planting ? traceLine(planting) : null;
-    if (text) out[line.id] = text;
+  for (const [lineId, planting] of linePlantings(lines, plantings, records, date)) {
+    const text = traceLine(planting);
+    if (text) out[lineId] = text;
   }
   return out;
 }
