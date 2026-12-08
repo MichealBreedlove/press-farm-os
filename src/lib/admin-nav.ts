@@ -30,34 +30,36 @@ export interface AdminNavLink {
 }
 
 export interface AdminNavSection {
-  key: "daily" | "farm" | "reports" | "settings";
+  key: "kitchen" | "farm" | "finances" | "settings" | "stored";
   title: string;
   eyebrow: string;
   links: AdminNavLink[];
 }
 
+/**
+ * The menu, regrouped 2026-12-07 at Micheal's ask ("too much everywhere"):
+ * nine links in four groups. Anything with little or no use is "put away" —
+ * off the menu and the home page, still listed at the bottom of Settings so
+ * it can be opened or brought back. Nothing was deleted.
+ */
 export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
   {
-    key: "daily",
-    title: "Daily Operations",
-    eyebrow: "The day's work",
+    key: "kitchen",
+    title: "Kitchen",
+    eyebrow: "What the chefs order",
     links: [
       { href: "/admin/orders", label: "Orders", icon: "ClipboardList", flower: "squash-blossom", description: "Today's orders · explore history" },
       { href: "/admin/availability", label: "Availability", icon: "Leaf", flower: "calendula", description: "What's ready to harvest" },
       { href: "/admin/deliveries", label: "Deliveries", icon: "PackageOpen", flower: "marigold", description: "Log & history" },
-      { href: "/admin/tasks", label: "Tasks", icon: "CheckSquare", flower: "borage", description: "Today's farm work" },
-      { href: "/admin/inbox", label: "Inbox", icon: "Mail", flower: "chamomile", description: "Chef email replies" },
-      { href: "/admin/calendar", label: "Calendar", icon: "CalendarDays", flower: "anise-hyssop", description: "Everything, by day" },
       { href: "/admin/weekly-update", label: "Weekly Update", icon: "Newspaper", flower: "alyssum", description: "Chef email — edit before Monday" },
-      { href: "/admin/event-requests", label: "Event Requests", icon: "CalendarHeart", flower: "pea-flower", description: "Past chef requests" },
     ],
   },
   {
     key: "farm",
-    title: "Farm Management",
-    eyebrow: "Behind the harvest",
+    title: "Farm",
+    eyebrow: "The work and the ground",
     links: [
-      { href: "/admin/items", label: "Items", icon: "Carrot", flower: "nasturtium", description: "Catalog & photos" },
+      { href: "/admin/tasks", label: "Tasks", icon: "CheckSquare", flower: "borage", description: "Today's farm work" },
       {
         href: "/admin/growing",
         label: "Growing",
@@ -66,41 +68,52 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
         description: "Planting calendar · planter boxes · seeds · microgreens",
         matches: ["/admin/crop-plan", "/admin/planter-boxes", "/admin/microgreens", ...(SEEDS_ENABLED ? ["/admin/seeds"] : [])],
       },
-      { href: "/admin/labor", label: "Labor", icon: "Clock", flower: "lavender", description: "Track hours" },
-      { href: "/admin/expenses", label: "Expenses", icon: "Receipt", flower: "chive-blossom", description: "Track costs" },
-      { href: "/admin/notes", label: "Notes", icon: "StickyNote", flower: "pansy", description: "Field observations" },
-      { href: "/admin/forecast", label: "Forecast", icon: "TrendingUp", flower: "bachelor-button", description: "Predict next order demand" },
-      { href: "/admin/foraging-calendar", label: "Foraging", icon: "TreePine", flower: "green-leaf", description: "Wild harvest by season" },
+      { href: "/admin/calendar", label: "Calendar", icon: "CalendarDays", flower: "anise-hyssop", description: "Everything, by day" },
     ],
   },
   {
-    key: "reports",
-    title: "Reports & Analytics",
+    key: "finances",
+    title: "Finances",
     eyebrow: "By the numbers",
     links: [
+      { href: "/admin/expenses", label: "Expenses", icon: "Receipt", flower: "chive-blossom", description: "Costs and receipts" },
       { href: "/admin/reports", label: "Reports", icon: "BarChart3", flower: "green-leaf", description: "Revenue & P&L" },
-      { href: "/admin/reports/executive", label: "Executive P&L", icon: "FileText", flower: "gem-marigold", description: "Print summary" },
     ],
   },
   {
     key: "settings",
-    title: "Settings",
-    eyebrow: "Configuration",
+    title: "Setup",
+    eyebrow: "Catalog, people, configuration",
     links: [
-      { href: "/admin/settings", label: "Settings", icon: "Settings", flower: "fennel", description: "App config", hideFrom: ["settings"] },
-      { href: "/admin/settings/users", label: "Users", icon: "Users", flower: "pansy", description: "Invite chefs, manage accounts, assign restaurants" },
+      { href: "/admin/settings", label: "Settings", icon: "Settings", flower: "fennel", description: "Items, users, email, tools", hideFrom: ["settings"] },
+      { href: "/admin/items", label: "Items", icon: "Carrot", flower: "nasturtium", description: "Catalog, prices, photos and growing details", hideFrom: ["sheet", "dashboard"] },
+      { href: "/admin/settings/users", label: "Users", icon: "Users", flower: "pansy", description: "Invite chefs, manage accounts, assign restaurants", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/settings/emails", label: "Email Settings", icon: "AtSign", flower: "chamomile", description: "Sender addresses for notifications and reminders", hideFrom: ["sheet", "dashboard"] },
-      { href: "/admin/settings/suggestions", label: "Suggestion Box", icon: "Lightbulb", flower: "borage", description: "Ideas and feedback for improving the system", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/settings/data-check", label: "Data Check", icon: "ShieldCheck", flower: "thyme", description: "Verify item counts, deliveries, and import completeness", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/items/audit", label: "Catalog Audit (AI)", icon: "Sparkles", flower: "nasturtium", description: "One-shot duplicate + parent/child review of the item catalog", hideFrom: ["sheet", "dashboard"] },
       { href: "/admin/items/bulk-fill", label: "Bulk Fill (AI)", icon: "Sparkles", flower: "nasturtium", description: "Draft descriptions for every item with empty fields", hideFrom: ["sheet", "dashboard"] },
+      { href: "/admin/settings/suggestions", label: "Suggestion Box", icon: "Lightbulb", flower: "borage", description: "Ideas and feedback for improving the system", hideFrom: ["sheet", "dashboard"] },
+    ],
+  },
+  {
+    // Put away: little or no use on 2026-12-07. Shown only at the bottom of Settings.
+    key: "stored",
+    title: "Put away",
+    eyebrow: "Off the menu, still here",
+    links: [
+      { href: "/admin/inbox", label: "Chef email replies", icon: "Mail", flower: "chamomile", description: "Replies to farm emails; drafts also show on Tasks", hideFrom: ["sheet", "dashboard"] },
+      { href: "/admin/labor", label: "Labor", icon: "Clock", flower: "lavender", description: "Hours tracker — not in use (Micheal, 2026-12-07)", hideFrom: ["sheet", "dashboard"] },
+      { href: "/admin/notes", label: "Notes", icon: "StickyNote", flower: "pansy", description: "Field notes; row notes are on the Planting Calendar's Walk", hideFrom: ["sheet", "dashboard"] },
+      { href: "/admin/forecast", label: "Forecast", icon: "TrendingUp", flower: "bachelor-button", description: "Predicted order demand", hideFrom: ["sheet", "dashboard"] },
+      { href: "/admin/foraging-calendar", label: "Foraging", icon: "TreePine", flower: "green-leaf", description: "Wild harvest by season", hideFrom: ["sheet", "dashboard"] },
+      { href: "/admin/event-requests", label: "Event Requests", icon: "CalendarHeart", flower: "pea-flower", description: "Chef event requests — none so far", hideFrom: ["sheet", "dashboard"] },
     ],
   },
 ];
 
 /** The five fixed tabs on the admin bottom bar (label overrides for width). */
 export const ADMIN_TABS: { href: string; label: string; icon: string }[] = [
-  { href: "/admin/dashboard", label: "Home", icon: "Home" },
+  { href: "/admin/dashboard", label: "Today", icon: "Home" },
   { href: "/admin/tasks", label: "Tasks", icon: "CheckSquare" },
   { href: "/admin/orders", label: "Orders", icon: "ClipboardList" },
   { href: "/admin/availability", label: "Avail", icon: "Leaf" },
@@ -118,8 +131,8 @@ export function adminNavFor(surface: AdminSurface): AdminNavSection[] {
 /**
  * Which nav href should light up for a pathname. Most-specific match wins,
  * across every link's own href plus its `matches` prefixes — so
- * /admin/reports/executive lights "Executive P&L" (not "Reports"), and
- * /admin/microgreens/trays lights "Growing".
+ * /admin/reports/executive lights "Reports" and /admin/microgreens/trays
+ * lights "Growing".
  */
 export function resolveActiveHref(pathname: string): string | null {
   const candidates: { path: string; href: string }[] = [

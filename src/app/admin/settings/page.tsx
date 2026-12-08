@@ -3,10 +3,13 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { adminNavFor } from "@/lib/admin-nav";
+import { PutAwayList } from "@/components/admin/PutAwayList";
 
 // Cards come from the shared admin directory so this hub, the dashboard and
 // BottomNav's sheet never drift apart.
 const NAV_CARDS = adminNavFor("settings").find((s) => s.key === "settings")?.links ?? [];
+// Pages taken off the menu because they are not in use. Still here; open one, or ask to have it put back.
+const STORED_CARDS = adminNavFor("settings").find((s) => s.key === "stored")?.links ?? [];
 
 export default async function AdminSettingsPage() {
   const supabase = await createClient();
@@ -21,7 +24,7 @@ export default async function AdminSettingsPage() {
       <EditorialHero
         eyebrow="Configuration"
         title="Settings"
-        subtitle="App config, users, integrations"
+        subtitle="Items, users, email and tools"
         flower="fennel"
         backHref="/admin/dashboard"
       />
@@ -42,6 +45,8 @@ export default async function AdminSettingsPage() {
             </svg>
           </Link>
         ))}
+
+        <PutAwayList links={STORED_CARDS} />
       </div>
     </main>
   );

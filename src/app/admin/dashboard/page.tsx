@@ -6,18 +6,14 @@ import { redirect } from "next/navigation";
 import { SendDigestButton } from "./SendDigestButton";
 import { RefreshButton } from "./RefreshButton";
 import { WeatherWidget } from "@/components/shared/WeatherWidget";
-import { adminNavFor } from "@/lib/admin-nav";
+import { loadReadySoon } from "@/lib/planting-calendar/server";
+import { loadReceiptMonth, receiptsToSend } from "@/lib/receipts-server";
+import { todayLines } from "@/lib/today";
+import { NeedsYou } from "@/components/admin/NeedsYou";
 import { listTodayTasks } from "@/lib/tasks/queries";
 import { TodayWidget } from "@/components/admin/tasks/TodayWidget";
 import type { FarmTask } from "@/types/database";
 import { formatCurrencyWhole, todayPacific, addDaysISO, FARM_TIMEZONE } from "@/lib/utils";
-
-interface DashCard {
-  href: string;
-  title: string;
-  description: string;
-  flower: string; // brand flower illustration filename (without .png)
-}
 
 // Force the page to re-render on every request so the random KPI flowers
 // (and live stats) refresh each time, instead of being cached.
@@ -55,20 +51,28 @@ export default async function AdminDashboardPage() {
   // Parallel data fetches for stats
   const [
     { count: pendingOrders },
-    { count: pendingEventRequests },
+    { count: sowingsToConfirm },
+    { count: chefReplies },
     { data: nextDate },
     { data: monthDeliveries },
     { data: monthExpenses },
-    { data: weekLabor },
     { data: offScheduleOrders },
     { data: weeklyUpdateSettings },
   ] = await Promise.all([
     admin.from("orders").select("*", { count: "exact", head: true }).eq("status", "submitted"),
-    admin.from("event_requests").select("*", { count: "exact", head: true }).eq("status", "pending"),
+    // Recurring sowings the nightly job scheduled: they reach the Planting
+    // Calendar only once Micheal says "Sowed" (or drops them with "Skipped").
+    admin
+      .from("farm_tasks")
+      .select("*", { count: "exact", head: true })
+      .eq("status", "open")
+      .eq("source", "recurring-item")
+      .eq("type", "sow")
+      .lte("due_date", addDaysISO(today, 7)),
+    admin.from("inbound_messages").select("*", { count: "exact", head: true }).eq("status", "unread"),
     admin.from("delivery_dates").select("date").gte("date", today).order("date", { ascending: true }).limit(1).single(),
     admin.from("deliveries").select("total_value").gte("delivery_date", monthStart).lte("delivery_date", monthEnd),
     admin.from("farm_expenses").select("amount").gte("date", monthStart).lte("date", monthEnd),
-    admin.from("labor_entries").select("hours").gte("date", addDaysISO(today, -7)),
     // Off-schedule orders: any order still needing attention whose linked
     // delivery_date has day_of_week='custom' (anything not Thu/Sat/Mon, or
     // an ad-hoc date the chef opened from the order page). Once fulfilled
@@ -140,7 +144,16 @@ export default async function AdminDashboardPage() {
 
   const monthRevenue = (monthDeliveries ?? []).reduce((s: number, d: any) => s + (d.total_value ?? 0), 0);
   const monthExpenseTotal = (monthExpenses ?? []).reduce((s: number, e: any) => s + (e.amount ?? 0), 0);
-  const weekLaborHours = (weekLabor ?? []).reduce((s: number, l: any) => s + (l.hours ?? 0), 0);
+
+  // Receipts for the month (the tile) and what is ready to pick soon. Either
+  // read failing must not take the page down.
+  const [receiptMonth, readySoonLines] = await Promise.all([
+    loadReceiptMonth(admin, currentMonth).catch(() => null),
+    loadReadySoon(admin, today),
+  ]);
+  const receiptsAttached = receiptMonth ? receiptMonth.expenses.filter((e) => e.receipt_path).length : 0;
+  const receiptsGoing = receiptMonth ? receiptsToSend(receiptMonth).length : 0;
+  const receiptsMissing = receiptMonth ? receiptMonth.expenses.filter((e) => !e.receipt_path && e.receipt_send !== false).length : 0;
 
   // Today's tasks for the widget. Tolerant: migration 062 may not be applied,
   // in which case listTodayTasks returns [] and the widget shows empty-state.
@@ -169,25 +182,16 @@ export default async function AdminDashboardPage() {
     // migration not applied — widget shows empty
   }
 
-  // Nav cards come from the shared admin directory (src/lib/admin-nav.ts) —
-  // the same list BottomNav's More sheet and the Settings hub render — with
-  // live counts swapped into a few captions.
-  const liveDescriptions: Record<string, string> = {
-    "/admin/orders": `${pendingOrders ?? 0} pending`,
-    "/admin/event-requests":
-      (pendingEventRequests ?? 0) > 0 ? `${pendingEventRequests} pending review` : "Past chef requests",
-    "/admin/tasks": todayTasks.length > 0 ? `${todayTasks.length} due today` : "Nothing due today",
-  };
-  const sections: { title: string; eyebrow: string; cards: DashCard[] }[] = adminNavFor("dashboard").map((s) => ({
-    title: s.title,
-    eyebrow: s.eyebrow,
-    cards: s.links.map((l) => ({
-      href: l.href,
-      title: l.label,
-      description: liveDescriptions[l.href] ?? l.description,
-      flower: l.flower,
-    })),
-  }));
+  // "Needs you": only lines with something to do (src/lib/today.ts, tested).
+  const needsYou = todayLines({
+    today,
+    pendingOrders: pendingOrders ?? 0,
+    nextDeliveryDate: nextDate?.date ?? null,
+    sowingsToConfirm: sowingsToConfirm ?? 0,
+    readySoon: readySoonLines.length,
+    chefReplies: chefReplies ?? 0,
+    receipts: { going: receiptsGoing, missing: receiptsMissing, sent: Boolean(receiptMonth?.sent) },
+  });
 
   const monthName = new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long" });
   const todayDate = new Date();
@@ -205,7 +209,7 @@ export default async function AdminDashboardPage() {
   return (
     <main className="pb-24">
       <header className="page-header">
-        <h1 className="page-title">Dashboard</h1>
+        <h1 className="page-title">Today</h1>
       </header>
 
       {/* HERO — magazine-cover moment with weather */}
@@ -246,6 +250,8 @@ export default async function AdminDashboardPage() {
           itemNames={taskItemNames}
           cropNames={taskCropNames}
         />
+
+        <NeedsYou lines={needsYou} />
 
         {/* Off-schedule orders banner — flagged when a chef ordered for
             a date outside the standard Thu/Sat/Mon schedule. Drops off
@@ -355,11 +361,13 @@ export default async function AdminDashboardPage() {
                     <p className="text-2xl font-bold text-farm-green mt-1 relative">{pendingOrders ?? 0}</p>
                     <p className="text-[10px] text-farm-muted mt-1 relative">awaiting fulfillment</p>
                   </Link>
-                  <Link href="/admin/labor" className="card-interactive p-4 relative overflow-hidden">
+                  <Link href={`/admin/expenses/receipts?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
                     <img src={`/assets/pressfarm/flowers/${labFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
-                    <p className="text-xs text-farm-muted relative">Labor (7 days)</p>
-                    <p className="text-2xl font-bold text-pf-master-violet mt-1 relative">{weekLaborHours.toFixed(1)}h</p>
-                    <p className="text-[10px] text-farm-muted mt-1 relative">this week</p>
+                    <p className="text-xs text-farm-muted relative">{monthName} Receipts</p>
+                    <p className="text-2xl font-bold text-pf-master-violet mt-1 relative">{receiptsAttached}</p>
+                    <p className="text-[10px] text-farm-muted mt-1 relative">
+                      {receiptMonth?.sent ? "sent to purchasing" : `attached · ${receiptsGoing} going to purchasing`}
+                    </p>
                   </Link>
                 </>
               );
@@ -369,53 +377,6 @@ export default async function AdminDashboardPage() {
 
         {/* Quick actions */}
         <SendDigestButton />
-
-        {/* NAV CARDS — with flower illustrations instead of colored icon tiles */}
-        {sections.map((section, idx) => (
-          <section key={section.title}>
-            <div className="mb-4">
-              <p
-                className="text-[10px] tracking-[0.22em] uppercase text-pf-gold-700 mb-1"
-                style={{ fontFamily: "'Bank Gothic LT', 'BankGothic Lt BT', 'Bank Gothic', sans-serif" }}
-              >
-                {section.eyebrow}
-              </p>
-              <h3 className="font-display text-xl text-farm-dark leading-tight">
-                {section.title}
-              </h3>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              {section.cards.map((card) => (
-                <Link
-                  key={card.href}
-                  href={card.href}
-                  className="card-interactive p-4 flex items-center gap-3 relative overflow-hidden"
-                >
-                  <div className="w-14 h-14 rounded-xl bg-farm-cream/60 border border-farm-dark/5 flex items-center justify-center flex-shrink-0">
-                    <img
-                      src={`/assets/pressfarm/flowers/${card.flower}.png`}
-                      alt=""
-                      aria-hidden="true"
-                      className="w-11 h-11 object-contain"
-                    />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-farm-dark">{card.title}</p>
-                    <p className="text-[11px] text-farm-muted mt-0.5 leading-tight">{card.description}</p>
-                  </div>
-                </Link>
-              ))}
-            </div>
-            {/* Section divider — gold dot rule between sections (not after last) */}
-            {idx < sections.length - 1 && (
-              <div className="mt-8 flex items-center gap-2 max-w-md mx-auto opacity-60">
-                <div className="flex-1 h-px bg-pf-master-gold/25" />
-                <div className="w-1 h-1 rounded-full bg-pf-master-gold" />
-                <div className="flex-1 h-px bg-pf-master-gold/25" />
-              </div>
-            )}
-          </section>
-        ))}
 
         {/* Footer signature */}
         <footer className="pt-8 text-center">

@@ -4,8 +4,8 @@ import { ADMIN_NAV_SECTIONS, adminNavFor, resolveActiveHref } from "@/lib/admin-
 describe("resolveActiveHref", () => {
   it("picks the most specific href", () => {
     expect(resolveActiveHref("/admin/reports")).toBe("/admin/reports");
-    expect(resolveActiveHref("/admin/reports/executive")).toBe("/admin/reports/executive");
-    expect(resolveActiveHref("/admin/reports/executive/print")).toBe("/admin/reports/executive");
+    expect(resolveActiveHref("/admin/reports/executive")).toBe("/admin/reports");
+    expect(resolveActiveHref("/admin/items/audit")).toBe("/admin/items/audit");
   });
 
   it("maps Growing's member pages back to the Growing entry", () => {
@@ -29,6 +29,17 @@ describe("adminNavFor", () => {
     expect(sheet).not.toContain("/admin/settings/emails");
     expect(settings).toContain("/admin/settings/emails");
     expect(settings).not.toContain("/admin/settings");
+  });
+
+  it("keeps the menu to nine links and puts unused pages away without losing them", () => {
+    const sheet = adminNavFor("sheet").flatMap((s) => s.links.map((l) => l.href));
+    expect(sheet).toHaveLength(10); // nine destinations + Settings
+    expect(adminNavFor("sheet").map((s) => s.title)).toEqual(["Kitchen", "Farm", "Finances", "Setup"]);
+    expect(sheet).not.toContain("/admin/labor");
+    const settings = adminNavFor("settings").flatMap((s) => s.links.map((l) => l.href));
+    for (const href of ["/admin/labor", "/admin/inbox", "/admin/notes", "/admin/forecast", "/admin/foraging-calendar", "/admin/event-requests", "/admin/items"]) {
+      expect(settings).toContain(href);
+    }
   });
 
   it("has no duplicate hrefs across sections", () => {

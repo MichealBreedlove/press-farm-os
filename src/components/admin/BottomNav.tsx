@@ -109,8 +109,8 @@ export function BottomNav({ inboxUnreadCount = 0, tasksOpenCount = 0 }: BottomNa
   // Tabs highlight most-specific-first so /admin/reports/executive doesn't
   // light up the Reports tab AND the sheet's Executive row differently.
   const badgeFor = (href: string) => {
-    if (href === "/admin/tasks" && tasksOpenCount > 0) return tasksOpenCount;
-    if (href === "/admin/inbox" && inboxUnreadCount > 0) return inboxUnreadCount;
+    // Chef email replies are reached from Tasks (the Inbox is off the menu), so unread ones count there.
+    if (href === "/admin/tasks" && tasksOpenCount + inboxUnreadCount > 0) return tasksOpenCount + inboxUnreadCount;
     return 0;
   };
 
@@ -241,12 +241,7 @@ export function BottomNav({ inboxUnreadCount = 0, tasksOpenCount = 0 }: BottomNa
               ) : (
                 <Menu className="w-5 h-5" strokeWidth={1.5} />
               )}
-              {!menuOpen && inboxUnreadCount > 0 && (
-                <span
-                  className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-red-500"
-                  aria-label={`${inboxUnreadCount} unread inbox replies`}
-                />
-              )}
+
             </div>
             <span className="admin-nav-label">More</span>
             {menuOpen && (
