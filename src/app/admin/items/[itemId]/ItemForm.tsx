@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ITEM_CATEGORIES, UNIT_TYPES, SEASON_STATUSES, ITEM_SIZES } from "@/lib/constants";
 import { PhotoPicker } from "@/components/admin/PhotoPicker";
+import { MAX_STANDARD_TASKS, PLANT_FAMILIES, careTaskSpanish, readStandardTasks } from "@/lib/planting-calendar";
 
 interface Item {
   id: string;
@@ -38,7 +39,26 @@ interface Item {
   recurring_sow_interval_days?: number | null;
   recurring_sow_anchor_date?: string | null;
   recurring_sow_notes?: string | null;
+  days_to_maturity_baby?: number | null;
+  harvest_window_days?: number | null;
+  yield_per_row_ft?: number | string | null;
+  yield_unit?: string | null;
+  seeds_per_row_ft?: number | string | null;
+  seeds_per_cell?: number | string | null;
+  plant_family?: string | null;
+  standard_tasks?: unknown;
 }
+
+/** One of the crop's standard jobs while it is being edited (the day is text until saved). */
+interface JobDraft {
+  id: string;
+  title: string;
+  title_es: string;
+  day: string;
+  from: "sow" | "transplant";
+}
+
+const numText = (v: number | string | null | undefined) => (v === null || v === undefined || v === "" ? "" : String(Number(v)));
 
 interface ParentCandidate {
   id: string;
@@ -101,7 +121,25 @@ export function ItemForm({ item, parentCandidates, hasChildren, prefillFromParen
         : "",
     recurring_sow_anchor_date: item?.recurring_sow_anchor_date ?? "",
     recurring_sow_notes: item?.recurring_sow_notes ?? "",
+    days_to_maturity_baby: numText(item?.days_to_maturity_baby),
+    harvest_window_days: numText(item?.harvest_window_days),
+    yield_per_row_ft: numText(item?.yield_per_row_ft),
+    yield_unit: item?.yield_unit ?? "",
+    seeds_per_row_ft: numText(item?.seeds_per_row_ft),
+    seeds_per_cell: numText(item?.seeds_per_cell),
+    plant_family: item?.plant_family ?? "",
   });
+
+  // The jobs every planting of this crop needs ("weed at day 14").
+  const [jobs, setJobs] = useState<JobDraft[]>(() =>
+    readStandardTasks(item?.standard_tasks).map((t) => ({ id: t.id, title: t.title, title_es: t.title_es ?? "", day: String(t.day), from: t.from })),
+  );
+  const setJob = (id: string, patch: Partial<JobDraft>) => setJobs((list) => list.map((j) => (j.id === id ? { ...j, ...patch } : j)));
+  const addJob = () =>
+    setJobs((list) => [
+      ...list,
+      { id: Math.random().toString(36).slice(2, 10).padEnd(8, "0"), title: "", title_es: "", day: "14", from: form.sow_method === "transplant" ? "transplant" : "sow" },
+    ]);
 
   // Per-unit prices: { sm: "15.00", lg: "30.00", … } stored as strings while editing
   const [unitPrices, setUnitPrices] = useState<Record<string, string>>(() => {
@@ -245,6 +283,16 @@ export function ItemForm({ item, parentCandidates, hasChildren, prefillFromParen
           : null,
         recurring_sow_anchor_date: form.recurring_sow_anchor_date || null,
         recurring_sow_notes: form.recurring_sow_notes || null,
+        days_to_maturity_baby: form.days_to_maturity_baby ? parseInt(form.days_to_maturity_baby, 10) : null,
+        harvest_window_days: form.harvest_window_days ? parseInt(form.harvest_window_days, 10) : null,
+        yield_per_row_ft: form.yield_per_row_ft ? parseFloat(form.yield_per_row_ft) : null,
+        yield_unit: form.yield_per_row_ft ? form.yield_unit || selectedUnits[0] || null : null,
+        seeds_per_row_ft: form.seeds_per_row_ft ? parseFloat(form.seeds_per_row_ft) : null,
+        seeds_per_cell: form.seeds_per_cell ? parseFloat(form.seeds_per_cell) : null,
+        plant_family: form.plant_family || null,
+        standard_tasks: jobs
+          .filter((j) => j.title.trim())
+          .map((j) => ({ id: j.id, title: j.title.trim(), title_es: j.title_es.trim() || null, day: Number(j.day), from: j.from })),
       };
 
       const res = await fetch(isNew ? "/api/items" : `/api/items/${item!.id}`, {
@@ -677,6 +725,115 @@ export function ItemForm({ item, parentCandidates, hasChildren, prefillFromParen
             <input type="number" value={form.indoor_start_weeks} onChange={(e) => set("indoor_start_weeks", e.target.value)} placeholder="weeks" className="input-field" />
           </div>
         </div>
+        {/* Growing defaults (Planting Calendar build 4): a new planting starts from these. */}
+        <div className="grid grid-cols-3 gap-3 mt-3 items-end">
+          <div>
+            <label className="form-label" htmlFor="it-dtm-baby">Days, Baby Size</label>
+            <input id="it-dtm-baby" type="number" min={0} value={form.days_to_maturity_baby} onChange={(e) => set("days_to_maturity_baby", e.target.value)} placeholder="optional" className="input-field" />
+          </div>
+          <div>
+            <label className="form-label" htmlFor="it-harvest-days">Picked For</label>
+            <input id="it-harvest-days" type="number" min={0} value={form.harvest_window_days} onChange={(e) => set("harvest_window_days", e.target.value)} placeholder="days" className="input-field" />
+          </div>
+          <div>
+            <label className="form-label" htmlFor="it-family">Plant Family</label>
+            <select id="it-family" value={form.plant_family} onChange={(e) => set("plant_family", e.target.value)} className="input-field">
+              <option value="">Not set</option>
+              {PLANT_FAMILIES.map((f) => (
+                <option key={f.key} value={f.key} title={f.examples}>{f.label}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-3 mt-3 items-end">
+          <div>
+            <label className="form-label" htmlFor="it-yield">Yield per Row Ft</label>
+            <input id="it-yield" type="number" min={0} step="any" value={form.yield_per_row_ft} onChange={(e) => set("yield_per_row_ft", e.target.value)} placeholder="e.g. 0.5" className="input-field" />
+          </div>
+          <div>
+            <label className="form-label" htmlFor="it-yield-unit">Counted In</label>
+            <select id="it-yield-unit" value={form.yield_unit} onChange={(e) => set("yield_unit", e.target.value)} className="input-field">
+              {form.unit_type.split(",").map((u) => u.trim()).filter(Boolean).map((u) => (
+                <option key={u} value={u}>{UNIT_TYPES.find((t) => t.value === u)?.label ?? u}</option>
+              ))}
+              {form.yield_unit && !form.unit_type.split(",").map((u) => u.trim()).includes(form.yield_unit) && (
+                <option value={form.yield_unit}>{UNIT_TYPES.find((t) => t.value === form.yield_unit)?.label ?? form.yield_unit}</option>
+              )}
+            </select>
+          </div>
+          <div>
+            <label className="form-label" htmlFor="it-seed-ft">Seeds per Row Ft</label>
+            <input id="it-seed-ft" type="number" min={0} step="any" value={form.seeds_per_row_ft} onChange={(e) => set("seeds_per_row_ft", e.target.value)} placeholder="direct sown" className="input-field" />
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-3 mt-3 items-end">
+          <div>
+            <label className="form-label" htmlFor="it-seed-cell">Seeds per Cell</label>
+            <input id="it-seed-cell" type="number" min={0} step="any" value={form.seeds_per_cell} onChange={(e) => set("seeds_per_cell", e.target.value)} placeholder="tray starts" className="input-field" />
+          </div>
+        </div>
+        <p className="text-[11px] text-farm-muted mt-2 leading-snug">
+          The Planting Calendar starts a new planting from these: days to maturity (full size above, baby size here), weeks
+          in trays, how many days it is picked. Yield per row foot is the total one foot of row gives over that harvest.
+          Leave a box empty when you do not know the number.
+        </p>
+
+        {/* Standard jobs — one task per planting, a set number of days after it is sown or planted out. */}
+        <div className="mt-4 pt-4 border-t border-pf-master-gold/15">
+          <h4 className="text-sm text-farm-dark">Standard jobs</h4>
+          <p className="text-[11px] text-farm-muted mt-0.5 leading-snug">
+            Jobs every planting of this crop needs, such as weeding two weeks after sowing. Each planting that keeps its
+            tasks on the task list gets one task per job.
+          </p>
+          {jobs.length > 0 && (
+            <ul className="mt-3 space-y-3">
+              {jobs.map((job) => (
+                <li key={job.id} className="rounded-xl border border-farm-dark/10 p-3 space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="form-label" htmlFor={`job-title-${job.id}`}>Job</label>
+                      <input id={`job-title-${job.id}`} type="text" maxLength={80} value={job.title} onChange={(e) => setJob(job.id, { title: e.target.value })} placeholder="Weed" className="input-field" />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor={`job-es-${job.id}`}>Spanish</label>
+                      <input
+                        id={`job-es-${job.id}`}
+                        type="text"
+                        maxLength={80}
+                        value={job.title_es}
+                        onChange={(e) => setJob(job.id, { title_es: e.target.value })}
+                        placeholder={careTaskSpanish(job.title) ?? "for the crew"}
+                        className="input-field"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <div className="w-20">
+                      <label className="form-label" htmlFor={`job-day-${job.id}`}>Day</label>
+                      <input id={`job-day-${job.id}`} type="number" min={0} max={365} value={job.day} onChange={(e) => setJob(job.id, { day: e.target.value })} className="input-field" />
+                    </div>
+                    <div className="flex-1">
+                      <label className="form-label" htmlFor={`job-from-${job.id}`}>Counted From</label>
+                      <select id={`job-from-${job.id}`} value={job.from} onChange={(e) => setJob(job.id, { from: e.target.value === "transplant" ? "transplant" : "sow" })} className="input-field">
+                        <option value="sow">The sowing</option>
+                        <option value="transplant">Planting out</option>
+                      </select>
+                    </div>
+                    <button type="button" onClick={() => setJobs((list) => list.filter((j) => j.id !== job.id))} className="btn-ghost min-h-[44px] text-red-700">
+                      Remove
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {jobs.length < MAX_STANDARD_TASKS && (
+            <button type="button" onClick={addJob} className="mt-3 min-h-[44px] px-3 rounded-md border border-pf-master-gold/30 text-sm text-farm-dark hover:bg-farm-cream">
+              Add a job
+            </button>
+          )}
+        </div>
+
         <div className="mt-3">
           <label className="form-label">Growing Notes</label>
           <textarea value={form.growing_notes} onChange={(e) => set("growing_notes", e.target.value)} rows={2} placeholder="Cultivation tips, harvest info..." className="input-field resize-none" />

@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
-import { frostFromSettings, isPlantingTask, parseFieldLayout, toPlantingRow } from "@/lib/planting-calendar";
+import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, toPlantingRow } from "@/lib/planting-calendar";
 import { loadPlantingTaskInfo } from "@/lib/planting-calendar/server";
 import { listTaskPeople } from "@/lib/tasks/people";
 import { addDaysISO, todayPacific } from "@/lib/utils";
@@ -47,7 +47,9 @@ export default async function PlantingCalendarPage() {
       .limit(1000),
     admin
       .from("items")
-      .select("id, name, category, days_to_maturity, sow_method, indoor_start_weeks")
+      .select(
+        "id, name, category, unit_type, recurring_sow_active, days_to_maturity, days_to_maturity_baby, sow_method, indoor_start_weeks, harvest_window_days, yield_per_row_ft, yield_unit, seeds_per_row_ft, seeds_per_cell, plant_family, standard_tasks",
+      )
       .eq("is_archived", false)
       .order("name"),
     admin
@@ -88,9 +90,9 @@ export default async function PlantingCalendarPage() {
     id: i.id,
     name: i.name,
     category: i.category,
-    days_to_maturity: i.days_to_maturity,
-    sow_method: i.sow_method,
-    indoor_start_weeks: i.indoor_start_weeks,
+    unit_type: i.unit_type,
+    recurring_sow_active: i.recurring_sow_active === true,
+    ...growingFromItem(i),
   }));
 
   const fieldTasks: FieldTask[] = (tasksRes.data ?? []).filter(isPlantingTask).map((t) => ({

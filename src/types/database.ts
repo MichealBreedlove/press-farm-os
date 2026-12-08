@@ -945,9 +945,17 @@ export type Database = {
           color: string | null
           created_at: string
           days_to_maturity: number | null
+          days_to_maturity_baby: number | null
           default_price: number | null
           farm_id: string
           growing_notes: string | null
+          harvest_window_days: number | null
+          plant_family: string | null
+          seeds_per_cell: number | null
+          seeds_per_row_ft: number | null
+          standard_tasks: Json
+          yield_per_row_ft: number | null
+          yield_unit: string | null
           growing_zone: string | null
           id: string
           image_url: string | null
@@ -987,6 +995,14 @@ export type Database = {
           color?: string | null
           created_at?: string
           days_to_maturity?: number | null
+          days_to_maturity_baby?: number | null
+          harvest_window_days?: number | null
+          plant_family?: string | null
+          seeds_per_cell?: number | null
+          seeds_per_row_ft?: number | null
+          standard_tasks?: Json
+          yield_per_row_ft?: number | null
+          yield_unit?: string | null
           default_price?: number | null
           farm_id: string
           growing_notes?: string | null
@@ -1029,6 +1045,14 @@ export type Database = {
           color?: string | null
           created_at?: string
           days_to_maturity?: number | null
+          days_to_maturity_baby?: number | null
+          harvest_window_days?: number | null
+          plant_family?: string | null
+          seeds_per_cell?: number | null
+          seeds_per_row_ft?: number | null
+          standard_tasks?: Json
+          yield_per_row_ft?: number | null
+          yield_unit?: string | null
           default_price?: number | null
           farm_id?: string
           growing_notes?: string | null
@@ -1772,6 +1796,7 @@ export type Database = {
           farm_id: string
           growing_location: string | null
           harvest_end: string | null
+          harvest_size: string | null
           harvest_start: string | null
           harvest_unit: string | null
           id: string
@@ -1810,6 +1835,7 @@ export type Database = {
           farm_id: string
           growing_location?: string | null
           harvest_end?: string | null
+          harvest_size?: string | null
           harvest_start?: string | null
           harvest_unit?: string | null
           id?: string
@@ -1848,6 +1874,7 @@ export type Database = {
           farm_id?: string
           growing_location?: string | null
           harvest_end?: string | null
+          harvest_size?: string | null
           harvest_start?: string | null
           harvest_unit?: string | null
           id?: string

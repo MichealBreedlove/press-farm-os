@@ -7,10 +7,16 @@
  * which steps are done. This file decides, for one planting and the tasks it
  * already has, what to add and what to change. Pure; the database work is in
  * ./server.ts. Tested in tests/lib/planting-tasks.test.ts.
+ *
+ * Build 4 adds the crop's standard jobs ("weed at day 14", kept on the
+ * catalog item): each is one more task per planting, step `care`, due that
+ * many days after the sowing or the transplant. A care task is not a step of
+ * the planting — finishing it records nothing on the calendar.
  */
 
 import { addDaysISO } from "@/lib/utils";
 import { MILESTONE_STATUS, STATUS_RANK, hasTrayStage, isIsoDate, plantingEvents, plantingLabel } from "./compute";
+import { careDueDate, careTaskSpanish, type StandardTask } from "./growing";
 import { feetPerRow, feetText } from "./layout";
 import { amountLabel } from "./view";
 import type { MilestoneKind, PlantingRow, PlantingStatus } from "./types";
@@ -20,6 +26,14 @@ export type PlantingStep = (typeof PLANTING_STEPS)[number];
 
 export function isPlantingStep(value: unknown): value is PlantingStep {
   return typeof value === "string" && (PLANTING_STEPS as readonly string[]).includes(value);
+}
+
+/** What `farm_tasks.planting_step` can hold: a step of the planting, or one of the crop's standard jobs. */
+export type PlantingTaskStep = PlantingStep | "care";
+const TASK_STEP_ORDER: readonly PlantingTaskStep[] = ["sow", "transplant", "care", "pull"];
+
+export function isPlantingTaskStep(value: unknown): value is PlantingTaskStep {
+  return value === "care" || isPlantingStep(value);
 }
 
 /** The task step a calendar milestone belongs to. First harvest is not a task — the pick list comes from orders. */
@@ -51,19 +65,19 @@ export interface PlantingTask {
 export interface PlantingTaskInfo {
   id: string;
   planting_id: string;
-  step: PlantingStep;
+  step: PlantingTaskStep;
   title: string;
   due_date: string;
   status: string;
   assignee_ids: string[];
 }
 
-/** Group task rows by planting, steps in sow → transplant → pull-out order. */
+/** Group task rows by planting, in the order they fall due (sow → transplant → pull-out on a tie). */
 export function tasksByPlanting(tasks: PlantingTaskInfo[]): Record<string, PlantingTaskInfo[]> {
   const out: Record<string, PlantingTaskInfo[]> = {};
   for (const t of tasks) (out[t.planting_id] ??= []).push(t);
   for (const list of Object.values(out)) {
-    list.sort((a, b) => PLANTING_STEPS.indexOf(a.step) - PLANTING_STEPS.indexOf(b.step) || a.due_date.localeCompare(b.due_date));
+    list.sort((a, b) => a.due_date.localeCompare(b.due_date) || TASK_STEP_ORDER.indexOf(a.step) - TASK_STEP_ORDER.indexOf(b.step));
   }
   return out;
 }
@@ -71,10 +85,11 @@ export function tasksByPlanting(tasks: PlantingTaskInfo[]): Record<string, Plant
 /** What the calendar writes on a step's task. */
 export interface StepContent {
   title: string;
-  title_es: string;
+  /** Null only for a standard job with no Spanish on record (the card then shows the English). */
+  title_es: string | null;
   description: string | null;
   description_es: string | null;
-  type: "sow" | "transplant" | "terminate";
+  type: "sow" | "transplant" | "terminate" | "maintenance";
   location_place: string | null;
   location_quadrant: number | null;
   location_rows: string | null;
@@ -166,6 +181,28 @@ export function stepContent(p: PlantingRow, step: PlantingStep): StepContent {
   };
 }
 
+/** The part of a care task's title that names the job ("Weed — Radish" → "Weed"). */
+export const CARE_TITLE_JOIN = " — ";
+
+/**
+ * Title, Spanish title, type and place for one of the crop's standard jobs.
+ * While the planting is still in trays on the job's day the job is in the
+ * greenhouse; after that it is where the planting is.
+ */
+export function careContent(p: PlantingRow, job: StandardTask, due: string): StepContent {
+  const label = plantingLabel(p);
+  const es = job.title_es ?? careTaskSpanish(job.title);
+  const inTrays = hasTrayStage(p) && isIsoDate(p.transplant_date) && due < p.transplant_date;
+  return {
+    title: `${job.title}${CARE_TITLE_JOIN}${label}`,
+    title_es: es ? `${es}${CARE_TITLE_JOIN}${label}` : null,
+    description: null,
+    description_es: null,
+    type: "maintenance",
+    ...stepLocation(p, inTrays ? "sow" : "transplant"),
+  };
+}
+
 /** What the task list should hold for a step. */
 export type StepWant = { state: "open"; due: string } | { state: "done" } | { state: "none" };
 
@@ -229,10 +266,10 @@ function wantedAssignees(p: PlantingRow): string[] {
 export interface PlantingTaskInsert {
   farm_id: string;
   title: string;
-  title_es: string;
+  title_es: string | null;
   description: string | null;
   description_es: string | null;
-  type: "sow" | "transplant" | "terminate";
+  type: "sow" | "transplant" | "terminate" | "maintenance";
   source: "planting";
   source_ref: Record<string, unknown>;
   generator_key: string;
@@ -244,7 +281,7 @@ export interface PlantingTaskInsert {
   location_quadrant: number | null;
   location_rows: string | null;
   planting_id: string;
-  planting_step: PlantingStep;
+  planting_step: PlantingTaskStep;
   assignee_ids: string[];
   assigned_to: string | null;
 }
@@ -265,7 +302,14 @@ export interface PlanContext {
   nowIso: string;
   /** Who is saving — recorded as `completed_by` on a task finished from the calendar. */
   actorId: string | null;
+  /** The crop's standard jobs (from its catalog item); none = no care tasks. */
+  standardTasks?: StandardTask[];
+  /** Today (Pacific). With it, a standard job already more than a week past is not added. */
+  today?: string;
 }
+
+/** A standard job this many days past its day is history, not something to put on the list now. */
+export const CARE_LATE_DAYS = 7;
 
 const isOpen = (t: PlantingTask) => t.status === "open" || t.status === "snoozed";
 
@@ -274,9 +318,25 @@ export function plantingTaskKey(plantingId: string, step: PlantingStep): string 
   return `planting:${plantingId}:${step}`;
 }
 
+/** The task-list key of a planting's standard job. */
+export function careTaskKey(plantingId: string, jobId: string): string {
+  return `planting:${plantingId}:care:${jobId}`;
+}
+
+/** Which standard job a care task stands for (kept in `source_ref.care`). */
+function careJobId(task: PlantingTask): string | null {
+  const id = asRecord(task.source_ref).care;
+  return typeof id === "string" ? id : null;
+}
+
 /** Bring an open task in line with the planting: date and place always, text and people only where nobody edited them. */
-function refresh(task: PlantingTask, p: PlantingRow, step: PlantingStep, due: string): Record<string, unknown> {
-  const c = stepContent(p, step);
+function refresh(
+  task: PlantingTask,
+  p: PlantingRow,
+  c: StepContent,
+  ref: Record<string, unknown>,
+  due: string,
+): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   if (task.due_date !== due) patch.due_date = due;
   if ((task.location_place ?? null) !== c.location_place) patch.location_place = c.location_place;
@@ -308,8 +368,21 @@ function refresh(task: PlantingTask, p: PlantingRow, step: PlantingStep, due: st
       genChanged = true;
     }
   }
-  if (genChanged) patch.source_ref = { ...asRecord(task.source_ref), planting_id: p.id, step, gen: next };
+  if (genChanged) patch.source_ref = { ...asRecord(task.source_ref), planting_id: p.id, ...ref, gen: next };
   return patch;
+}
+
+const REOPEN = {
+  status: "open",
+  completed_at: null,
+  completed_by: null,
+  completion_notes: null,
+  superseded_at: null,
+  superseded_reason: null,
+};
+
+function retire(task: PlantingTask, reason: string, nowIso: string): PlantingTaskChange {
+  return { id: task.id, patch: { status: "superseded", superseded_at: nowIso, superseded_reason: reason, snoozed_until: null } };
 }
 
 /**
@@ -372,18 +445,9 @@ export function planPlantingTasks(p: PlantingRow, tasks: PlantingTask[], ctx: Pl
         continue;
       }
       if (live.source !== "planting" || live.status === "cancelled") continue;
-      const patch = refresh(live, p, step, want.due);
-      if (!isOpen(live)) {
-        // Finished or retired, and the planting says the step is still to do: back on the list.
-        Object.assign(patch, {
-          status: "open",
-          completed_at: null,
-          completed_by: null,
-          completion_notes: null,
-          superseded_at: null,
-          superseded_reason: null,
-        });
-      }
+      const patch = refresh(live, p, stepContent(p, step), { step }, want.due);
+      // Finished or retired, and the planting says the step is still to do: back on the list.
+      if (!isOpen(live)) Object.assign(patch, REOPEN);
       if (Object.keys(patch).length > 0) plan.changes.push({ id: live.id, patch });
       continue;
     }
@@ -399,23 +463,113 @@ export function planPlantingTasks(p: PlantingRow, tasks: PlantingTask[], ctx: Pl
     }
 
     for (const t of own.filter(isOpen)) {
-      plan.changes.push({
-        id: t.id,
-        patch: {
-          status: "superseded",
-          superseded_at: ctx.nowIso,
-          superseded_reason:
-            p.status === "cancelled"
-              ? "planting cancelled"
-              : p.tasks_on
-                ? "planting no longer has this step"
-                : "planting keeps its tasks off the list",
-          snoozed_until: null,
-        },
-      });
+      plan.changes.push(
+        retire(
+          t,
+          p.status === "cancelled"
+            ? "planting cancelled"
+            : p.tasks_on
+              ? "planting no longer has this step"
+              : "planting keeps its tasks off the list",
+          ctx.nowIso,
+        ),
+      );
     }
   }
+
+  planCareTasks(p, tasks, ctx, plan);
   return plan;
+}
+
+/**
+ * The crop's standard jobs for one planting.
+ *
+ *  - planting in play (tasks on, not cancelled, not pulled out) and the job
+ *    has a day → its task exists, open, on that day
+ *  - otherwise, or the crop no longer has the job → its open task is retired
+ *
+ * A care task finished or cancelled on the task list is left as it is: only a
+ * person knows whether the weeding was done. A job whose day passed more than
+ * a week ago is not added (turning tasks on for an old planting must not fill
+ * the list with months-old jobs); one already on the list stays.
+ */
+function planCareTasks(p: PlantingRow, tasks: PlantingTask[], ctx: PlanContext, plan: PlantingTaskPlan): void {
+  const jobs = ctx.standardTasks ?? [];
+  const mine = tasks.filter((t) => t.planting_id === p.id && t.planting_step === "care" && t.source === "planting");
+  const inPlay = !!p.tasks_on && p.status !== "cancelled" && p.status !== "terminated";
+  const assignees = wantedAssignees(p);
+
+  for (const job of jobs) {
+    const due = inPlay ? careDueDate(p, job) : null;
+    const linked = mine.filter((t) => careJobId(t) === job.id);
+    const live =
+      linked.find(isOpen) ??
+      linked.find((t) => t.status === "completed") ??
+      linked.find((t) => t.status === "cancelled") ??
+      linked.find((t) => t.status === "superseded") ??
+      null;
+    if (!due) {
+      for (const t of linked.filter(isOpen)) {
+        plan.changes.push(
+          retire(
+            t,
+            p.status === "cancelled"
+              ? "planting cancelled"
+              : p.status === "terminated"
+                ? "planting pulled out"
+                : p.tasks_on
+                  ? "planting has no date for this job"
+                  : "planting keeps its tasks off the list",
+            ctx.nowIso,
+          ),
+        );
+      }
+      continue;
+    }
+    const c = careContent(p, job, due);
+    if (!live) {
+      if (ctx.today && due < addDaysISO(ctx.today, -CARE_LATE_DAYS)) continue;
+      plan.inserts.push({
+        farm_id: ctx.farmId,
+        title: c.title,
+        title_es: c.title_es,
+        description: c.description,
+        description_es: c.description_es,
+        type: c.type,
+        source: "planting",
+        source_ref: {
+          planting_id: p.id,
+          step: "care",
+          care: job.id,
+          gen: { title: c.title, title_es: c.title_es, description: c.description, description_es: c.description_es, assignees },
+        },
+        generator_key: careTaskKey(p.id, job.id),
+        due_date: due,
+        priority: 3,
+        status: "open",
+        item_id: p.item_id ?? null,
+        location_place: c.location_place,
+        location_quadrant: c.location_quadrant,
+        location_rows: c.location_rows,
+        planting_id: p.id,
+        planting_step: "care",
+        assignee_ids: assignees,
+        assigned_to: assignees[0] ?? null,
+      });
+      continue;
+    }
+    if (live.status === "completed" || live.status === "cancelled") continue;
+    const patch = refresh(live, p, c, { step: "care", care: job.id }, due);
+    if (!isOpen(live)) Object.assign(patch, REOPEN);
+    if (Object.keys(patch).length > 0) plan.changes.push({ id: live.id, patch });
+  }
+
+  // A job the crop no longer has.
+  const known = new Set(jobs.map((j) => j.id));
+  for (const t of mine.filter(isOpen)) {
+    const id = careJobId(t);
+    if (!id || !known.has(id)) plan.changes.push(retire(t, "crop no longer has this job", ctx.nowIso));
+  }
 }
 
 // ── Finishing and undoing from the task list ─────────────────────────

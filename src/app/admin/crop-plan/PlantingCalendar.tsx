@@ -51,6 +51,7 @@ import { ComingUp } from "./ComingUp";
 import { CopySeason } from "./CopySeason";
 import { FieldLayoutSettings } from "./FieldLayoutSettings";
 import { FrostSettings } from "./FrostSettings";
+import { GrowingCheck } from "./GrowingCheck";
 import { PlantingFilters } from "./PlantingFilters";
 import { PlantingList } from "./PlantingList";
 import { PlantingWalk } from "./PlantingWalk";
@@ -161,7 +162,7 @@ function laneBars(
  */
 export function PlantingCalendar({
   initialPlantings,
-  items,
+  items: initialItems,
   fieldTasks,
   plantingTasks,
   people,
@@ -172,6 +173,8 @@ export function PlantingCalendar({
   locationReady,
 }: Props) {
   const [rows, setRows] = useState<PlantingRow[]>(initialPlantings);
+  // The catalog, with each crop's growing defaults; corrected in place from the Crops view.
+  const [items, setItems] = useState<CatalogItem[]>(initialItems);
   const [taskRows, setTaskRows] = useState<PlantingTaskInfo[]>(plantingTasks);
   const [notes, setNotes] = useState<RowNote[]>(rowNotes);
   const [notice, setNotice] = useState<string | null>(null);
@@ -704,6 +707,13 @@ export function PlantingCalendar({
           </p>
           <FrostSettings frost={frost} onSaved={setFrost} />
           {view === "rows" && <FieldLayoutSettings layout={layout} onSaved={setLayout} />}
+          {view === "crops" && (
+            <GrowingCheck
+              plantings={live}
+              items={items}
+              onSaved={(id, growing) => setItems((list) => list.map((i) => (i.id === id ? { ...i, ...growing } : i)))}
+            />
+          )}
         </>
       )}
 

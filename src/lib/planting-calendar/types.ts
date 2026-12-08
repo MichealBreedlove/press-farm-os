@@ -35,6 +35,8 @@ export interface PlantingRow {
   tasks_on?: boolean | null;
   /** Who its tasks go to; empty = the farm owner. */
   task_assignee_ids?: string[] | null;
+  /** "baby" / "full" — the size it was planned to be picked at; null = full size. */
+  harvest_size?: "baby" | "full" | null;
 }
 
 /** Where a planting is in its life on a given stretch of days. */

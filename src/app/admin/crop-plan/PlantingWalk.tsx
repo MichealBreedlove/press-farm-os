@@ -406,6 +406,7 @@ function WalkAdd({
             row,
             feet: Number(feet) > 0 ? Number(feet) : null,
             daysToMaturity: picked?.days_to_maturity ?? null,
+            harvestDays: picked?.harvest_window_days ?? null,
             today: todayIso,
           }),
         ),

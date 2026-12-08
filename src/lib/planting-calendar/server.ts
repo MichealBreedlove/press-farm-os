@@ -3,8 +3,8 @@
  * Server only: every function takes the service-role client. The decisions
  * are in ./tasks.ts (pure, tested); this file reads, writes and nothing else.
  *
- *   syncPlantingTasks     after a planting is saved: add / move / finish /
- *                         retire its tasks
+ *   syncPlantingTasks     after a planting is saved (or its crop's standard
+ *                         jobs change): add / move / finish / retire its tasks
  *   retirePlantingTasks   before a planting is deleted
  *   afterTaskCompleted    a task was finished: the planting records the step,
  *                         or a recurring sowing becomes a planting
@@ -19,11 +19,13 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import type { Database, Json } from "@/types/database";
 import { applyMilestone, plantingCategoryForItem, plantingEvents } from "./compute";
+import { readStandardTasks, type StandardTask } from "./growing";
 import { toPlantingRow } from "./row";
 import { sanitizePlantingInput } from "./sanitize";
 import {
   isLatestStep,
   isPlantingStep,
+  isPlantingTaskStep,
   planPlantingTasks,
   plantingFromSowTask,
   readSnapshot,
@@ -48,7 +50,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 }
 
 function toInfo(t: Pick<TaskRecord, "id" | "planting_id" | "planting_step" | "title" | "due_date" | "status" | "assignee_ids">): PlantingTaskInfo | null {
-  if (!t.planting_id || !isPlantingStep(t.planting_step)) return null;
+  if (!t.planting_id || !isPlantingTaskStep(t.planting_step)) return null;
   return {
     id: t.id,
     planting_id: t.planting_id,
@@ -81,6 +83,36 @@ export async function loadPlantingTaskInfo(admin: AdminClient, plantingIds?: str
   return (data ?? []).flatMap((t) => toInfo(t) ?? []);
 }
 
+/** Each crop's standard jobs (build 4), by catalog item. A failed read means no care tasks this time, never an error. */
+async function loadStandardTasks(admin: AdminClient, itemIds: (string | null)[]): Promise<Map<string, StandardTask[]>> {
+  const out = new Map<string, StandardTask[]>();
+  const ids = Array.from(new Set(itemIds.filter((id): id is string => !!id)));
+  if (ids.length === 0) return out;
+  const { data, error } = await admin.from("items").select("id, standard_tasks").in("id", ids);
+  if (error) {
+    console.error("[PLANTING] standard jobs read failed", error);
+    return out;
+  }
+  for (const item of data ?? []) out.set(item.id, readStandardTasks(item.standard_tasks));
+  return out;
+}
+
+/** The plantings of a catalog item that are still in play — the ones a change to its standard jobs reaches. */
+export async function activePlantingIdsForItem(admin: AdminClient, itemId: string): Promise<string[]> {
+  const { data, error } = await admin
+    .from("plantings")
+    .select("id, status")
+    .eq("item_id", itemId)
+    .eq("tasks_on", true)
+    .limit(500);
+  if (error) {
+    console.error("[PLANTING] plantings of item read failed", error);
+    return [];
+  }
+  // A planting with no status reads as planned everywhere.
+  return (data ?? []).filter((row) => row.status !== "cancelled" && row.status !== "terminated").map((row) => row.id);
+}
+
 /**
  * Make the task list match these plantings (see `planPlantingTasks`).
  * Returns their tasks as they now stand, and a message when something did
@@ -106,10 +138,18 @@ export async function syncPlantingTasks(
     }
     const tasks = (tasksRes.data ?? []) as PlantingTask[];
     const nowIso = new Date().toISOString();
+    const today = todayPacific();
+    const jobs = await loadStandardTasks(admin, (plantingsRes.data ?? []).map((row) => row.item_id));
     const inserts: TaskInsert[] = [];
     const changes: { id: string; patch: TaskUpdate }[] = [];
     for (const row of plantingsRes.data ?? []) {
-      const plan = planPlantingTasks(toPlantingRow(row), tasks, { farmId, nowIso, actorId });
+      const plan = planPlantingTasks(toPlantingRow(row), tasks, {
+        farmId,
+        nowIso,
+        actorId,
+        today,
+        standardTasks: row.item_id ? (jobs.get(row.item_id) ?? []) : [],
+      });
       for (const insert of plan.inserts) inserts.push({ ...insert, source_ref: insert.source_ref as Json });
       for (const change of plan.changes) changes.push({ id: change.id, patch: change.patch as TaskUpdate });
     }

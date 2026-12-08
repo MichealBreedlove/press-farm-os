@@ -78,6 +78,7 @@ export function copyOfPlanting(p: PlantingRow, opts: CopyOptions): { planting: P
     item_id: p.item_id,
     planting_stock: p.planting_stock ?? "seeds",
     days_to_maturity: p.days_to_maturity,
+    harvest_size: p.harvest_size ?? null,
     quantity: p.quantity,
     quantity_unit: p.quantity_unit ?? "plants",
     bed_feet: p.bed_feet ?? null,

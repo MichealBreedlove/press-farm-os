@@ -27,11 +27,15 @@ export default async function AdminItemEditPage({
 
   const admin = createAdminClient();
 
+  // The select must list every field the form saves: a field left out reads
+  // as empty on the form and is then SAVED as empty. (Until 2026-12-07 the
+  // recurring-sow fields were missing here, so saving any edit to an item
+  // with a recurring sowing would have switched its schedule off.)
   let item = null;
   if (!isNew) {
     const { data } = await (admin as any)
       .from("items")
-      .select("id, name, category, unit_type, default_price, unit_prices, chef_notes, internal_notes, source, is_archived, is_event_item, is_press_bar_item, show_in_regular_menu, image_url, season_status, season_note, days_to_maturity, sow_depth, plant_spacing, sun_requirement, sow_method, indoor_start_weeks, growing_notes, size, variety, color, parent_item_id, seasonal_months")
+      .select("id, name, category, unit_type, default_price, unit_prices, chef_notes, internal_notes, source, is_archived, is_event_item, is_press_bar_item, show_in_regular_menu, image_url, season_status, season_note, days_to_maturity, sow_depth, plant_spacing, sun_requirement, sow_method, indoor_start_weeks, growing_notes, size, variety, color, parent_item_id, seasonal_months, recurring_sow_active, recurring_sow_interval_days, recurring_sow_anchor_date, recurring_sow_notes, days_to_maturity_baby, harvest_window_days, yield_per_row_ft, yield_unit, seeds_per_row_ft, seeds_per_cell, plant_family, standard_tasks")
       .eq("id", itemId)
       .single();
     if (!data) redirect("/admin/items");

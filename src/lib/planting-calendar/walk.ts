@@ -172,10 +172,12 @@ export interface FoundOnWalk {
   feet: number | null;
   /** The catalog's days to maturity, when it has one. */
   daysToMaturity: number | null;
+  /** How many days the catalog says the crop is picked; without it, `FOUND_HARVEST_DAYS`. */
+  harvestDays?: number | null;
   today: string;
 }
 
-/** How long a harvest found on a walk is assumed to last. */
+/** How long a harvest found on a walk is assumed to last when the catalog does not say. */
 export const FOUND_HARVEST_DAYS = 30;
 
 /**
@@ -190,7 +192,8 @@ export const FOUND_HARVEST_DAYS = 30;
 export function plantingFoundOnWalk(input: FoundOnWalk): Record<string, unknown> {
   const dtm = input.daysToMaturity && input.daysToMaturity > 0 ? input.daysToMaturity : null;
   const harvestStart = dtm ? addDaysISO(input.sowDate, dtm) : null;
-  let harvestEnd = harvestStart ? addDaysISO(harvestStart, FOUND_HARVEST_DAYS) : null;
+  const picked = input.harvestDays && input.harvestDays > 0 ? Math.round(input.harvestDays) : FOUND_HARVEST_DAYS;
+  let harvestEnd = harvestStart ? addDaysISO(harvestStart, picked) : null;
   const picking = !!harvestStart && harvestStart <= input.today;
   if (picking && harvestEnd && harvestEnd < addDaysISO(input.today, 14)) harvestEnd = addDaysISO(input.today, 14);
   return {

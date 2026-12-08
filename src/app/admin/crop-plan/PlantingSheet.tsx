@@ -13,7 +13,11 @@ import {
   QUANTITY_UNIT_LABELS,
   STATUS_CHOICES,
   STATUS_META,
+  CARE_LATE_DAYS,
+  CARE_TITLE_JOIN,
   applyMilestone,
+  careDueDate,
+  daysToMaturityFor,
   diffDays,
   expandSuccession,
   feetText,
@@ -31,6 +35,7 @@ import type {
   DateSpan,
   FieldLayout,
   FrostDates,
+  HarvestSize,
   PlanAnchor,
   PlanDraft,
   PlanField,
@@ -40,6 +45,7 @@ import type {
   PlantingTaskInfo,
   RowRoom,
 } from "@/lib/planting-calendar";
+import { addDaysISO } from "@/lib/utils";
 import { chipClass, monthDay, relativeDays, shortDate } from "./format";
 import type { CatalogItem, SaveResult, SheetDefaults } from "./types";
 
@@ -80,6 +86,8 @@ interface FormState extends PlanDraft {
   quantity_unit: string;
   status: PlantingStatus;
   notes: string;
+  /** The size it is picked at, when the crop has days to maturity for both; null = full size. */
+  harvestSize: HarvestSize | null;
   /** Keep its sow / transplant / pull-out on the task list. */
   tasksOn: boolean;
   /** Who those tasks go to; empty = the farm owner. */
@@ -90,6 +98,8 @@ const ANCHOR_STORAGE_KEY = "pf-planting-plan-from";
 const TASKS_STORAGE_KEY = "pf-planting-tasks-on";
 
 const STEP_LABELS: Record<PlantingStep, string> = { sow: "Sow", transplant: "Transplant", pull: "Pull out" };
+/** "Sow", "Transplant", "Pull out" — or, for one of the crop's standard jobs, the job ("Weed"). */
+const taskLabel = (t: PlantingTaskInfo) => (t.step === "care" ? (t.title.split(CARE_TITLE_JOIN)[0] ?? t.title) : STEP_LABELS[t.step]);
 const TASK_STATUS_LABELS: Record<string, string> = {
   open: "On the list",
   snoozed: "Snoozed",
@@ -146,6 +156,7 @@ function blankForm(todayIso: string, defaults?: SheetDefaults): FormState {
     quantity_unit: "rows",
     status: "planned",
     notes: "",
+    harvestSize: null,
     tasksOn: rememberedTasksOn(),
     taskPeople: [],
   };
@@ -186,6 +197,7 @@ function formFromPlanting(p: PlantingRow): FormState {
     quantity_unit: p.quantity_unit ?? "rows",
     status: (STATUS_CHOICES as string[]).includes(p.status ?? "") ? (p.status as PlantingStatus) : "planned",
     notes: p.notes ?? "",
+    harvestSize: p.harvest_size ?? null,
     tasksOn: p.tasks_on === true,
     taskPeople: p.task_assignee_ids ?? [],
   };
@@ -206,6 +218,7 @@ function toPayload(f: FormState, locationReady: boolean): Record<string, unknown
     harvest_end: f.harvest_end,
     termination_date: f.termination_date || null,
     days_to_maturity: f.daysToMaturity || null,
+    harvest_size: f.harvestSize,
     quantity: f.quantity === "" ? null : Number(f.quantity),
     quantity_unit: f.quantity_unit,
     location: f.area,
@@ -362,12 +375,26 @@ export function PlantingSheet({
       // Only a brand-new planting takes the catalog's timing; an existing one keeps its dates.
       if (mode !== "new" || planting) return next;
       next.transplant = item.sow_method === "transplant";
+      next.harvestSize = null;
       if (item.days_to_maturity && item.days_to_maturity > 0) next.daysToMaturity = item.days_to_maturity;
       if (item.indoor_start_weeks && item.indoor_start_weeks > 0) next.trayDays = item.indoor_start_weeks * 7;
+      if (item.harvest_window_days && item.harvest_window_days > 0) next.harvestDays = item.harvest_window_days;
       if (!next.transplant && next.anchor === "transplant") next.anchor = "sow";
       // The numbers changed, not a date: whichever date "Plan from" holds stays put.
       return { ...next, ...replan(next, "daysToMaturity") };
     });
+  }
+
+  /** Full size or baby: the crop's days to maturity for that size replace the number on the form. */
+  const sizeDays = {
+    full: pickedItem ? daysToMaturityFor(pickedItem, "full") : null,
+    baby: pickedItem ? daysToMaturityFor(pickedItem, "baby") : null,
+  };
+  function chooseSize(size: HarvestSize) {
+    const days = sizeDays[size];
+    if (!days) return;
+    plan({ daysToMaturity: days }, "daysToMaturity");
+    set({ harvestSize: size });
   }
 
   const repeatDates = useMemo(
@@ -458,6 +485,15 @@ export function PlantingSheet({
       tasks_on: true,
     }),
   ) as [PlantingStep, ReturnType<typeof wantedSteps>[PlantingStep]][]).filter(([, want]) => want.state === "open");
+  /** The crop's standard jobs (weed at day 14…) as the dates on the form would date them. */
+  const careOnForm = (pickedItem?.standard_tasks ?? []).flatMap((job) => {
+    const due = careDueDate(draftRow(form, planting?.id ?? "draft"), job);
+    return due && due >= addDaysISO(todayIso, -CARE_LATE_DAYS) ? [{ label: job.title, due }] : [];
+  });
+  const addsOnSave = [
+    ...stepsOnForm.flatMap(([step, want]) => (want.state === "open" ? [{ label: STEP_LABELS[step], due: want.due }] : [])),
+    ...(form.status === "terminated" ? [] : careOnForm),
+  ].sort((a, b) => a.due.localeCompare(b.due));
   const farmNoQuadrant = form.where?.location_place === "farm" && !form.where.location_quadrant;
   const title = mode === "edit" && planting ? plantingLabel(planting) : planting ? "Copy as a new sowing" : "New planting";
 
@@ -619,6 +655,22 @@ export function PlantingSheet({
                 />
               </div>
             </div>
+            {sizeDays.full && sizeDays.baby && (
+              <div>
+                <p className="form-label" id="pc-size-label">Picked at</p>
+                <div className="flex gap-2" role="group" aria-labelledby="pc-size-label">
+                  {(["full", "baby"] as const).map((size) => {
+                    const active = (form.harvestSize ?? "full") === size && form.daysToMaturity === sizeDays[size];
+                    return (
+                      <button key={size} type="button" aria-pressed={active} onClick={() => chooseSize(size)} className={`${chipClass(active)} flex-1`}>
+                        {size === "full" ? "Full size" : "Baby"}
+                        <span className={`ml-1 font-normal ${active ? "text-white/80" : "text-farm-muted"}`}>{sizeDays[size]} days</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {form.transplant && (
               <div className="grid grid-cols-2 gap-3 items-end">
                 <div>
@@ -862,7 +914,10 @@ export function PlantingSheet({
                 onChange={(e) => set({ tasksOn: e.target.checked })}
                 className="w-5 h-5 accent-farm-green"
               />
-              <span className="text-sm text-farm-dark">Put its sow, transplant and pull-out on the task list</span>
+              <span className="text-sm text-farm-dark">
+                Put its sow, transplant and pull-out on the task list
+                {(pickedItem?.standard_tasks.length ?? 0) > 0 ? ", with the crop's standard jobs" : ""}
+              </span>
             </label>
             {form.tasksOn ? (
               <>
@@ -884,7 +939,7 @@ export function PlantingSheet({
                         >
                           <span className="min-w-0">
                             <span className="block text-sm text-farm-dark truncate">
-                              {STEP_LABELS[t.step]} · {shortDate(t.due_date)}
+                              {taskLabel(t)} · {shortDate(t.due_date)}
                             </span>
                             <span className="block text-[11px] text-farm-muted truncate">
                               {t.assignee_ids.length > 0 ? t.assignee_ids.map(personName).join(", ") : (owner?.name ?? "Farm owner")}
@@ -902,12 +957,10 @@ export function PlantingSheet({
                 ) : (
                   form.status !== "terminated" && (
                     <p className="text-xs text-farm-muted leading-relaxed">
-                      {stepsOnForm.length > 0 ? (
+                      {addsOnSave.length > 0 ? (
                         <>
                           <span className="text-farm-dark font-medium">Saving adds:</span>{" "}
-                          {stepsOnForm
-                            .map(([step, want]) => `${STEP_LABELS[step]} ${want.state === "open" ? monthDay(want.due) : ""}`.trim())
-                            .join(" · ")}
+                          {addsOnSave.map((t) => `${t.label} ${monthDay(t.due)}`).join(" · ")}
                         </>
                       ) : (
                         "Nothing to add yet — every step with a date is already done."

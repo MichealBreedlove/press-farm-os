@@ -1,6 +1,6 @@
 /** Shapes the server page hands to the planting calendar. */
 
-import type { PlantingTaskInfo } from "@/lib/planting-calendar";
+import type { GrowingDefaults, PlantingTaskInfo } from "@/lib/planting-calendar";
 
 /** What a save of one or more plantings brings back besides the rows. */
 export interface SaveResult {
@@ -10,14 +10,15 @@ export interface SaveResult {
   tasksError?: string | null;
 }
 
-/** A catalog item, with the growing data that pre-fills a new planting. */
-export interface CatalogItem {
+/** A catalog item, with the growing defaults (build 4) that pre-fill a new planting. */
+export interface CatalogItem extends GrowingDefaults {
   id: string;
   name: string;
   category: string;
-  days_to_maturity: number | null;
-  sow_method: string | null;
-  indoor_start_weeks: number | null;
+  /** The units it is ordered in, comma-separated ("lg,sm"). */
+  unit_type: string | null;
+  /** True when the nightly job makes sow tasks for it. */
+  recurring_sow_active: boolean;
 }
 
 /** An open sow / transplant / pull-out task from the task list, shown for reference. */

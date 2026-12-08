@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ITEM_CATEGORIES, UNIT_TYPES } from "@/lib/constants";
+import { sanitizeGrowingInput } from "@/lib/planting-calendar";
 
 const VALID_CATEGORIES = ITEM_CATEGORIES.map((c) => c.value);
 const VALID_UNITS = UNIT_TYPES.map((u) => u.value);
@@ -87,6 +88,20 @@ export async function POST(request: Request) {
     }
   }
 
+  // Growing fields typed on the new-item form. They used to be dropped here
+  // (only the update route kept them), so a new item lost its days to maturity.
+  const growing = sanitizeGrowingInput(body, VALID_UNITS);
+  if (growing.error) return NextResponse.json({ error: growing.error }, { status: 400 });
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const b = body as Record<string, unknown>;
+  const growingText = {
+    sow_depth: text(b.sow_depth),
+    plant_spacing: text(b.plant_spacing),
+    sun_requirement: text(b.sun_requirement),
+    sow_method: text(b.sow_method),
+    growing_notes: text(b.growing_notes),
+  };
+
   const admin = createAdminClient();
   const { data: farm } = await admin.from("farms").select("id").single();
   if (!farm) return NextResponse.json({ error: "Farm not found" }, { status: 500 });
@@ -110,6 +125,8 @@ export async function POST(request: Request) {
   const { data: item, error } = await admin
     .from("items")
     .insert({
+      ...growingText,
+      ...growing.values,
       farm_id: farm.id,
       name: name.trim(),
       category,

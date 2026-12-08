@@ -286,3 +286,68 @@ describe("a finished recurring sow becomes a planting", () => {
     expect(sb._data.plantings).toHaveLength(0);
   });
 });
+
+describe("the crop's standard jobs (build 4)", () => {
+  const WEED = { id: "weed0001", title: "Weed", title_es: null, day: 14, from: "sow" };
+  const radishWithJobs = { id: RADISH, name: "Radish", category: "fruit_veg", unit_type: "ea", days_to_maturity: 28, standard_tasks: [WEED] };
+  const radish = {
+    crop_name: "Radish",
+    item_id: RADISH,
+    sow_date: addDaysISO(today, 3),
+    harvest_start: addDaysISO(today, 31),
+    harvest_end: addDaysISO(today, 45),
+    location_place: "farm",
+    location_quadrant: 1,
+    location_rows: "4",
+    tasks_on: true,
+  };
+
+  it("a planting of the crop gets one task per job, and finishing it leaves the planting as it was", async () => {
+    const sb = seed({ items: [radishWithJobs] });
+    const json = await (await post(radish)).json();
+    const id = json.data[0].id;
+    expect(tasksOf(sb, id).map((t) => [t.planting_step, t.title, t.due_date])).toEqual([
+      ["sow", "Sow Radish", radish.sow_date],
+      ["care", "Weed — Radish", addDaysISO(today, 17)],
+      ["pull", "Pull out Radish", radish.harvest_end],
+    ]);
+    expect(json.tasks.map((t: any) => t.step)).toEqual(["sow", "care", "pull"]);
+
+    const care = tasksOf(sb, id).find((t) => t.planting_step === "care");
+    const before = { ...(sb._data.plantings as any[])[0] };
+    expect((await complete(care.id)).status).toBe(200);
+    expect((sb._data.plantings as any[])[0]).toEqual(before);
+    // The sowing is still to do; the weeding stays finished.
+    expect(tasksOf(sb, id).map((t) => [t.planting_step, t.status])).toEqual([
+      ["sow", "open"],
+      ["care", "completed"],
+      ["pull", "open"],
+    ]);
+  });
+
+  it("changing the crop's jobs on the catalog item reaches its plantings", async () => {
+    const { PATCH: PATCH_ITEM } = await import("@/app/api/items/[itemId]/route");
+    const patchItem = (body: unknown) =>
+      PATCH_ITEM(new Request(`http://test/api/items/${RADISH}`, { method: "PATCH", body: JSON.stringify(body) }), {
+        params: Promise.resolve({ itemId: RADISH }),
+      });
+    const sb = seed({ items: [{ ...radishWithJobs, standard_tasks: [] }] });
+    const id = (await (await post(radish)).json()).data[0].id;
+    expect(tasksOf(sb, id).map((t) => t.planting_step)).toEqual(["sow", "pull"]);
+
+    expect((await patchItem({ standard_tasks: [WEED] })).status).toBe(200);
+    expect(tasksOf(sb, id).map((t) => [t.planting_step, t.status])).toEqual([
+      ["sow", "open"],
+      ["care", "open"],
+      ["pull", "open"],
+    ]);
+
+    expect((await patchItem({ standard_tasks: [] })).status).toBe(200);
+    expect(tasksOf(sb, id).find((t) => t.planting_step === "care")).toMatchObject({ status: "superseded" });
+
+    // A bad number is refused and nothing is written.
+    const bad = await patchItem({ days_to_maturity: 28.5 });
+    expect(bad.status).toBe(400);
+    expect((sb._data.items as any[])[0].days_to_maturity).toBe(28);
+  });
+});

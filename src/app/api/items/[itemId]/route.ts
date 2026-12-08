@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/api-auth";
 import { ITEM_CATEGORIES, UNIT_TYPES } from "@/lib/constants";
+import { sanitizeGrowingInput } from "@/lib/planting-calendar";
+import { activePlantingIdsForItem, syncPlantingTasks } from "@/lib/planting-calendar/server";
 
 const VALID_CATEGORIES = ITEM_CATEGORIES.map((c) => c.value);
 const VALID_UNITS = UNIT_TYPES.map((u) => u.value);
@@ -101,12 +103,16 @@ export async function PATCH(request: Request, { params }: { params: Params }) {
   if (body.image_url !== undefined) updates.image_url = body.image_url || null;
   if (body.season_status !== undefined) updates.season_status = body.season_status || "available";
   if (body.season_note !== undefined) updates.season_note = body.season_note || null;
-  if (body.days_to_maturity !== undefined) updates.days_to_maturity = body.days_to_maturity;
+  // Growing defaults (build 4): days to maturity at full and baby size, weeks
+  // in trays, harvest length, yield and seed per foot, plant family, and the
+  // crop's standard jobs. Only the keys sent are touched.
+  const growing = sanitizeGrowingInput(body, VALID_UNITS);
+  if (growing.error) return NextResponse.json({ error: growing.error }, { status: 400 });
+  Object.assign(updates, growing.values);
   if (body.sow_depth !== undefined) updates.sow_depth = body.sow_depth || null;
   if (body.plant_spacing !== undefined) updates.plant_spacing = body.plant_spacing || null;
   if (body.sun_requirement !== undefined) updates.sun_requirement = body.sun_requirement || null;
   if (body.sow_method !== undefined) updates.sow_method = body.sow_method || null;
-  if (body.indoor_start_weeks !== undefined) updates.indoor_start_weeks = body.indoor_start_weeks;
   if (body.growing_notes !== undefined) updates.growing_notes = body.growing_notes || null;
   if (body.size !== undefined) updates.size = body.size || null;
   if (body.variety !== undefined) updates.variety = body.variety || null;
@@ -188,5 +194,15 @@ export async function PATCH(request: Request, { params }: { params: Params }) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // The crop's standard jobs changed: its plantings that keep tasks on the
+  // list get the new jobs and lose the removed ones.
+  if ("standard_tasks" in growing.values) {
+    const ids = await activePlantingIdsForItem(admin, itemId);
+    if (ids.length > 0) {
+      const { data: farms } = await admin.from("farms").select("id").limit(1);
+      if (farms?.[0]?.id) await syncPlantingTasks(admin, farms[0].id, ids, auth.user.id);
+    }
+  }
   return NextResponse.json({ item });
 }

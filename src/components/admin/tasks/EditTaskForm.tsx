@@ -197,10 +197,13 @@ export function EditTaskForm({
 
       {task.planting_id && (
         <div className="rounded-md border border-farm-green/20 bg-farm-green/[0.04] px-3 py-2 text-xs text-farm-dark leading-relaxed">
-          This task is a step of a planting on the{" "}
+          {task.planting_step === "care" ? "This task is one of the crop's standard jobs for a planting on the" : "This task is a step of a planting on the"}{" "}
           <Link href="/admin/crop-plan" className="underline text-farm-green">Planting Calendar</Link>. Its date and place
-          follow the planting — change them there. Finishing it records the day on the planting. Wording and people
-          changed here are kept.
+          follow the planting — change them there.{" "}
+          {task.planting_step === "care"
+            ? "The job itself is set on the crop's catalog item."
+            : "Finishing it records the day on the planting."}{" "}
+          Wording and people changed here are kept.
         </div>
       )}
 

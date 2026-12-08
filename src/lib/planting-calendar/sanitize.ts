@@ -87,6 +87,8 @@ export function sanitizePlantingInput(body: unknown, opts: { partial?: boolean; 
   if (has("avg_price")) values.avg_price = num(b.avg_price, 0, 1_000_000, false);
   if (has("projected_revenue")) values.projected_revenue = num(b.projected_revenue, 0, 100_000_000, false);
 
+  if (has("harvest_size")) values.harvest_size = oneOf(b.harvest_size, ["baby", "full"]);
+
   // Its steps on the task list, and who they go to. People are checked against
   // the real list of assignable people by the route, not here.
   if (has("tasks_on")) values.tasks_on = b.tasks_on === true;
