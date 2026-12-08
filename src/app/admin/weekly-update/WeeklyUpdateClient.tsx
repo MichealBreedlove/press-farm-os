@@ -427,7 +427,7 @@ export function WeeklyUpdateClient({
       <SectionCard
         icon={<CalendarClock className="w-5 h-5" />}
         title="Items Incoming Timeline"
-        description="Pre-filled from the crop plan forecast. Comma-separate the items in each window."
+        description="Pre-filled from the Planting Calendar. Comma-separate the items in each window."
       >
         <div className="space-y-3">
           {data.incoming.map((group, gi) => (
