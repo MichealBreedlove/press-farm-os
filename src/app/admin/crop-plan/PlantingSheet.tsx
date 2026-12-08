@@ -15,22 +15,28 @@ import {
   STATUS_META,
   CARE_LATE_DAYS,
   CARE_TITLE_JOIN,
+  aboutAmount,
   applyMilestone,
   careDueDate,
   daysToMaturityFor,
   diffDays,
   expandSuccession,
+  expectedYield,
   feetText,
   fieldSpan,
   inFrost,
   isIsoDate,
   nextAction,
   nextFirstFrost,
+  parseRows,
   plantingCategoryForItem,
   plantingLabel,
   replan,
+  sizeFromTarget,
+  splitOverRows,
   wantedSteps,
 } from "@/lib/planting-calendar";
+import { UNIT_TYPES } from "@/lib/constants";
 import type {
   DateSpan,
   FieldLayout,
@@ -396,6 +402,49 @@ export function PlantingSheet({
     plan({ daysToMaturity: days }, "daysToMaturity");
     set({ harvestSize: size });
   }
+
+  // ── Size it from what the kitchen needs (build 20) ────────────────
+  const [sizePerWeek, setSizePerWeek] = useState("");
+  const [sizeWeeks, setSizeWeeks] = useState("");
+  const unitLabel = (unit: string | null) => UNIT_TYPES.find((u) => u.value === unit)?.label ?? unit ?? "";
+  const sizeable = !!pickedItem?.yield_per_row_ft && !!pickedItem.harvest_window_days && !!pickedItem.yield_unit;
+  const sized = pickedItem && sizeable ? sizeFromTarget(pickedItem, { perWeek: Number(sizePerWeek), weeks: Number(sizeWeeks) }) : null;
+  const rowsChosen = quadrant ? parseRows(form.where?.location_rows).length : 0;
+  const sizedRows = sized ? splitOverRows(sized.feetPerSowing, rowLength, rowsChosen) : null;
+  function applySize() {
+    if (!sized || !sizedRows) return;
+    // An amount in row feet is read as feet of EACH row, so it is only filled in when one row is enough.
+    const fillAmount = form.quantity === "" && sizedRows.rows === 1;
+    setForm((f) => {
+      const next = {
+        ...f,
+        bedFeet: feetText(sizedRows.feetEach),
+        harvestDays: sized.harvestDays,
+        ...(fillAmount ? { quantity: String(sized.feetPerSowing), quantity_unit: "row_ft" } : {}),
+      };
+      return { ...next, ...replan(next, "harvestDays") };
+    });
+    if (mode === "new" && sized.sowings > 1) {
+      setRepeatOn(true);
+      setRepeatEvery(sized.everyDays);
+      setRepeatCount(Math.min(26, sized.sowings));
+    }
+  }
+  /** What the planting on the form should give, when the crop's yield and the feet of row are known. */
+  const expected = pickedItem
+    ? expectedYield(
+        {
+          ...draftRow(form, planting?.id ?? "draft"),
+          bed_feet: Number(form.bedFeet) > 0 ? Number(form.bedFeet) : null,
+          quantity: form.quantity === "" ? null : Number(form.quantity),
+          quantity_unit: form.quantity_unit,
+          location_quadrant: quadrant,
+          location_rows: form.where?.location_rows ?? null,
+        },
+        pickedItem,
+        layout,
+      )
+    : null;
 
   const repeatDates = useMemo(
     () =>
@@ -860,6 +909,87 @@ export function PlantingSheet({
               </div>
             </div>
           </section>
+
+          {/* Size it from what the kitchen needs — needs the crop's yield per foot and harvest length */}
+          {pickedItem && (
+            <section className="space-y-3">
+              <h4 className={sectionTitle}>What it should give</h4>
+              {expected && (
+                <p className="text-sm text-farm-dark">
+                  About {aboutAmount(expected.total)} {unitLabel(expected.unit)} from {feetText(expected.feet)} ft of row
+                  <span className="text-farm-muted">
+                    {" "}
+                    · about {aboutAmount(expected.perWeek)} a week for {Math.max(1, Math.round(expected.days / 7))} week
+                    {Math.round(expected.days / 7) > 1 ? "s" : ""}
+                  </span>
+                </p>
+              )}
+              {sizeable ? (
+                <div className="rounded-xl border border-farm-dark/10 p-3 space-y-3">
+                  <p className="text-sm text-farm-dark">Or start from what the kitchen needs:</p>
+                  <div className="grid grid-cols-2 gap-3 items-end">
+                    <div>
+                      <label className="form-label" htmlFor="pc-size-week">{unitLabel(pickedItem.yield_unit)} a week</label>
+                      <input
+                        id="pc-size-week"
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step="any"
+                        value={sizePerWeek}
+                        onChange={(e) => setSizePerWeek(e.target.value)}
+                        placeholder="e.g. 12"
+                        className="input-field"
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="pc-size-weeks">For (weeks)</label>
+                      <input
+                        id="pc-size-weeks"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        value={sizeWeeks}
+                        onChange={(e) => setSizeWeeks(e.target.value)}
+                        placeholder="e.g. 8"
+                        className="input-field"
+                      />
+                    </div>
+                  </div>
+                  {sized && sizedRows && (
+                    <>
+                      <p role="status" className="text-sm text-farm-dark leading-snug">
+                        <span className="font-medium">
+                          {sized.sowings === 1 ? "1 sowing" : `${sized.sowings} sowings, ${sized.everyDays} days apart`}
+                        </span>{" "}
+                        · {sized.feetPerSowing} ft of row{sized.sowings === 1 ? "" : " each"}
+                        {sizedRows.rows > 1 ? ` (${sizedRows.rows} rows, ${feetText(sizedRows.feetEach)} ft of each)` : ""}.
+                        {mode === "edit" && sized.sowings > 1 ? " This planting is one of them; add the others as their own plantings." : ""}
+                        {sizedRows.rows > Math.max(1, rowsChosen) && quadrant ? " Pick that many rows under Where." : ""}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={applySize}
+                        className="min-h-[44px] px-3 rounded-md border border-pf-master-gold/30 text-sm text-farm-dark hover:bg-farm-cream"
+                      >
+                        Use these numbers
+                      </button>
+                    </>
+                  )}
+                  <p className="text-[11px] text-farm-muted leading-snug">
+                    Worked from {pickedItem.name}&apos;s numbers: {aboutAmount(pickedItem.yield_per_row_ft ?? 0)}{" "}
+                    {unitLabel(pickedItem.yield_unit)} from a foot of row over a {pickedItem.harvest_window_days}-day harvest, spread
+                    evenly. One sowing covers one harvest; more follow as each runs out.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-[11px] text-farm-muted leading-snug">
+                  To see what a planting should give, or size one from what the kitchen needs, {pickedItem.name} needs a yield per
+                  foot of row and a harvest length. Enter them under Growing defaults on the Crops view.
+                </p>
+              )}
+            </section>
+          )}
 
           {/* Succession — new plantings only */}
           {mode === "new" && (

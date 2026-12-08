@@ -5,7 +5,7 @@ import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
 import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, toPlantingRow } from "@/lib/planting-calendar";
-import { loadPlantingTaskInfo } from "@/lib/planting-calendar/server";
+import { loadOrderedLines, loadPlantingTaskInfo } from "@/lib/planting-calendar/server";
 import { listTaskPeople } from "@/lib/tasks/people";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { CropRecommendations } from "./CropRecommendations";
@@ -86,6 +86,15 @@ export default async function PlantingCalendarPage() {
   const locationReady = !locationProbe.error;
   const plantings = (plantingsRes.data ?? []).map(toPlantingRow);
 
+  // What the kitchens ordered of the calendar's crops over the last eight
+  // weeks, to set the expected weeks against (Crops view, "Expected by week").
+  const ordersSpan = { start: addDaysISO(today, -55), end: today };
+  const orders = await loadOrderedLines(
+    admin,
+    plantings.flatMap((p) => (p.item_id && p.status !== "cancelled" ? [p.item_id] : [])),
+    ordersSpan,
+  );
+
   const items: CatalogItem[] = (itemsRes.data ?? []).map((i) => ({
     id: i.id,
     name: i.name,
@@ -133,6 +142,8 @@ export default async function PlantingCalendarPage() {
         plantingTasks={plantingTasks}
         people={people}
         rowNotes={(notesRes.data ?? []).filter((n) => n.location_quadrant !== null || n.planting_id !== null)}
+        orders={orders}
+        ordersSpan={ordersSpan}
         todayIso={today}
         frost={frostFromSettings(frostRes.data)}
         layout={parseFieldLayout(frostRes.data?.find((r) => r.key === "field_layout")?.value)}

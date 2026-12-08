@@ -40,6 +40,7 @@ import type {
   FieldLayout,
   FrostDates,
   MilestoneKind,
+  OrderedLine,
   PlantingFilter,
   PlantingRow,
   PlantingTaskInfo,
@@ -58,6 +59,7 @@ import { PlantingWalk } from "./PlantingWalk";
 import { PlantingMonth } from "./PlantingMonth";
 import { PlantingSheet } from "./PlantingSheet";
 import { PlantingTimeline, type TimelineBar, type TimelineGroup, type TimelineLane } from "./PlantingTimeline";
+import { SupplyWeeks } from "./SupplyWeeks";
 import { monthDay } from "./format";
 import type { CatalogItem, FieldTask, SaveResult, SheetDefaults } from "./types";
 
@@ -86,6 +88,9 @@ interface Props {
   people: TaskPerson[];
   /** Notes taken on the field walk (they carry a row or a planting). */
   rowNotes: RowNote[];
+  /** What the kitchens ordered of the calendar's crops lately, and the days that covers (build 19). */
+  orders: OrderedLine[];
+  ordersSpan: DateSpan;
   todayIso: string;
   /** First and last frost (MM-DD) for the band on the timelines. */
   frost: FrostDates;
@@ -167,6 +172,8 @@ export function PlantingCalendar({
   plantingTasks,
   people,
   rowNotes,
+  orders,
+  ordersSpan,
   todayIso,
   frost: initialFrost,
   layout: initialLayout,
@@ -707,6 +714,17 @@ export function PlantingCalendar({
           </p>
           <FrostSettings frost={frost} onSaved={setFrost} />
           {view === "rows" && <FieldLayoutSettings layout={layout} onSaved={setLayout} />}
+          {view === "crops" && (
+            <SupplyWeeks
+              plantings={live}
+              items={items}
+              layout={layout}
+              todayIso={todayIso}
+              orders={orders}
+              ordersSpan={ordersSpan}
+              onOpen={openEdit}
+            />
+          )}
           {view === "crops" && (
             <GrowingCheck
               plantings={live}

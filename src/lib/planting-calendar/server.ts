@@ -15,6 +15,7 @@
  * and, for a sync, returned for the page to mention.
  */
 
+import { fetchAllRows } from "@/lib/fetch-all";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import type { Database, Json } from "@/types/database";
@@ -22,6 +23,8 @@ import { applyMilestone, plantingCategoryForItem, plantingEvents } from "./compu
 import { readStandardTasks, type StandardTask } from "./growing";
 import { toPlantingRow } from "./row";
 import { sanitizePlantingInput } from "./sanitize";
+import type { OrderedLine } from "./supply";
+import type { DateSpan } from "./types";
 import {
   isLatestStep,
   isPlantingStep,
@@ -60,6 +63,43 @@ function toInfo(t: Pick<TaskRecord, "id" | "planting_id" | "planting_step" | "ti
     status: t.status,
     assignee_ids: t.assignee_ids ?? [],
   };
+}
+
+/**
+ * What the kitchens ordered of these catalog items for delivery inside
+ * `span` (build 19) — submitted, in-progress and fulfilled orders; drafts and
+ * cancelled orders are not demand. Paginated: a busy two months of lines can
+ * pass the 1,000-row cap. A failed read gives an empty list (the calendar then
+ * shows supply with nothing to compare it to).
+ */
+export async function loadOrderedLines(admin: AdminClient, itemIds: string[], span: DateSpan): Promise<OrderedLine[]> {
+  const ids = Array.from(new Set(itemIds.filter(Boolean)));
+  if (ids.length === 0) return [];
+  const { data, error } = await fetchAllRows<{
+    quantity_requested: number | null;
+    unit_type: string | null;
+    availability_items: { item_id: string } | null;
+    orders: { delivery_date: string } | null;
+  }>((lo, hi) =>
+    admin
+      .from("order_items")
+      .select("id, quantity_requested, unit_type, availability_items!inner ( item_id ), orders!inner ( delivery_date, status )")
+      .in("availability_items.item_id", ids)
+      .gte("orders.delivery_date", span.start)
+      .lte("orders.delivery_date", span.end)
+      .in("orders.status", ["submitted", "in_progress", "fulfilled"])
+      .order("id")
+      .range(lo, hi),
+  );
+  if (error) {
+    console.error("[PLANTING] ordered lines read failed", error);
+    return [];
+  }
+  return data.flatMap((row) =>
+    row.availability_items?.item_id && row.orders?.delivery_date
+      ? [{ itemId: row.availability_items.item_id, unit: row.unit_type, quantity: Number(row.quantity_requested) || 0, date: row.orders.delivery_date }]
+      : [],
+  );
 }
 
 /**
