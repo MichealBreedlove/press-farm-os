@@ -34,6 +34,8 @@ import {
   plantingLabel,
   replan,
   rotationWarnings,
+  seedNeedFor,
+  seedUnit,
   sizeFromTarget,
   splitOverRows,
   wantedSteps,
@@ -49,10 +51,12 @@ import type {
   PlanDraft,
   PlanField,
   PlantingRow,
+  PlantingSeedLog,
   PlantingStatus,
   PlantingStep,
   PlantingTaskInfo,
   RowRoom,
+  SeedLot,
 } from "@/lib/planting-calendar";
 import { addDaysISO } from "@/lib/utils";
 import { chipClass, monthDay, relativeDays, shortDate } from "./format";
@@ -71,6 +75,11 @@ interface Props {
   findRows: (span: DateSpan, feet: number | null, excludeId?: string) => RowRoom[];
   /** What has grown in each piece of ground, for the same-family note under Where. */
   rotations: GroundRotation[];
+  /** Seed lots on the shelf, for the "Seed lot" picker. */
+  seedLots: SeedLot[];
+  /** What this planting has already taken off a lot (edit only). */
+  seedLog: PlantingSeedLog | null;
+  onSeedLogged: (log: PlantingSeedLog) => void;
   /** The tasks this planting already has on the task list (edit only). */
   tasks: PlantingTaskInfo[];
   /** People its tasks can go to — the farm owner first. */
@@ -99,6 +108,8 @@ interface FormState extends PlanDraft {
   notes: string;
   /** The size it is picked at, when the crop has days to maturity for both; null = full size. */
   harvestSize: HarvestSize | null;
+  /** The seed lot it is sown from; null = not picked. */
+  seedId: string | null;
   /** Keep its sow / transplant / pull-out on the task list. */
   tasksOn: boolean;
   /** Who those tasks go to; empty = the farm owner. */
@@ -168,6 +179,7 @@ function blankForm(todayIso: string, defaults?: SheetDefaults): FormState {
     status: "planned",
     notes: "",
     harvestSize: null,
+    seedId: null,
     tasksOn: rememberedTasksOn(),
     taskPeople: [],
   };
@@ -209,6 +221,7 @@ function formFromPlanting(p: PlantingRow): FormState {
     status: (STATUS_CHOICES as string[]).includes(p.status ?? "") ? (p.status as PlantingStatus) : "planned",
     notes: p.notes ?? "",
     harvestSize: p.harvest_size ?? null,
+    seedId: p.seed_id ?? null,
     tasksOn: p.tasks_on === true,
     taskPeople: p.task_assignee_ids ?? [],
   };
@@ -230,6 +243,7 @@ function toPayload(f: FormState, locationReady: boolean): Record<string, unknown
     termination_date: f.termination_date || null,
     days_to_maturity: f.daysToMaturity || null,
     harvest_size: f.harvestSize,
+    seed_id: f.seedId,
     quantity: f.quantity === "" ? null : Number(f.quantity),
     quantity_unit: f.quantity_unit,
     location: f.area,
@@ -295,6 +309,9 @@ export function PlantingSheet({
   layout,
   findRows,
   rotations,
+  seedLots,
+  seedLog,
+  onSeedLogged,
   tasks,
   people,
   locationReady,
@@ -399,6 +416,8 @@ export function PlantingSheet({
         crop_name: item.name,
         item_id: item.id,
         category: plantingCategoryForItem(item.category),
+        // A lot of another crop cannot be the seed for this one.
+        seedId: f.item_id === item.id ? f.seedId : null,
       };
       // Only a brand-new planting takes the catalog's timing; an existing one keeps its dates.
       if (mode !== "new" || planting) return next;
@@ -423,6 +442,39 @@ export function PlantingSheet({
     if (!days) return;
     plan({ daysToMaturity: days }, "daysToMaturity");
     set({ harvestSize: size });
+  }
+
+  // ── Seed (build 5) ────────────────────────────────────────────────
+  /** Lots of this crop with seed in them, plus the one already picked even if it has run out. */
+  const lotsOfCrop = pickedItem
+    ? seedLots.filter((l) => l.itemId === pickedItem.id && ((l.onHand > 0 && l.status !== "exhausted" && l.status !== "discarded") || l.id === form.seedId))
+    : [];
+  /** The lot saved on the planting — the one a "mark sown" takes seed from. */
+  const savedLot = planting?.seed_id ? (seedLots.find((l) => l.id === planting.seed_id) ?? null) : null;
+  const lotUnit = savedLot ? seedUnit(savedLot.unit) : "";
+  /** Seeds this planting takes, when the crop's numbers and the planting's feet or plant count allow it. */
+  const seedsForPlanting = mode === "edit" && planting ? seedNeedFor(planting, pickedItem ?? null, layout).seeds : null;
+  const [seedUsed, setSeedUsed] = useState(() => (savedLot && seedUnit(savedLot.unit) === "seeds" && seedsForPlanting ? String(seedsForPlanting) : ""));
+  const [seedBusy, setSeedBusy] = useState(false);
+  const isSown = mode === "edit" && !!planting && !!planting.sow_date && !["planned", "cancelled"].includes(planting.status ?? "planned");
+  async function logSeed() {
+    if (!planting || !savedLot || !(Number(seedUsed) > 0)) return;
+    setSeedBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/seeds/${savedLot.id}/sowings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount_used: Number(seedUsed), planting_id: planting.id, sown_on: planting.sow_date }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.sowing?.id) throw new Error(json.error ?? NOT_SAVED);
+      onSeedLogged({ planting_id: planting.id, seed_id: savedLot.id, amount_used: Number(seedUsed), sown_on: planting.sow_date ?? todayIso });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't log the seed.");
+    } finally {
+      setSeedBusy(false);
+    }
   }
 
   // ── Size it from what the kitchen needs (build 20) ────────────────
@@ -517,7 +569,11 @@ export function PlantingSheet({
       const res = await fetch(`/api/plantings/${planting.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(applyMilestone(planting, next.kind, doneOn)),
+        body: JSON.stringify({
+          ...applyMilestone(planting, next.kind, doneOn),
+          // Sowing from a picked lot: the amount it took, in the lot's unit.
+          ...(next.kind === "sow" && savedLot && Number(seedUsed) > 0 ? { seed_used: Number(seedUsed) } : {}),
+        }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.data?.id) throw new Error(json.error ?? NOT_SAVED);
@@ -618,6 +674,27 @@ export function PlantingSheet({
                   Mark {MILESTONE_META[next.kind].doneLabel.toLowerCase()}
                 </button>
               </div>
+              {next.kind === "sow" && savedLot && (
+                <div className="flex items-end gap-2">
+                  <div className="w-32">
+                    <label className="form-label" htmlFor="pc-seed-used">Seed used ({lotUnit})</label>
+                    <input
+                      id="pc-seed-used"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="any"
+                      value={seedUsed}
+                      onChange={(e) => setSeedUsed(e.target.value)}
+                      placeholder="optional"
+                      className="input-field"
+                    />
+                  </div>
+                  <p className="flex-1 text-[11px] text-farm-muted leading-snug pb-1">
+                    Taken off {savedLot.variety ?? "the lot"} ({Number(savedLot.onHand.toFixed(2))} {lotUnit} on hand) when you mark it sown.
+                  </p>
+                </div>
+              )}
               <p className="text-[11px] text-farm-muted leading-snug">
                 If the date differs from the plan, every later date moves by the same number of days.
               </p>
@@ -676,6 +753,72 @@ export function PlantingSheet({
                 className="input-field"
               />
             </div>
+            {lotsOfCrop.length > 0 && (
+              <div>
+                <label className="form-label" htmlFor="pc-seed">
+                  Seed lot <span className="normal-case tracking-normal text-farm-muted">· optional</span>
+                </label>
+                <select
+                  id="pc-seed"
+                  value={form.seedId ?? ""}
+                  onChange={(e) => {
+                    const lot = lotsOfCrop.find((l) => l.id === e.target.value);
+                    // Picking a lot names the variety when none was typed.
+                    set({ seedId: lot?.id ?? null, ...(lot?.variety && !form.variety.trim() ? { variety: lot.variety } : {}) });
+                  }}
+                  className="input-field"
+                >
+                  <option value="">Not picked</option>
+                  {lotsOfCrop.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.variety ?? "Unnamed"} · {Number(l.onHand.toFixed(2))} {seedUnit(l.unit)}
+                      {l.packedForYear ? ` · packed ${l.packedForYear}` : ""}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-farm-muted leading-snug">
+                  With a lot picked, marking the sowing done takes the seed it used off that lot.
+                </p>
+              </div>
+            )}
+            {isSown && savedLot && (
+              <div className="rounded-xl border border-farm-dark/10 p-3 space-y-2">
+                {seedLog ? (
+                  <p className="text-sm text-farm-dark">
+                    Seed used: {Number(seedLog.amount_used.toFixed(2))} {lotUnit} of {savedLot.variety ?? "the lot"}
+                    <span className="text-farm-muted"> · logged for {shortDate(seedLog.sown_on)}</span>
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-sm text-farm-dark">No seed has been taken off {savedLot.variety ?? "the lot"} for this sowing.</p>
+                    <div className="flex items-end gap-2">
+                      <div className="w-32">
+                        <label className="form-label" htmlFor="pc-seed-log">Seed used ({lotUnit})</label>
+                        <input
+                          id="pc-seed-log"
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          step="any"
+                          value={seedUsed}
+                          onChange={(e) => setSeedUsed(e.target.value)}
+                          className="input-field"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={logSeed}
+                        disabled={seedBusy || !(Number(seedUsed) > 0)}
+                        className="min-h-[44px] px-3 rounded-md border border-pf-master-gold/30 text-sm text-farm-dark hover:bg-farm-cream inline-flex items-center gap-2 disabled:opacity-40"
+                      >
+                        {seedBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                        Log it
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </section>
 
           {/* Dates */}

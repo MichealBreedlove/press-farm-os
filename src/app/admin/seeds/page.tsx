@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect, notFound } from "next/navigation";
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { SEEDS_ENABLED } from "@/lib/constants";
@@ -53,6 +55,18 @@ export default async function AdminSeedsPage() {
       <GrowingTabs active="seeds" />
 
       <div className="px-4 py-4 max-w-3xl mx-auto">
+        <Link
+          href="/admin/seeds/order"
+          className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-farm-dark/5 bg-white px-4 py-3 shadow-sm hover:bg-farm-cream/40 min-h-[52px]"
+        >
+          <span>
+            <span className="block text-sm font-medium text-farm-dark">Seed order from the plan</span>
+            <span className="block text-[11px] text-farm-muted mt-0.5">
+              What the planned plantings on the Planting Calendar need, against what is on the shelf.
+            </span>
+          </span>
+          <ChevronRight className="w-4 h-4 text-farm-muted flex-shrink-0" aria-hidden="true" />
+        </Link>
         <SeedsClient
           seeds={seeds}
           stats={{ active: activeCount, low: lowCount, exhausted: exhaustedCount, oldSeed: oldSeedCount }}

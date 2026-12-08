@@ -1,6 +1,6 @@
 /** Shapes the server page hands to the planting calendar. */
 
-import type { GrowingDefaults, PlantingTaskInfo } from "@/lib/planting-calendar";
+import type { GrowingDefaults, PlantingSeedLog, PlantingTaskInfo } from "@/lib/planting-calendar";
 
 /** What a save of one or more plantings brings back besides the rows. */
 export interface SaveResult {
@@ -8,6 +8,10 @@ export interface SaveResult {
   tasks?: PlantingTaskInfo[];
   /** Set when the planting saved but its tasks did not. */
   tasksError?: string | null;
+  /** Set when something else the save should have done alongside could not be done (seed not taken off its lot). */
+  notice?: string | null;
+  /** The planting's entry in the seed log after a change of status; null = none. Absent = unchanged. */
+  seedLog?: PlantingSeedLog | null;
 }
 
 /** A catalog item, with the growing defaults (build 4) that pre-fill a new planting. */

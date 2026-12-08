@@ -132,3 +132,96 @@ describe("PATCH /api/plantings/[id]", () => {
     expect((await patch("p1", { farm_id: "nope" })).status).toBe(400);
   });
 });
+
+describe("seed used by a sowing (build 5)", () => {
+  const patch = (id: string, body: unknown) =>
+    PATCH(new Request(`http://test/api/plantings/${id}`, { method: "PATCH", body: JSON.stringify(body) }), {
+      params: Promise.resolve({ id }),
+    });
+  const RADISH = "33333333-3333-4333-8333-333333333333";
+  const LOT = "44444444-4444-4444-8444-444444444444";
+  const planting = (over: Record<string, unknown> = {}) => ({
+    id: "p1",
+    farm_id: "farm-1",
+    crop_name: "Radish",
+    item_id: RADISH,
+    seed_id: LOT,
+    status: "planned",
+    sow_date: "2026-12-21",
+    harvest_start: "2027-01-18",
+    harvest_end: "2027-02-01",
+    location_place: "farm",
+    location_quadrant: 1,
+    location_rows: "4-5",
+    bed_feet: 5,
+    season: 2026,
+    ...over,
+  });
+  const world = (lotUnit: string, over: Record<string, unknown> = {}, item: Record<string, unknown> = {}) =>
+    seed({
+      plantings: [planting(over)],
+      items: [{ id: RADISH, name: "Radish", seeds_per_row_ft: 24, seeds_per_cell: null, standard_tasks: [], ...item }],
+      seeds: [{ id: LOT, variety: "Cherry Belle", quantity_unit: lotUnit }],
+      seed_sowings: [],
+      farm_tasks: [],
+      farm_settings: [],
+    });
+
+  it("takes the amount given off the lot when the sowing is marked done — once", async () => {
+    const sb = world("packets");
+    const res = await patch("p1", { status: "planted", sow_date: "2026-12-22", seed_used: 0.5 });
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json.notice).toBeNull();
+    expect(json.seedLog).toMatchObject({ planting_id: "p1", seed_id: LOT, amount_used: 0.5, sown_on: "2026-12-22" });
+    expect(sb._data.seed_sowings).toHaveLength(1);
+
+    // A later step does not take seed again.
+    await patch("p1", { status: "harvesting" });
+    expect(sb._data.seed_sowings).toHaveLength(1);
+  });
+
+  it("works the amount out itself when the lot is counted in seeds", async () => {
+    const sb = world("seeds");
+    const json = await (await patch("p1", { status: "planted" })).json();
+    // 5 ft of each of 2 rows × 24 seeds a foot.
+    expect(sb._data.seed_sowings[0]).toMatchObject({ seed_id: LOT, planting_id: "p1", amount_used: 240, sown_on: "2026-12-21" });
+    expect(json.seedLog.amount_used).toBe(240);
+  });
+
+  it("says so instead of guessing when the amount is not known", async () => {
+    const sb = world("oz");
+    const json = await (await patch("p1", { status: "planted" })).json();
+    expect(sb._data.seed_sowings).toHaveLength(0);
+    expect(json.notice).toMatch(/no seed was taken off Cherry Belle/);
+    expect(json.seedLog).toBeNull();
+    // Same for a lot in seeds when the crop has no seeds per foot.
+    const sb2 = world("seeds", {}, { seeds_per_row_ft: null });
+    expect((await (await patch("p1", { status: "planted" })).json()).notice).toMatch(/not known/);
+    expect(sb2._data.seed_sowings).toHaveLength(0);
+  });
+
+  it("puts the seed back when the sowing is undone, and leaves entries logged by hand alone", async () => {
+    const sb = world("seeds");
+    await patch("p1", { status: "planted" });
+    (sb._data.seed_sowings as any[]).push({ id: "by-hand", seed_id: LOT, planting_id: "p1", amount_used: 10, sown_on: "2026-12-21", notes: "resow of the gaps" });
+    const json = await (await patch("p1", { status: "planned" })).json();
+    expect((sb._data.seed_sowings as any[]).map((s) => s.id)).toEqual(["by-hand"]);
+    expect(json.seedLog).toMatchObject({ amount_used: 10 });
+  });
+
+  it("does nothing for a planting with no lot, one bought in as plants, or a change that is not a sowing", async () => {
+    const none = world("seeds", { seed_id: null });
+    await patch("p1", { status: "planted" });
+    expect(none._data.seed_sowings).toHaveLength(0);
+
+    const plugs = world("seeds", { sow_date: null, transplant_date: "2027-01-10" });
+    await patch("p1", { status: "growing" });
+    expect(plugs._data.seed_sowings).toHaveLength(0);
+
+    const moved = world("seeds");
+    const json = await (await patch("p1", { harvest_end: "2027-02-08" })).json();
+    expect(moved._data.seed_sowings).toHaveLength(0);
+    expect(json).not.toHaveProperty("seedLog");
+  });
+});

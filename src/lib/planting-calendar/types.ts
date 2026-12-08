@@ -37,6 +37,8 @@ export interface PlantingRow {
   task_assignee_ids?: string[] | null;
   /** "baby" / "full" — the size it was planned to be picked at; null = full size. */
   harvest_size?: "baby" | "full" | null;
+  /** The seed lot it is sown from, when one was picked. */
+  seed_id?: string | null;
 }
 
 /** Where a planting is in its life on a given stretch of days. */

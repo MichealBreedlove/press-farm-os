@@ -32,7 +32,7 @@ export type PlantingSource = Pick<
   | "notes"
 > &
   Partial<
-    Pick<PlantingRecord, "bed_feet" | "location_place" | "location_quadrant" | "location_rows" | "tasks_on" | "task_assignee_ids" | "harvest_size">
+    Pick<PlantingRecord, "bed_feet" | "location_place" | "location_quadrant" | "location_rows" | "tasks_on" | "task_assignee_ids" | "harvest_size" | "seed_id">
   >;
 
 export function toPlantingRow(p: PlantingSource): PlantingRow {
@@ -61,5 +61,6 @@ export function toPlantingRow(p: PlantingSource): PlantingRow {
     tasks_on: p.tasks_on === true,
     task_assignee_ids: Array.isArray(p.task_assignee_ids) ? p.task_assignee_ids : [],
     harvest_size: p.harvest_size === "baby" ? "baby" : p.harvest_size === "full" ? "full" : null,
+    seed_id: p.seed_id ?? null,
   };
 }

@@ -43,9 +43,11 @@ import type {
   MilestoneKind,
   OrderedLine,
   PlantingFilter,
+  PlantingSeedLog,
   PlantingRow,
   PlantingTaskInfo,
   RowNote,
+  SeedLot,
 } from "@/lib/planting-calendar";
 import type { TaskPerson } from "@/lib/tasks/people";
 import { addDaysISO, cn } from "@/lib/utils";
@@ -93,6 +95,9 @@ interface Props {
   /** What the kitchens ordered of the calendar's crops lately, and the days that covers (build 19). */
   orders: OrderedLine[];
   ordersSpan: DateSpan;
+  /** Seed lots a planting can be sown from, and what plantings have taken from them (build 5). */
+  seedLots: SeedLot[];
+  seedLogs: PlantingSeedLog[];
   todayIso: string;
   /** First and last frost (MM-DD) for the band on the timelines. */
   frost: FrostDates;
@@ -176,6 +181,8 @@ export function PlantingCalendar({
   rowNotes,
   orders,
   ordersSpan,
+  seedLots,
+  seedLogs: initialSeedLogs,
   todayIso,
   frost: initialFrost,
   layout: initialLayout,
@@ -186,6 +193,12 @@ export function PlantingCalendar({
   const [items, setItems] = useState<CatalogItem[]>(initialItems);
   const [taskRows, setTaskRows] = useState<PlantingTaskInfo[]>(plantingTasks);
   const [notes, setNotes] = useState<RowNote[]>(rowNotes);
+  // The latest seed log entry of each planting (the list arrives newest first).
+  const [seedLogs, setSeedLogs] = useState<Record<string, PlantingSeedLog>>(() => {
+    const out: Record<string, PlantingSeedLog> = {};
+    for (const log of initialSeedLogs) out[log.planting_id] ??= log;
+    return out;
+  });
   const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState<PlantingFilter>(NO_FILTER);
   const [frost, setFrost] = useState<FrostDates>(initialFrost);
@@ -321,7 +334,22 @@ export function PlantingCalendar({
       const fresh = result.tasks;
       setTaskRows((prev) => [...prev.filter((t) => !ids.has(t.planting_id)), ...fresh]);
     }
-    setNotice(result?.tasksError ? `Saved — but ${result.tasksError.charAt(0).toLowerCase()}${result.tasksError.slice(1)} Save the planting again to retry.` : null);
+    // A change of status says what the seed log now holds for that planting.
+    if (result && "seedLog" in result && saved.length === 1 && saved[0]?.id) {
+      const id = saved[0].id;
+      const log = result.seedLog ?? null;
+      setSeedLogs((prev) => {
+        const next = { ...prev };
+        if (log) next[id] = log;
+        else delete next[id];
+        return next;
+      });
+    }
+    setNotice(
+      result?.tasksError
+        ? `Saved — but ${result.tasksError.charAt(0).toLowerCase()}${result.tasksError.slice(1)} Save the planting again to retry.`
+        : (result?.notice ?? null),
+    );
   };
 
   function handleSaved(saved: PlantingRow[], result?: SaveResult) {
@@ -775,6 +803,9 @@ export function PlantingCalendar({
           layout={layout}
           findRows={findRows}
           rotations={rotations}
+          seedLots={seedLots}
+          seedLog={sheet.mode === "edit" ? (seedLogs[sheet.planting.id] ?? null) : null}
+          onSeedLogged={(log) => setSeedLogs((prev) => ({ ...prev, [log.planting_id]: log }))}
           tasks={sheet.mode === "edit" ? (taskMap[sheet.planting.id] ?? []) : []}
           people={people}
           locationReady={locationReady}

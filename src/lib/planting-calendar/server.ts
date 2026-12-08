@@ -19,8 +19,10 @@ import { fetchAllRows } from "@/lib/fetch-all";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import type { Database, Json } from "@/types/database";
-import { applyMilestone, plantingCategoryForItem, plantingEvents } from "./compute";
-import { readStandardTasks, type StandardTask } from "./growing";
+import { STATUS_RANK, applyMilestone, plantingCategoryForItem, plantingEvents } from "./compute";
+import { growingFromItem, readStandardTasks, type StandardTask } from "./growing";
+import { parseFieldLayout } from "./layout";
+import { seedNeedFor, seedUnit, type PlantingSeedLog, type SeedLot } from "./seed-order";
 import { toPlantingRow } from "./row";
 import { sanitizePlantingInput } from "./sanitize";
 import type { OrderedLine } from "./supply";
@@ -225,17 +227,123 @@ export async function retirePlantingTasks(admin: AdminClient, plantingId: string
   if (error) console.error("[PLANTING] task retire failed", error);
 }
 
+// ── Seed used by a sowing (build 5) ──────────────────────────────────
+
+type PlantingRecord = Database["public"]["Tables"]["plantings"]["Row"];
+
+/** The note on a seed log entry the calendar wrote — the only entries it ever removes. */
+export const SEED_LOG_NOTE = "Logged from the Planting Calendar.";
+
+/**
+ * Keep the seed log in step with a planting that has a seed lot picked.
+ *
+ *  - It was planned and is now sown: the seed it took is logged against the
+ *    lot — the amount given (`seedUsed`), or, when the lot is counted in seeds
+ *    and the need can be worked out (feet × seeds per foot, cells × seeds per
+ *    cell), that. One entry per planting: a second sowing mark adds nothing.
+ *  - It was sown and is planned again (the mark was undone): the entry this
+ *    made is removed. Entries logged by hand on the seed's page are never
+ *    touched.
+ *
+ * Returns a line for the page when a lot is picked but nothing could be
+ * logged, so a deduction is never silently skipped. Never throws.
+ */
+export async function syncSeedLog(
+  admin: AdminClient,
+  statusBefore: string | null,
+  after: PlantingRecord,
+  seedUsed: number | null,
+): Promise<string | null> {
+  try {
+    const was = STATUS_RANK[statusBefore ?? "planned"] ?? 0;
+    const now = after.status === "cancelled" ? 0 : (STATUS_RANK[after.status ?? "planned"] ?? 0);
+    if (was >= 1 && now === 0) {
+      const { error } = await admin.from("seed_sowings").delete().eq("planting_id", after.id).eq("notes", SEED_LOG_NOTE);
+      if (error) console.error("[PLANTING] seed log removal failed", error);
+      return null;
+    }
+    // Plants bought in have no sowing to take seed.
+    if (!(was === 0 && now >= 1) || !after.seed_id || !after.sow_date) return null;
+
+    const { data: existing } = await admin.from("seed_sowings").select("id").eq("planting_id", after.id).limit(1);
+    if (existing && existing.length > 0) return null;
+    const { data: lot } = await admin.from("seeds").select("id, variety, quantity_unit").eq("id", after.seed_id).maybeSingle();
+    if (!lot) return null;
+
+    let amount = typeof seedUsed === "number" && Number.isFinite(seedUsed) && seedUsed > 0 ? seedUsed : null;
+    if (amount === null && seedUnit(lot.quantity_unit) === "seeds" && after.item_id) {
+      const [itemRes, layoutRes] = await Promise.all([
+        admin.from("items").select("seeds_per_row_ft, seeds_per_cell").eq("id", after.item_id).maybeSingle(),
+        admin.from("farm_settings").select("key, value").eq("key", "field_layout"),
+      ]);
+      if (itemRes.data) {
+        const need = seedNeedFor(toPlantingRow(after), growingFromItem(itemRes.data), parseFieldLayout(layoutRes.data?.[0]?.value));
+        amount = need.seeds;
+      }
+    }
+    if (amount === null) {
+      return `Sown — but no seed was taken off ${lot.variety}: how much it used is not known. Open the planting to enter it.`;
+    }
+    const { error } = await admin
+      .from("seed_sowings")
+      .insert({ seed_id: lot.id, planting_id: after.id, amount_used: amount, sown_on: after.sow_date, notes: SEED_LOG_NOTE });
+    if (error) {
+      console.error("[PLANTING] seed log failed", error);
+      return `Sown — but the seed used could not be taken off ${lot.variety}.`;
+    }
+    return null;
+  } catch (err) {
+    console.error("[PLANTING] syncSeedLog failed", err);
+    return null;
+  }
+}
+
+/** Seed on the shelf that a planting can be sown from: lots that are not used up or discarded. */
+export async function loadSeedLots(admin: AdminClient): Promise<SeedLot[]> {
+  const { data, error } = await admin
+    .from("seeds_with_on_hand")
+    .select("id, item_id, variety, on_hand, quantity_unit, status, packed_for_year")
+    .order("variety")
+    .limit(2000);
+  if (error) {
+    console.error("[PLANTING] seed lots read failed", error);
+    return [];
+  }
+  return (data ?? []).flatMap((s) =>
+    s.id
+      ? [{ id: s.id, itemId: s.item_id, variety: s.variety, onHand: Number(s.on_hand) || 0, unit: s.quantity_unit ?? "", status: s.status, packedForYear: s.packed_for_year }]
+      : [],
+  );
+}
+
+/** The seed log entries tied to plantings (or to one), newest first — the calendar shows the latest per planting. */
+export async function loadPlantingSeedLogs(admin: AdminClient, plantingId?: string): Promise<PlantingSeedLog[]> {
+  const base = admin.from("seed_sowings").select("planting_id, seed_id, amount_used, sown_on");
+  const { data, error } = await (plantingId ? base.eq("planting_id", plantingId) : base.not("planting_id", "is", null))
+    .order("sown_on", { ascending: false })
+    .limit(2000);
+  if (error) {
+    console.error("[PLANTING] seed log read failed", error);
+    return [];
+  }
+  return (data ?? []).flatMap((row) =>
+    row.planting_id ? [{ planting_id: row.planting_id, seed_id: row.seed_id, amount_used: Number(row.amount_used) || 0, sown_on: row.sown_on }] : [],
+  );
+}
+
 async function loadPlanting(admin: AdminClient, id: string) {
   const { data } = await admin.from("plantings").select("*").eq("id", id).maybeSingle();
   return data ?? null;
 }
 
 /** Save a change to a planting's dates / status through the same cleaner the API uses (it also keeps `season` right). */
-async function patchPlanting(admin: AdminClient, id: string, patch: Record<string, unknown>): Promise<boolean> {
+async function patchPlanting(admin: AdminClient, id: string, patch: Record<string, unknown>, statusBefore?: string | null): Promise<boolean> {
   const { values, error: invalid } = sanitizePlantingInput(patch, { partial: true });
   if (invalid || Object.keys(values).length === 0) return false;
-  const { error } = await admin.from("plantings").update(values as PlantingUpdate).eq("id", id);
+  const { data, error } = await admin.from("plantings").update(values as PlantingUpdate).eq("id", id).select().maybeSingle();
   if (error) console.error("[PLANTING] planting update failed", error);
+  // A sowing finished (or un-finished) from the task list takes its seed off the lot too.
+  if (!error && data && statusBefore !== undefined) await syncSeedLog(admin, statusBefore, data, null);
   return !error;
 }
 
@@ -273,7 +381,7 @@ export async function afterTaskCompleted(admin: AdminClient, farmId: string, tas
       const planting = toPlantingRow(row);
       const event = plantingEvents(planting).find((e) => e.kind === task.planting_step);
       if (event && !event.done) {
-        const saved = await patchPlanting(admin, planting.id, applyMilestone(planting, event.kind, today));
+        const saved = await patchPlanting(admin, planting.id, applyMilestone(planting, event.kind, today), planting.status);
         if (saved) {
           await admin
             .from("farm_tasks")
@@ -308,7 +416,7 @@ export async function afterTaskCompleted(admin: AdminClient, farmId: string, tas
       const planting = toPlantingRow(match);
       const ref: Record<string, unknown> = { ...asRecord(task.source_ref) };
       if (planting.status === "planned") {
-        const saved = await patchPlanting(admin, planting.id, applyMilestone(planting, "sow", today));
+        const saved = await patchPlanting(admin, planting.id, applyMilestone(planting, "sow", today), planting.status);
         if (saved) ref.before = snapshotPlanting(planting);
       }
       await admin.from("farm_tasks").update({ planting_id: planting.id, planting_step: "sow", source_ref: ref as Json }).eq("id", task.id);
@@ -373,7 +481,7 @@ export async function afterTaskReopened(admin: AdminClient, farmId: string, task
       }
       if (ref.made_planting !== true && isLatestStep(planting, "sow")) {
         // It was tied to a planting already on the calendar: put that one back and let go of it.
-        await patchPlanting(admin, planting.id, readSnapshot(ref) ?? { status: statusBeforeStep(planting, "sow") });
+        await patchPlanting(admin, planting.id, readSnapshot(ref) ?? { status: statusBeforeStep(planting, "sow") }, planting.status);
         const { before: _before, ...rest } = ref;
         await admin.from("farm_tasks").update({ planting_id: null, planting_step: null, source_ref: rest as Json }).eq("id", task.id);
         await syncPlantingTasks(admin, farmId, [planting.id], null);
@@ -383,7 +491,7 @@ export async function afterTaskReopened(admin: AdminClient, farmId: string, task
 
     const event = plantingEvents(planting).find((e) => e.kind === step);
     if (event?.done && isLatestStep(planting, step)) {
-      await patchPlanting(admin, planting.id, readSnapshot(ref) ?? { status: statusBeforeStep(planting, step) });
+      await patchPlanting(admin, planting.id, readSnapshot(ref) ?? { status: statusBeforeStep(planting, step) }, planting.status);
       if ("before" in ref) {
         const { before: _before, ...rest } = ref;
         await admin.from("farm_tasks").update({ source_ref: rest as Json }).eq("id", task.id);

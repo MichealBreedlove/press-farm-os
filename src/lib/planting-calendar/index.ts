@@ -10,6 +10,7 @@ export * from "./copy";
 export * from "./growing";
 export * from "./supply";
 export * from "./rotation";
+export * from "./seed-order";
 export { toPlantingRow } from "./row";
 export { MAX_PLANTING_BATCH, QUANTITY_UNITS, plantingRowsFromBatch, plantingRowsFromBody, sanitizePlantingInput } from "./sanitize";
 export type { PlantingValues, SanitizedPlanting } from "./sanitize";

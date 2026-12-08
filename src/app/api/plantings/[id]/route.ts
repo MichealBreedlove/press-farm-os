@@ -3,7 +3,7 @@ import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { sanitizePlantingInput } from "@/lib/planting-calendar";
-import { retirePlantingTasks, syncPlantingTasks } from "@/lib/planting-calendar/server";
+import { loadPlantingSeedLogs, retirePlantingTasks, syncPlantingTasks, syncSeedLog } from "@/lib/planting-calendar/server";
 import { resolveAssignees } from "@/lib/tasks/people";
 import type { Database } from "@/types/database";
 
@@ -13,8 +13,13 @@ type RowUpdate = Database["public"]["Tables"]["plantings"]["Update"];
  * PATCH /api/plantings/[id] — change any of a planting's fields (known columns only).
  *
  * Its tasks follow: a moved date moves the task, a step marked done finishes
- * it, turning `tasks_on` off retires them (`syncPlantingTasks`). Returns
- * `{ data, tasks, tasksError }`.
+ * it, turning `tasks_on` off retires them (`syncPlantingTasks`). A planting
+ * with a seed lot picked that goes from planned to sown takes its seed off
+ * the lot (`syncSeedLog`; `seed_used` in the body is the amount, in the lot's
+ * unit). Returns `{ data, tasks, tasksError, notice, seedLog }` — `notice`
+ * is set when something the save should have done alongside could not be
+ * done; `seedLog` (only when the status changed and a lot is picked) is the
+ * planting's entry in the seed log, or null.
  */
 export async function PATCH(
   request: Request,
@@ -35,6 +40,10 @@ export async function PATCH(
     const people = await resolveAssignees(admin, values.task_assignee_ids);
     if (!people.ok) return NextResponse.json({ error: "Pick people from the list for its tasks." }, { status: 400 });
   }
+  // Only a change of status can mark a sowing done or undo it. The status is
+  // copied out before the update so nothing later can change what "before" was.
+  const before = "status" in values ? (await admin.from("plantings").select("status").eq("id", id).maybeSingle()).data : null;
+  const statusChange = before ? { from: before.status ?? null } : null;
   const { data, error } = await admin
     .from("plantings")
     .update(values as RowUpdate)
@@ -43,8 +52,14 @@ export async function PATCH(
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const seedUsed = Number((body as { seed_used?: unknown } | null)?.seed_used);
+  const notice = statusChange
+    ? await syncSeedLog(admin, statusChange.from, data, Number.isFinite(seedUsed) && seedUsed > 0 ? seedUsed : null)
+    : null;
   const sync = await syncPlantingTasks(admin, data.farm_id, [data.id], auth.user.id);
-  return NextResponse.json({ data, tasks: sync.tasks, tasksError: sync.error });
+  // When the status changed, say what the seed log now holds for this planting (null = nothing).
+  const seedLog = statusChange && data.seed_id ? ((await loadPlantingSeedLogs(admin, data.id))[0] ?? null) : undefined;
+  return NextResponse.json({ data, tasks: sync.tasks, tasksError: sync.error, notice, seedLog });
 }
 
 /** DELETE /api/plantings/[id] — remove a planting. The open tasks the calendar made for it leave the task list. */
