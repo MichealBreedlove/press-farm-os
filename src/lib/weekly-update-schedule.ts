@@ -89,15 +89,18 @@ export function activeDelay(sendAfter: string | null | undefined, mondayISO: str
   return slots.slice(1).includes(sendAfter) ? sendAfter : null;
 }
 
-/** Cron fires can land a little early; treat a slot as reached this close. */
-const EARLY_TOLERANCE_MS = 10 * 60 * 1000;
-/** …and a little late. Slots are an hour apart, so −10/+50 is unambiguous. */
-const LATE_TOLERANCE_MS = 50 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 
-/** True when `nowMs` is the cron fire that belongs to `slotIso`. */
+/**
+ * True when `nowMs` is the cron fire that belongs to `slotIso`.
+ *
+ * Matched by UTC HOUR, not by minutes around the slot: on Vercel's Hobby plan
+ * (since 2026-12-11) a cron set for HH:30 runs anywhere from HH:00 to HH:59.
+ * Slots sit at :30 and vercel.json has one fire per UTC hour, so the fire in
+ * the slot's hour is its fire — at worst ~30 minutes before the slot's time.
+ */
 export function isSlotFire(nowMs: number, slotIso: string): boolean {
-  const slot = Date.parse(slotIso);
-  return nowMs >= slot - EARLY_TOLERANCE_MS && nowMs < slot + LATE_TOLERANCE_MS;
+  return Math.floor(nowMs / HOUR_MS) === Math.floor(Date.parse(slotIso) / HOUR_MS);
 }
 
 /** True when this fire is the default (3:30 PM) slot — the one run that

@@ -108,6 +108,17 @@ describe("weeklyUpdateCronDecision", () => {
     expect(weeklyUpdateCronDecision({ nowMs: at(d, 4), mondayISO: MON, sendAfter: d })).toBe("send");
     expect(weeklyUpdateCronDecision({ nowMs: at(slots[4]!), mondayISO: MON, sendAfter: d })).toBe("idle");
   });
+  it("Hobby plan: a fire anywhere in the slot's UTC hour sends, and only that one", () => {
+    // Vercel Hobby runs "30 23 * * 1" at any minute from 23:00 to 23:59.
+    expect(weeklyUpdateCronDecision({ nowMs: at("2026-12-07T23:00:00Z"), mondayISO: WINTER, sendAfter: null })).toBe("send");
+    expect(weeklyUpdateCronDecision({ nowMs: at("2026-12-07T23:59:00Z"), mondayISO: WINTER, sendAfter: null })).toBe("send");
+    expect(weeklyUpdateCronDecision({ nowMs: at("2026-12-07T22:59:00Z"), mondayISO: WINTER, sendAfter: null })).toBe("wait");
+    expect(weeklyUpdateCronDecision({ nowMs: at("2026-12-08T00:05:00Z"), mondayISO: WINTER, sendAfter: null })).toBe("idle");
+    const d = slots[3]!;
+    expect(weeklyUpdateCronDecision({ nowMs: at(d, -29), mondayISO: MON, sendAfter: d })).toBe("send");
+    expect(weeklyUpdateCronDecision({ nowMs: at(d, 29), mondayISO: MON, sendAfter: d })).toBe("send");
+    expect(weeklyUpdateCronDecision({ nowMs: at(d, -31), mondayISO: MON, sendAfter: d })).toBe("wait");
+  });
   it("a stale delay from last week doesn't hold this week's send", () => {
     const old = weeklyUpdateSendSlots("2026-09-21")[3]!;
     expect(weeklyUpdateCronDecision({ nowMs: at(slots[0]!), mondayISO: MON, sendAfter: old })).toBe("send");
