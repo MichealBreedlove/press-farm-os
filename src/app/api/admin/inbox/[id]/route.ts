@@ -21,7 +21,7 @@ type Action = (typeof VALID_ACTIONS)[number];
 
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
   const supabase = await createClient();
   const auth = await requireAdmin(supabase);
@@ -41,7 +41,7 @@ export async function PATCH(
     await (admin as any)
       .from("suggestions")
       .delete()
-      .eq("inbound_message_id", params.id)
+      .eq("inbound_message_id", (await params).id)
       .eq("source", "email_reply");
 
     const { error: updErr } = await (admin as any)
@@ -51,11 +51,11 @@ export async function PATCH(
         extraction_error: null,
         extracted_at: null,
       })
-      .eq("id", params.id);
+      .eq("id", (await params).id);
     if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
 
     // Block on extraction so the user sees the result on refresh.
-    await extractItemRequests({ inboundMessageId: params.id });
+    await extractItemRequests({ inboundMessageId: (await params).id });
     return NextResponse.json({ ok: true });
   }
 
@@ -65,7 +65,7 @@ export async function PATCH(
   const { error } = await (admin as any)
     .from("inbound_messages")
     .update({ status })
-    .eq("id", params.id);
+    .eq("id", (await params).id);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });

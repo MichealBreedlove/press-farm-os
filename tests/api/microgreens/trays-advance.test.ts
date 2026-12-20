@@ -26,7 +26,7 @@ describe("POST /api/microgreens/trays/:id/advance", () => {
     (createClient as any).mockResolvedValue(sb);
 
     const req = new Request("http://test/x", { method: "POST" });
-    const res = await POST(req, { params: { id: "t1" } });
+    const res = await POST(req, { params: Promise.resolve({ id: "t1" }) });
     expect(res.status).toBe(200);
     const tray = sb._data.microgreen_trays[0];
     expect(tray.status).toBe("light");

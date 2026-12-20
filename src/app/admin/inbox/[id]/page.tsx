@@ -46,7 +46,7 @@ function fallbackTextFromHtml(html: string): string {
     .trim();
 }
 
-export default async function InboxDetailPage({ params }: { params: { id: string } }) {
+export default async function InboxDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -60,7 +60,7 @@ export default async function InboxDetailPage({ params }: { params: { id: string
     .select(
       "id, from_email, from_name, to_email, subject, text_body, html_body, status, extraction_status, extraction_error, received_at, in_reply_to, matched_user_id, matched_restaurant_id",
     )
-    .eq("id", params.id)
+    .eq("id", (await params).id)
     .maybeSingle();
 
   if (error || !msgData) notFound();

@@ -8,10 +8,10 @@ import { CropForm } from "@/components/admin/microgreens/CropForm";
 // a second edit then started from the copy taken before the first one.
 export const dynamic = "force-dynamic";
 
-export default async function EditCropPage({ params }: { params: { id: string } }) {
+export default async function EditCropPage({ params }: { params: Promise<{ id: string }> }) {
   const admin = createAdminClient();
   const { data: crop } = await (admin as any)
-    .from("microgreen_crops").select("*").eq("id", params.id).maybeSingle();
+    .from("microgreen_crops").select("*").eq("id", (await params).id).maybeSingle();
   if (!crop) notFound();
 
   const { data: items } = await (admin as any)

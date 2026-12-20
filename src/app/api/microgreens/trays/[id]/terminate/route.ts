@@ -19,7 +19,7 @@ async function cropForTray(admin: any, trayId: string) {
 
 // Preview a distribution: how many deliveries exist in ?month=YYYY-MM for the
 // crop's farm. The dialog divides the value by this count client-side.
-export async function GET(req: Request, { params }: { params: { id: string } }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const supabase = await createClient();
   const auth = await requireAdmin(supabase);
   if (!auth.ok) return auth.response;
@@ -30,7 +30,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   }
 
   const admin = createAdminClient();
-  const { tray, crop } = await cropForTray(admin as any, params.id);
+  const { tray, crop } = await cropForTray(admin as any, (await params).id);
   if (!tray) return NextResponse.json({ error: "Tray not found" }, { status: 404 });
   if (!crop) return NextResponse.json({ error: "Crop not found for tray" }, { status: 404 });
 
@@ -49,7 +49,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   return NextResponse.json({ month, deliveries_count: count ?? 0 });
 }
 
-export async function POST(req: Request, { params }: { params: { id: string } }) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const supabase = await createClient();
   const auth = await requireAdmin(supabase);
   if (!auth.ok) return auth.response;
@@ -75,7 +75,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     const { data: summary, error } = await (admin as any).rpc(
       "terminate_tray_and_distribute",
       {
-        p_tray_id: params.id,
+        p_tray_id: (await params).id,
         p_target_month: `${target_month}-01`,
         p_value_override: value ?? null,
       },
@@ -92,7 +92,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       terminated_at: new Date().toISOString(),
       lost_reason: lost ? lost_reason : null,
     })
-    .eq("id", params.id)
+    .eq("id", (await params).id)
     .select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ tray: data });
@@ -101,14 +101,14 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 // Undo a distribution: removes the tray's distributed line items (delivery
 // totals recalc via trigger). The tray stays terminated and can be
 // re-distributed afterwards.
-export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const supabase = await createClient();
   const auth = await requireAdmin(supabase);
   if (!auth.ok) return auth.response;
 
   const admin = createAdminClient();
   const { data: removed, error } = await (admin as any).rpc("undo_tray_distribution", {
-    p_tray_id: params.id,
+    p_tray_id: (await params).id,
   });
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   return NextResponse.json({ removed: removed ?? 0 });
