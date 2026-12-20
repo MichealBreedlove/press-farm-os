@@ -6,38 +6,16 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { getItemImageUrl, isOptimizableImage } from "@/lib/flower-images";
 import { laneStyle } from "@/lib/lanes";
 import { isEventOnlyItem } from "@/lib/order-availability";
+import { buildReceiverLines, type ReceivingLine } from "@/lib/receiver-lines";
 import { cn, formatDateTimePacific } from "@/lib/utils";
 
-type Status = "ready" | "short" | "pending" | "extra";
-/** Which DB table backs a line — drives the check-line API call. */
-type LineKind = "order_item" | "delivery_item";
+type Status = ReceivingLine["status"];
 
-interface Line {
-  /** Composite map key: itemId__unit__size__color__variety. Differentiates rows
-   *  when a chef orders multiple sizes/colors/varieties of the same item. */
+interface Line extends ReceivingLine {
   lineKey: string;
-  itemId: string;
   itemName: string;
-  category: string;
-  unit: string;
-  /** Size descriptor (e.g. "Quarter", "Palm"). null when item has no sizes. */
-  sizeLabel: string | null;
-  /** Comma-separated colors selected ("red,blue"). null when none. */
-  colorKey: string | null;
-  /** Comma-separated varieties selected ("Genovese,Thai"). null when none. */
-  varietyKey: string | null;
   imageUrl: string | null;
   isEvent: boolean;
-  ordered: number;
-  delivered: number;
-  status: Status;
-  shortageReason: string | null;
-  /** Underlying DB row's primary id — the API target for the receiver check. */
-  dbId: string;
-  /** Which table dbId points at. */
-  kind: LineKind;
-  /** ISO timestamp when receiver checked this line, or null. */
-  receivedAt: string | null;
 }
 
 interface RestaurantBlock {
@@ -93,154 +71,18 @@ export function ReceiverClient({ selectedDate, dates, restaurants, orders, deliv
     for (const r of restaurants) {
       const order = orders.find((o: any) => o.restaurant_id === r.id);
       const delivery = deliveries.find((d: any) => d.restaurant_id === r.id);
-      const lines = new Map<string, Line>();
+      const allLines = buildReceiverLines(order?.order_items ?? [], delivery?.delivery_items ?? [])
+        .map((line): Line => ({
+          ...line,
+          // Once the delivery is logged, an unfilled order line is short.
+          status: delivery && line.status === "pending" ? "short" : line.status,
+          lineKey: `${line.kind}:${line.dbId}`,
+          itemName: line.item.name,
+          imageUrl: getItemImageUrl(line.item),
+          isEvent: isEventOnlyItem(line.item),
+        }));
 
-      // Composite key — keep multiple sizes/colors/varieties of the same item
-      // visible as separate rows.
-      const buildKey = (
-        itemId: string,
-        unit: string,
-        size: string | null,
-        color: string | null,
-        variety: string | null,
-      ) => `${itemId}__${unit}__${size ?? ""}__${color ?? ""}__${variety ?? ""}`;
-
-      // Pass 1 — record every ordered item
-      for (const oi of order?.order_items ?? []) {
-        const item = oi.availability_items?.items;
-        if (!item) continue;
-        // Prefer the chef's chosen unit; fall back to the item's first
-        // declared unit for legacy rows where unit_type is null.
-        const unit =
-          (oi.unit_type ?? "").toString().toUpperCase() ||
-          (String(item.unit_type ?? "").split(",")[0]?.trim().toUpperCase() ?? "");
-        const sizeLabel: string | null = oi.size_label ?? null;
-        const colorKey: string | null = oi.color_key ?? null;
-        const varietyKey: string | null = oi.variety_key ?? null;
-        const key = buildKey(item.id, unit, sizeLabel, colorKey, varietyKey);
-        const ordered = Number(oi.quantity_requested ?? 0);
-        const isShortedFlag = Boolean(oi.is_shorted);
-        const fulfilled = oi.quantity_fulfilled != null ? Number(oi.quantity_fulfilled) : null;
-        lines.set(key, {
-          lineKey: key,
-          itemId: item.id,
-          itemName: item.name,
-          category: item.category,
-          unit,
-          sizeLabel,
-          colorKey,
-          varietyKey,
-          imageUrl: getItemImageUrl({ name: item.name, image_url: item.image_url }),
-          isEvent: isEventOnlyItem(item),
-          ordered,
-          delivered: fulfilled ?? 0,
-          status: isShortedFlag ? "short" : "pending",
-          shortageReason: oi.shortage_reason ?? null,
-          dbId: oi.id,
-          kind: "order_item",
-          receivedAt: oi.received_at ?? null,
-        });
-      }
-
-      // Pass 2 — overlay deliveries. Deliveries now carry size_label
-      // (migration 050), so a delivery line is credited straight to the
-      // matching (item, unit, size) order line. Legacy / size-less rows have
-      // no size and get pooled across the item+unit's ordered sizes, then
-      // distributed below — historical data keeps reconciling.
-      const deliveredPool = new Map<string, number>(); // `${itemId}__${unit}` -> unmatched qty
-      const norm = (s: string | null | undefined) => (s ?? "").toString().trim().toLowerCase();
-
-      for (const di of delivery?.delivery_items ?? []) {
-        const item = di.items;
-        if (!item) continue;
-        const unit = String(di.unit ?? item.unit_type ?? "").split(",")[0]?.trim().toUpperCase() ?? "";
-        const delivered = Number(di.quantity ?? 0);
-        const size = norm(di.size_label);
-        const groupKey = `${item.id}__${unit}`;
-
-        const groupLines = Array.from(lines.values()).filter(
-          (l) => l.kind === "order_item" && l.itemId === item.id && l.unit === unit,
-        );
-
-        if (groupLines.length === 0) {
-          // Delivered but never ordered → extra. Sum repeated lines for the
-          // same item+unit; there's no order_item to attach the check to.
-          const extraKey = buildKey(item.id, unit, null, null, null);
-          const extra = lines.get(extraKey);
-          if (extra && extra.kind === "delivery_item") {
-            extra.delivered += delivered;
-          } else {
-            lines.set(extraKey, {
-              lineKey: extraKey,
-              itemId: item.id,
-              itemName: item.name,
-              category: item.category,
-              unit,
-              sizeLabel: di.size_label ?? null,
-              colorKey: null,
-              varietyKey: null,
-              imageUrl: getItemImageUrl({ name: item.name, image_url: item.image_url }),
-              isEvent: isEventOnlyItem(item),
-              ordered: 0,
-              delivered,
-              status: "extra",
-              shortageReason: null,
-              dbId: di.id,
-              kind: "delivery_item",
-              receivedAt: di.received_at ?? null,
-            });
-          }
-          continue;
-        }
-
-        // Credit an exact size match when the farm logged one; otherwise pool
-        // the quantity across the item+unit group.
-        const exact = size ? groupLines.find((l) => norm(l.sizeLabel) === size) : undefined;
-        if (exact) {
-          exact.delivered += delivered;
-        } else {
-          deliveredPool.set(groupKey, (deliveredPool.get(groupKey) ?? 0) + delivered);
-        }
-      }
-
-      // Distribute each size-less pool across its group's unmet need, biggest
-      // shortfall first; the last line absorbs any surplus so over-delivery
-      // still reads ready.
-      for (const [groupKey, pooled] of deliveredPool) {
-        const splitAt = groupKey.lastIndexOf("__");
-        const itemId = groupKey.slice(0, splitAt);
-        const unit = groupKey.slice(splitAt + 2);
-        const group = Array.from(lines.values())
-          .filter((l) => l.kind === "order_item" && l.itemId === itemId && l.unit === unit)
-          .sort((a, b) => (b.ordered - b.delivered) - (a.ordered - a.delivered));
-
-        let remaining = pooled;
-        group.forEach((line, idx) => {
-          const need = Math.max(0, line.ordered - line.delivered);
-          const give = idx === group.length - 1 ? remaining : Math.min(remaining, need);
-          line.delivered += give;
-          remaining -= give;
-        });
-      }
-
-      // Final status. "Pending" means the farm hasn't logged this
-      // restaurant's delivery yet; once a delivery row exists an ordered line
-      // is ready (covered) or short (partial / didn't arrive). An admin-flagged
-      // shortage from pass 1 stays short even with no delivery row.
-      const hasDeliveryRow = Boolean(delivery);
-      for (const line of lines.values()) {
-        if (line.kind !== "order_item") continue;
-        if (line.ordered > 0 && line.delivered >= line.ordered) {
-          line.status = "ready";
-          line.shortageReason = null;
-        } else if (line.delivered > 0 || hasDeliveryRow) {
-          line.status = "short";
-        } else if (line.status !== "short") {
-          line.status = "pending";
-        }
-      }
-
-      const allLines = Array.from(lines.values()).sort((a, b) => {
+      allLines.sort((a, b) => {
         if (STATUS_META[a.status].sortOrder !== STATUS_META[b.status].sortOrder) {
           return STATUS_META[a.status].sortOrder - STATUS_META[b.status].sortOrder;
         }

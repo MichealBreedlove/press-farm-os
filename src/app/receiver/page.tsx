@@ -78,7 +78,7 @@ export default async function ReceiverPage({ searchParams }: Props) {
     .select(`
       id, restaurant_id, delivery_date, status, freeform_notes,
       order_items (
-        id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason,
+        id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, picked_at,
         unit_type, size_label, color_key, variety_key, received_at,
         availability_item_id,
         availability_items (
@@ -95,7 +95,7 @@ export default async function ReceiverPage({ searchParams }: Props) {
     .select(`
       id, restaurant_id, delivery_date, status, total_value, closed_at, closed_by_name,
       delivery_items (
-        id, item_id, quantity, unit, unit_price, line_total, received_at, size_label,
+        id, item_id, quantity, unit, unit_price, line_total, received_at, size_label, is_bonus,
         items ( id, name, category, unit_type, image_url, is_event_item, show_in_regular_menu )
       )
     `)
