@@ -250,6 +250,49 @@ export default async function AdminDashboardPage() {
 
       <div className="px-4 py-6 space-y-8 max-w-3xl mx-auto">
 
+        {/* AT A GLANCE — KPI tiles */}
+        <section>
+          <div className="flex items-center justify-between mb-3">
+            <p className="section-eyebrow with-flower text-farm-muted">{monthName} at a glance</p>
+            <RefreshButton />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {(() => {
+              const [revFlower, expFlower, pendFlower, labFlower] = pickKpiFlowers();
+              return (
+                <>
+                  <Link href={`/admin/deliveries?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
+                    <img src={`/assets/pressfarm/flowers/${revFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <p className="text-xs text-farm-muted relative">{monthName} Revenue</p>
+                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{formatCurrencyWhole(monthRevenue)}</p>
+                    <p className="text-[10px] text-farm-muted mt-1 relative">{(monthDeliveries ?? []).length} deliveries</p>
+                  </Link>
+                  <Link href={`/admin/expenses?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
+                    <img src={`/assets/pressfarm/flowers/${expFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <p className="text-xs text-farm-muted relative">{monthName} Expenses</p>
+                    <p className="text-2xl font-bold text-pf-master-orange mt-1 relative">{formatCurrencyWhole(monthExpenseTotal)}</p>
+                    <p className="text-[10px] text-farm-muted mt-1 relative">{(monthExpenses ?? []).length} entries</p>
+                  </Link>
+                  <Link href="/admin/orders?view=pending" className="card-interactive p-4 relative overflow-hidden">
+                    <img src={`/assets/pressfarm/flowers/${pendFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <p className="text-xs text-farm-muted relative">Pending Orders</p>
+                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{orderCountError ? "—" : pendingTotal}</p>
+                    <p className="text-[10px] text-farm-muted mt-1 relative">one per delivery date</p>
+                  </Link>
+                  <Link href={`/admin/expenses/receipts?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
+                    <img src={`/assets/pressfarm/flowers/${labFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <p className="text-xs text-farm-muted relative">{monthName} Receipts</p>
+                    <p className="text-2xl font-bold text-pf-master-violet mt-1 relative">{receiptsAttached}</p>
+                    <p className="text-[10px] text-farm-muted mt-1 relative">
+                      {receiptMonth?.sent ? "sent to purchasing" : `attached · ${receiptsGoing} going to purchasing`}
+                    </p>
+                  </Link>
+                </>
+              );
+            })()}
+          </div>
+        </section>
+
         {/* Today's tasks widget — operational pulse. Always visible (empty
             state when there's nothing due). Links to /admin/tasks. */}
         <TodayWidget
@@ -337,49 +380,6 @@ export default async function AdminDashboardPage() {
             </div>
           </section>
         )}
-
-        {/* AT A GLANCE — KPI tiles */}
-        <section>
-          <div className="flex items-center justify-between mb-3">
-            <p className="section-eyebrow with-flower text-farm-muted">{monthName} at a glance</p>
-            <RefreshButton />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            {(() => {
-              const [revFlower, expFlower, pendFlower, labFlower] = pickKpiFlowers();
-              return (
-                <>
-                  <Link href={`/admin/deliveries?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${revFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
-                    <p className="text-xs text-farm-muted relative">{monthName} Revenue</p>
-                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{formatCurrencyWhole(monthRevenue)}</p>
-                    <p className="text-[10px] text-farm-muted mt-1 relative">{(monthDeliveries ?? []).length} deliveries</p>
-                  </Link>
-                  <Link href={`/admin/expenses?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${expFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
-                    <p className="text-xs text-farm-muted relative">{monthName} Expenses</p>
-                    <p className="text-2xl font-bold text-pf-master-orange mt-1 relative">{formatCurrencyWhole(monthExpenseTotal)}</p>
-                    <p className="text-[10px] text-farm-muted mt-1 relative">{(monthExpenses ?? []).length} entries</p>
-                  </Link>
-                  <Link href="/admin/orders?view=pending" className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${pendFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
-                    <p className="text-xs text-farm-muted relative">Pending Orders</p>
-                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{orderCountError ? "—" : pendingTotal}</p>
-                    <p className="text-[10px] text-farm-muted mt-1 relative">one per delivery date</p>
-                  </Link>
-                  <Link href={`/admin/expenses/receipts?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${labFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
-                    <p className="text-xs text-farm-muted relative">{monthName} Receipts</p>
-                    <p className="text-2xl font-bold text-pf-master-violet mt-1 relative">{receiptsAttached}</p>
-                    <p className="text-[10px] text-farm-muted mt-1 relative">
-                      {receiptMonth?.sent ? "sent to purchasing" : `attached · ${receiptsGoing} going to purchasing`}
-                    </p>
-                  </Link>
-                </>
-              );
-            })()}
-          </div>
-        </section>
 
         {/* Footer signature */}
         <footer className="pt-8 text-center">
