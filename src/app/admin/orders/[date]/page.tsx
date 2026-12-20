@@ -196,7 +196,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
       <div className="print:hidden">
         <EditorialHero
           eyebrow={formatDeliveryDate(date)}
-          title="Order Detail"
+          title="Harvest & Packing"
           subtitle={`${orders.length} restaurant${orders.length !== 1 ? "s" : ""} ordering for this date`}
           flower="squash-blossom"
           backHref="/admin/orders"
@@ -222,8 +222,8 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         {harvestItemCount > 0 && (
           <>
           <div className="print:hidden">
-            <h2 className="text-xl font-semibold text-farm-dark">1. Harvest the total</h2>
-            <p className="text-sm text-farm-muted">Gather the total quantity for each item. The restaurant amounts show how to divide it when packing.</p>
+            <h2 className="text-xl font-semibold text-farm-dark">Harvest checklist</h2>
+            <p className="text-sm text-farm-muted">Gather each crop once. Use the kitchen allocations to split the harvest; record picked quantities and shortages in packing below.</p>
           </div>
           <HarvestGrid
             restaurants={restaurantsInPlay}
@@ -240,8 +240,8 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         <div className="print:hidden space-y-6">
         {orders.length > 0 && (
           <div>
-            <h2 className="text-xl font-semibold text-farm-dark">2. Pack by restaurant</h2>
-            <p className="text-sm text-farm-muted">Check off items as you pack each kitchen&apos;s portion. Record a shortage or an extra here before sending to receiving.</p>
+            <h2 className="text-xl font-semibold text-farm-dark">Pack & record delivery</h2>
+            <p className="text-sm text-farm-muted">Pack each kitchen separately. Record shortages or extras, then send to receiving when ready.</p>
           </div>
         )}
         {/* Empty-receiver banner — shown only when there are orders to pick

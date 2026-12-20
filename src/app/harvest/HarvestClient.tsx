@@ -11,7 +11,6 @@ import { cn } from "@/lib/utils";
 import { HarvestGrid } from "@/app/admin/orders/[date]/HarvestGrid";
 import {
   harvestRowKey,
-  isRowResolved,
   type HarvestGridRow,
   type HarvestGridCategory,
   type HarvestGridContainer,
@@ -87,6 +86,7 @@ export function HarvestClient({
   meId,
 }: Props) {
   const [tab, setTab] = useState<PortalTab>(initialTab);
+  const [openOnly, setOpenOnly] = useState(false);
   // Badge = what THIS person has to do now (theirs + anyone's).
   const myOpenCount = todayTasks.filter((x) => isForPerson(x.assignee_ids, meId)).length;
   function pickTab(next: PortalTab) {
@@ -161,8 +161,6 @@ export function HarvestClient({
     }),
   }));
 
-  const allRows = displayCategories.flatMap((c) => c.rows);
-  const doneRows = allRows.filter(isRowResolved).length;
 
   // Re-label containers + categories for the active language. The server
   // sends English labels (shared with the admin page); Spanish re-derives
@@ -276,22 +274,27 @@ export function HarvestClient({
           </div>
         ) : (
           <>
-            <div className="space-y-1">
-              <p className="text-sm text-farm-muted">
-                <span className="font-bold text-farm-dark">{itemCount}</span> {t.itemsToPick}
-                {" · "}
-                <span className="font-bold text-farm-dark">{orderable.length}</span> {t.restaurantsOrdering}
-              </p>
-              <p className={cn("text-sm font-semibold", doneRows === allRows.length && allRows.length > 0 ? "text-farm-green" : "text-farm-dark")}>
-                {doneRows === allRows.length && allRows.length > 0
-                  ? t.allHarvested
-                  : `${doneRows}/${allRows.length} ${t.harvestedCount}`}
-              </p>
-              <p className="text-xs text-farm-muted">{t.tapToMark}</p>
-              {toggleError && <p className="text-xs text-red-700">{toggleError}</p>}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-farm-muted">
+                  <span className="font-bold text-farm-dark">{orderable.length}</span> {t.restaurantsOrdering}
+                </p>
+                <div className="inline-flex rounded-xl border border-farm-dark/15 bg-white p-1" role="group" aria-label={lang === "es" ? "Mostrar cultivos" : "Show harvest items"}>
+                  {([false, true] as const).map(value => (
+                    <button key={String(value)} type="button" aria-pressed={openOnly === value} onClick={() => setOpenOnly(value)}
+                      className={cn("min-h-[44px] px-3 rounded-lg text-sm font-semibold", openOnly === value ? "bg-farm-green text-white" : "text-farm-dark")}>
+                      {value ? (lang === "es" ? "Pendientes" : "To do") : (lang === "es" ? "Todos" : "All items")}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-sm text-farm-muted">{lang === "es" ? "Coseche la cantidad total y separe la porción de cada cocina. Marque el producto cuando termine." : "Gather the total quantity, divide it by kitchen, then mark the item picked."}</p>
+              {toggleError && <p role="alert" className="text-sm font-medium text-red-700">{toggleError}</p>}
             </div>
 
             <HarvestGrid
+              lang={lang}
+              openOnly={openOnly}
               restaurants={restaurants}
               categories={displayCategories}
               containers={localizedContainers}
