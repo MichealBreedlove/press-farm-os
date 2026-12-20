@@ -130,6 +130,7 @@ export function harvestRestaurantOrder(name: string): number {
  * size, variety, color) sum together.
  */
 export function aggregateHarvest(orders: HarvestOrder[]): HarvestAggregate {
+  orders = orders.filter((order) => order.status !== "cancelled" && order.status !== "draft");
   const restaurantsInPlay: { id: string; name: string }[] = [];
   const seenRestaurantIds = new Set<string>();
   for (const o of orders) {

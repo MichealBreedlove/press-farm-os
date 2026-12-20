@@ -54,7 +54,10 @@ export async function POST(request: Request) {
   // the admin sees why. (Before 2026-10-27 a failed insert logged a line,
   // returned 0 and the day closed anyway — review §1.4.)
   const mat = await materializeDeliveryItems(admin, date);
-  if (mat.failed) {
+  if (mat.conflict) {
+      return NextResponse.json({ error: "Picked quantities exceed an existing delivery log. Update the affected delivery quantities or record a shortage before trying again." }, { status: 409 });
+    }
+    if (mat.failed) {
     console.error(`[send-to-receiver] delivery materialization failed for ${date}:`, mat.error);
     return NextResponse.json(
       {

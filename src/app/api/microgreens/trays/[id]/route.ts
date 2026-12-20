@@ -3,21 +3,21 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/api-auth";
 
-export async function GET(_req: Request, { params }: { params: { id: string } }) {
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdmin(await createClient());
   if (!auth.ok) return auth.response;
   const admin = createAdminClient();
   const { data, error } = await (admin as any)
     .from("microgreen_trays")
     .select("*, batch:microgreen_batches(*, crop:microgreen_crops(*))")
-    .eq("id", params.id)
+    .eq("id", (await params).id)
     .maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json({ tray: data });
 }
 
-export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdmin(await createClient());
   if (!auth.ok) return auth.response;
   const body = await req.json();
@@ -30,13 +30,13 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const { data, error } = await (admin as any)
     .from("microgreen_trays")
     .update(safe)
-    .eq("id", params.id)
+    .eq("id", (await params).id)
     .select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ tray: data });
 }
 
-export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAdmin(await createClient());
   if (!auth.ok) return auth.response;
 
@@ -46,7 +46,7 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
   const { data: harvests, error: countErr } = await (admin as any)
     .from("microgreen_harvests")
     .select("id")
-    .eq("tray_id", params.id)
+    .eq("tray_id", (await params).id)
     .limit(1);
   if (countErr) return NextResponse.json({ error: countErr.message }, { status: 500 });
   if ((harvests ?? []).length > 0) {
@@ -61,7 +61,7 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
   const { data: distributed, error: distErr } = await (admin as any)
     .from("delivery_items")
     .select("id")
-    .eq("source_tray_id", params.id)
+    .eq("source_tray_id", (await params).id)
     .limit(1);
   if (distErr) return NextResponse.json({ error: distErr.message }, { status: 500 });
   if ((distributed ?? []).length > 0) {
@@ -72,7 +72,7 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
   }
 
   const { error } = await (admin as any)
-    .from("microgreen_trays").delete().eq("id", params.id);
+    .from("microgreen_trays").delete().eq("id", (await params).id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

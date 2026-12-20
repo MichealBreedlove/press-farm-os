@@ -7,7 +7,8 @@ import { monthBounds, monthName, RECEIPT_EARLY_REMINDER_DAYS } from "@/lib/recei
 
 export interface TodayInputs {
   today: string; // YYYY-MM-DD, Pacific
-  pendingOrders: number;
+  /** Distinct delivery days with a newly submitted chef order. */
+  pendingOrders: { today: number; overdue: number; upcoming: number };
   nextDeliveryDate: string | null;
   /** Open recurring sowings due within a week (or late) — not on the calendar until confirmed. */
   sowingsToConfirm: number;
@@ -19,13 +20,29 @@ export interface TodayInputs {
 }
 
 export interface TodayLine {
-  key: "orders" | "sowings" | "ready" | "replies" | "receipts";
+  key: "orders" | "overdue-orders" | "upcoming-orders" | "sowings" | "ready" | "replies" | "receipts";
   text: string;
   href: string;
   tone: "normal" | "warn";
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * A farm order is one delivery day, even when several kitchens or event
+ * submissions share it. Only submitted rows need a new farm handoff.
+ * In-progress rows have already been sent to receiving.
+ */
+export function pendingOrderDays(rows: readonly { delivery_date: string; status: string }[], today: string) {
+  const dates = new Set(rows.filter(row => row.status === "submitted" && row.delivery_date).map(row => row.delivery_date));
+  const counts = { today: 0, overdue: 0, upcoming: 0 };
+  for (const date of dates) {
+    if (date === today) counts.today++;
+    else if (date < today) counts.overdue++;
+    else counts.upcoming++;
+  }
+  return counts;
+}
 
 /** Days from `date` to the last day of its month (0 on the last day). */
 export function daysToMonthEnd(date: string): number {
@@ -34,13 +51,17 @@ export function daysToMonthEnd(date: string): number {
 
 export function todayLines(i: TodayInputs): TodayLine[] {
   const lines: TodayLine[] = [];
-  if (i.pendingOrders > 0) {
-    lines.push({
-      key: "orders",
-      text: `${plural(i.pendingOrders, "order", "orders")} to pick and pack`,
-      href: i.nextDeliveryDate ? `/admin/orders/${i.nextDeliveryDate}` : "/admin/orders",
-      tone: "normal",
-    });
+  if (i.pendingOrders.overdue > 0) {
+    lines.push({ key: "overdue-orders", text: `${plural(i.pendingOrders.overdue, "overdue order", "overdue orders")}`,
+      href: "/admin/orders?view=pending&when=overdue", tone: "warn" });
+  }
+  if (i.pendingOrders.today > 0) {
+    lines.push({ key: "orders", text: `${plural(i.pendingOrders.today, "order", "orders")} to pick and pack today`,
+      href: `/admin/orders/${i.today}`, tone: "normal" });
+  }
+  if (i.pendingOrders.upcoming > 0) {
+    lines.push({ key: "upcoming-orders", text: `${plural(i.pendingOrders.upcoming, "upcoming order", "upcoming orders")}`,
+      href: "/admin/orders?view=pending&when=upcoming", tone: "normal" });
   }
   if (i.sowingsToConfirm > 0) {
     lines.push({

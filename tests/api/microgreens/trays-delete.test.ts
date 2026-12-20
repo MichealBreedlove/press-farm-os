@@ -21,7 +21,7 @@ describe("DELETE /api/microgreens/trays/[id]", () => {
     (createClient as any).mockResolvedValue(sb);
 
     const req = new Request("http://test/api/microgreens/trays/t1", { method: "DELETE" });
-    const res = await DELETE(req, { params: { id: "t1" } });
+    const res = await DELETE(req, { params: Promise.resolve({ id: "t1" }) });
 
     expect(res.status).toBe(200);
     expect(sb._data.microgreen_trays).toHaveLength(0);
@@ -37,7 +37,7 @@ describe("DELETE /api/microgreens/trays/[id]", () => {
     (createClient as any).mockResolvedValue(sb);
 
     const req = new Request("http://test/api/microgreens/trays/t1", { method: "DELETE" });
-    const res = await DELETE(req, { params: { id: "t1" } });
+    const res = await DELETE(req, { params: Promise.resolve({ id: "t1" }) });
     const body = await res.json();
 
     expect(res.status).toBe(409);
@@ -52,7 +52,7 @@ describe("DELETE /api/microgreens/trays/[id]", () => {
     (createClient as any).mockResolvedValue(sb);
 
     const req = new Request("http://test/api/microgreens/trays/t1", { method: "DELETE" });
-    const res = await DELETE(req, { params: { id: "t1" } });
+    const res = await DELETE(req, { params: Promise.resolve({ id: "t1" }) });
     expect(res.status).toBe(401);
   });
 
@@ -62,7 +62,7 @@ describe("DELETE /api/microgreens/trays/[id]", () => {
     (createClient as any).mockResolvedValue(sb);
 
     const req = new Request("http://test/api/microgreens/trays/t1", { method: "DELETE" });
-    const res = await DELETE(req, { params: { id: "t1" } });
+    const res = await DELETE(req, { params: Promise.resolve({ id: "t1" }) });
     expect(res.status).toBe(403);
   });
 });

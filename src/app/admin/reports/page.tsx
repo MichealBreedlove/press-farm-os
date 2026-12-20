@@ -2,13 +2,13 @@ import { ReportTabs } from "@/components/admin/ReportTabs";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
-import dynamic from "next/dynamic";
+import ReportsDashboard from "./ReportsClient";
 import { PrintButton } from "@/components/shared/PrintButton";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { rollupByMonth } from "@/lib/reports/aggregate";
 import { todayPacific } from "@/lib/utils";
 
-const ReportsDashboard = dynamic(() => import("./ReportsDashboard"), { ssr: false });
+
 
 export default async function AdminReportsPage() {
   const supabase = await createClient();

@@ -56,6 +56,7 @@ export interface ExistingDeliveryItem {
   item_id: string;
   unit: string | null;
   size_label: string | null;
+  quantity?: number | string | null;
 }
 
 /** A deliveries row to create (one per restaurant that has resolved lines but no delivery yet). */
@@ -88,6 +89,7 @@ export type SkipReason =
   | "invalid_unit"
   | "legacy_sizeless_row" // a size-less row already covers this item+unit
   | "zero_quantity"
+  | "quantity_conflict" // resolved picks exceed existing log; operator must reconcile
   | "already_in_db" // (delivery, item, unit, size) row exists — never overwrite
   | "merged" // folded into a pending row of this batch (same key, same price)
   | "price_mismatch_first_wins"; // same key pending at a different price — dropped
@@ -169,6 +171,8 @@ export function planDeliveryRows(input: PlanDeliveryRowsInput): DeliveryPlan {
   // Existing rows: exact keys per delivery + item+unit groups that already
   // have a size-less row.
   const existingKeysByDelivery = new Map<string, Set<string>>();
+  const existingQty = new Map<string, number>();
+  const expectedQty = new Map<string, { total: number; lines: SkippedLine[] }>();
   const sizelessGroupByDelivery = new Map<string, Set<string>>();
   for (const l of existingDeliveryItems) {
     // Only an explicit addition can coexist with the ordered crop. A manual
@@ -179,7 +183,12 @@ export function planDeliveryRows(input: PlanDeliveryRowsInput): DeliveryPlan {
       set = new Set<string>();
       existingKeysByDelivery.set(l.delivery_id, set);
     }
-    set.add(dedupKey(l.item_id, l.unit ?? "", l.size_label));
+    const key = dedupKey(l.item_id, l.unit ?? "", l.size_label);
+    set.add(key);
+    const fullKey = `${l.delivery_id}|${key}`;
+    if (l.quantity != null && Number.isFinite(Number(l.quantity))) {
+      existingQty.set(fullKey, (existingQty.get(fullKey) ?? 0) + Number(l.quantity));
+    }
     if ((l.size_label ?? "").trim() === "") {
       let g = sizelessGroupByDelivery.get(l.delivery_id);
       if (!g) {
@@ -278,7 +287,13 @@ export function planDeliveryRows(input: PlanDeliveryRowsInput): DeliveryPlan {
       const unitPrice = linePrice(oi, item, lineUnit, sizeLabel);
 
       if (existingKeys.has(key)) {
-        skipped.push({ orderId: order.id, orderItemId: oi.id, reason: "already_in_db" });
+        const skip: SkippedLine = { orderId: order.id, orderItemId: oi.id, reason: "already_in_db" };
+        skipped.push(skip);
+        const fullKey = `${delivery!.id}|${key}`;
+        const expected = expectedQty.get(fullKey) ?? { total: 0, lines: [] };
+        expected.total += qty;
+        expected.lines.push(skip);
+        expectedQty.set(fullKey, expected);
         continue;
       }
       if (batchKeys.has(key)) {
@@ -307,6 +322,12 @@ export function planDeliveryRows(input: PlanDeliveryRowsInput): DeliveryPlan {
     }
   }
 
+  for (const [key, expected] of expectedQty) {
+    const logged = existingQty.get(key);
+    if (logged !== undefined && Math.round(expected.total * 100) > Math.round(logged * 100)) {
+      for (const skip of expected.lines) skip.reason = "quantity_conflict";
+    }
+  }
   return { deliveriesToCreate, rowsToInsert, skipped };
 }
 
@@ -323,10 +344,12 @@ export interface MaterializeResult {
   error?: string;
   /** Data-shape skips worth surfacing to the admin (unit / legacy-row problems). */
   warning?: string;
+  conflict?: boolean;
 }
 
 /** Skip reasons that signal a data problem rather than normal dedupe. */
 const WARN_REASONS: ReadonlySet<SkipReason> = new Set([
+  "quantity_conflict",
   "invalid_unit",
   "legacy_sizeless_row",
   "price_mismatch_first_wins",
@@ -341,6 +364,7 @@ export function summarizeSkips(skipped: SkippedLine[]): string | undefined {
   }
   if (counts.size === 0) return undefined;
   const label: Record<string, string> = {
+    quantity_conflict: "picked quantity exceeds the existing delivery log; review the delivery quantities before sending or fulfilling",
     invalid_unit: "unrecognized unit",
     legacy_sizeless_row: "already covered by an older size-less delivery row",
     price_mismatch_first_wins: "same item at a different price (first kept)",
@@ -433,7 +457,7 @@ async function writeDeliveryItems(
   if (deliveries.length > 0) {
     const { data, error } = await admin
       .from("delivery_items")
-      .select("id, delivery_id, item_id, unit, size_label, is_bonus")
+      .select("id, delivery_id, item_id, unit, size_label, is_bonus, quantity")
       .in(
         "delivery_id",
         deliveries.map((d) => d.id),
@@ -452,6 +476,9 @@ async function writeDeliveryItems(
     assumeFulfilledOrderIds: opts.assumeFulfilledOrderIds,
   });
   const warning = summarizeSkips(plan.skipped);
+  if (plan.skipped.some(s => s.reason === "quantity_conflict")) {
+    return { created: 0, failed: true, conflict: true, warning, error: "Picked quantities exceed existing delivery log" };
+  }
 
   // Batch-create any missing deliveries rows in one insert and fill their
   // ids into the planned rows.

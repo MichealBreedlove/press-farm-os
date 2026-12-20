@@ -5,14 +5,14 @@ import { createClient } from "@/lib/supabase/server";
 import { nextStatus } from "@/lib/microgreens/stages";
 import { todayPacific } from "@/lib/utils";
 
-export async function POST(_req: Request, { params }: { params: { id: string } }) {
+export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const supabase = await createClient();
   const auth = await requireAdmin(supabase);
   if (!auth.ok) return auth.response;
 
   const admin = createAdminClient();
   const { data: tray } = await (admin as any)
-    .from("microgreen_trays").select("*").eq("id", params.id).maybeSingle();
+    .from("microgreen_trays").select("*").eq("id", (await params).id).maybeSingle();
   if (!tray) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const { data: batch } = await (admin as any)
@@ -37,7 +37,7 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
   const { data, error } = await (admin as any)
     .from("microgreen_trays")
     .update(updates)
-    .eq("id", params.id)
+    .eq("id", (await params).id)
     .select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ tray: data });

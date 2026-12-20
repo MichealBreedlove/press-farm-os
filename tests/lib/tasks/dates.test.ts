@@ -21,15 +21,15 @@ describe("dates helpers", () => {
     expect(daysBetween("2026-05-15", "2026-05-01")).toBe(-14);
   });
 
-  it("isPastIso compares against today (UTC)", () => {
+  it("isPastIso compares against the farm day", () => {
     const now = new Date("2026-05-27T12:00:00Z");
     expect(isPastIso("2026-05-26", now)).toBe(true);
     expect(isPastIso("2026-05-27", now)).toBe(false);
     expect(isPastIso("2026-05-28", now)).toBe(false);
   });
 
-  it("todayIso returns the current UTC date string", () => {
+  it("todayIso returns the current Pacific date string", () => {
     const now = new Date("2026-05-27T05:30:00Z");
-    expect(todayIso(now)).toBe("2026-05-27");
+    expect(todayIso(now)).toBe("2026-05-26");
   });
 });

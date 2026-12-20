@@ -6,16 +6,16 @@ import { StageBadge } from "@/components/admin/microgreens/StageBadge";
 
 export const dynamic = "force-dynamic";
 
-export default async function BatchDetailPage({ params }: { params: { id: string } }) {
+export default async function BatchDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const admin = createAdminClient();
   const { data: batch } = await admin
     .from("microgreen_batches")
     .select("*, crop:microgreen_crops(*)")
-    .eq("id", params.id).maybeSingle();
+    .eq("id", (await params).id).maybeSingle();
   if (!batch) notFound();
 
   const { data: trays } = await admin
-    .from("microgreen_trays").select("*").eq("batch_id", params.id).order("tray_label");
+    .from("microgreen_trays").select("*").eq("batch_id", (await params).id).order("tray_label");
 
   return (
     <main className="pb-24">

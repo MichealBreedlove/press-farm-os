@@ -32,14 +32,14 @@ describe("receiver quantities", () => {
   });
 
   it("sums split log entries and bonuses once, regardless of input order", () => {
-    const rows = [delivery(2), delivery(6), delivery(3, { is_bonus: true, size_label: null })];
+    const rows = [delivery(2), delivery(6), delivery(3, { is_bonus: true, id: "50464558-abcd-8123-a456-789abcdef012", size_label: null })];
     for (const input of [rows, [...rows].reverse()]) {
       expect(buildReceiverLines([order()], input)).toMatchObject([{ delivered: 11 }]);
     }
   });
 
   it("keeps the fulfilled or picked base if an explicit bonus is the only logged row", () => {
-    const bonus = delivery(8, { is_bonus: true, size_label: null });
+    const bonus = delivery(8, { is_bonus: true, id: "50464558-abcd-8123-a456-789abcdef012", size_label: null });
     const picked = order({ picked_at: "2026-01-01T12:00:00Z", quantity_fulfilled: null });
     for (const item of [order(), picked]) {
       expect(buildReceiverLines([item], [bonus])).toMatchObject([{ delivered: 16 }]);
@@ -47,7 +47,7 @@ describe("receiver quantities", () => {
   });
 
   it("does not infer a full order from a bonus before picking", () => {
-    const lines = buildReceiverLines([order({ quantity_fulfilled: null })], [delivery(2, { is_bonus: true })]);
+    const lines = buildReceiverLines([order({ quantity_fulfilled: null })], [delivery(2, { is_bonus: true, id: "50464558-abcd-8123-a456-789abcdef012" })]);
     expect(lines).toMatchObject([{ delivered: 2, status: "short" }]);
   });
 
@@ -56,7 +56,7 @@ describe("receiver quantities", () => {
     expect(buildReceiverLines([short], [delivery(5)])).toMatchObject([
       { status: "short", shortageReason: "Weather", delivered: 5 },
     ]);
-    expect(buildReceiverLines([short], [delivery(5), delivery(3, { is_bonus: true })]))
+    expect(buildReceiverLines([short], [delivery(5), delivery(3, { is_bonus: true, id: "50464558-abcd-8123-a456-789abcdef012" })]))
       .toMatchObject([{ status: "ready", shortageReason: null, delivered: 8 }]);
   });
 
@@ -95,7 +95,7 @@ describe("receiver quantities", () => {
   it("credits exact sizes first, then any size-less quantity, without losing surplus", () => {
     const small = order({ id: "s", size_label: "Small", quantity_requested: 2, quantity_fulfilled: 2 });
     const lines = buildReceiverLines([order(), small], [
-      delivery(3, { size_label: null }), delivery(8), delivery(2, { size_label: "Small", is_bonus: true }),
+      delivery(3, { size_label: null }), delivery(8), delivery(2, { size_label: "Small", is_bonus: true, id: "50464558-abcd-8123-a456-789abcdef012" }),
     ]);
     expect(lines.map((line) => line.delivered)).toEqual([9, 4]);
   });

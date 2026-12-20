@@ -82,6 +82,9 @@ export async function PATCH(
     const mat = await materializeDeliveryItems(adminClient, existing.delivery_date, {
       assumeFulfilledOrderIds: [orderId],
     });
+    if (mat.conflict) {
+      return NextResponse.json({ error: "Picked quantities exceed an existing delivery log. Update the affected delivery quantities or record a shortage before trying again." }, { status: 409 });
+    }
     if (mat.failed) {
       console.error(`[orders PATCH] delivery materialization failed for ${orderId}:`, mat.error);
       return NextResponse.json(

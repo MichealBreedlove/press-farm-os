@@ -7,7 +7,8 @@ import { RefreshButton } from "./RefreshButton";
 import { WeatherWidget } from "@/components/shared/WeatherWidget";
 import { loadReadySoon } from "@/lib/planting-calendar/server";
 import { loadReceiptMonth, receiptsToSend } from "@/lib/receipts-server";
-import { todayLines } from "@/lib/today";
+import { pendingOrderDays, todayLines } from "@/lib/today";
+import { fetchAllRows } from "@/lib/fetch-all";
 import { NeedsYou } from "@/components/admin/NeedsYou";
 import { listTodayTasks } from "@/lib/tasks/queries";
 import { TodayWidget } from "@/components/admin/tasks/TodayWidget";
@@ -49,7 +50,7 @@ export default async function AdminDashboardPage() {
 
   // Parallel data fetches for stats
   const [
-    { count: pendingOrders },
+    submittedOrders,
     { count: sowingsToConfirm },
     { count: chefReplies },
     { data: nextDate },
@@ -58,7 +59,11 @@ export default async function AdminDashboardPage() {
     { data: offScheduleOrders },
     { data: weeklyUpdateSettings },
   ] = await Promise.all([
-    admin.from("orders").select("*", { count: "exact", head: true }).eq("status", "submitted"),
+    // One pending farm order per distinct delivery date. Receiver handoffs
+    // already sent (in_progress) remain in receiving, not the pending tile.
+    fetchAllRows<{ delivery_date: string; status: string }>((lo, hi) =>
+      admin.from("orders").select("id, delivery_date, status").eq("status", "submitted")
+        .order("delivery_date").order("id").range(lo, hi)),
     // Recurring sowings the nightly job scheduled: they reach the Planting
     // Calendar only once Micheal says "Sowed" (or drops them with "Skipped").
     admin
@@ -72,15 +77,15 @@ export default async function AdminDashboardPage() {
     admin.from("delivery_dates").select("date").gte("date", today).order("date", { ascending: true }).limit(1).single(),
     admin.from("deliveries").select("total_value").gte("delivery_date", monthStart).lte("delivery_date", monthEnd),
     admin.from("farm_expenses").select("amount").gte("date", monthStart).lte("date", monthEnd),
-    // Off-schedule orders: any order still needing attention whose linked
+    // Off-schedule orders: any submitted order needing farm handoff whose linked
     // delivery_date has day_of_week='custom' (anything not Thu/Sat/Mon, or
-    // an ad-hoc date the chef opened from the order page). Once fulfilled
+    // an ad-hoc date the chef opened from the order page). Once sent to receiving
     // the order drops off the banner. Limited to 20 most recent — banner
     // shows them all but caps the query for safety.
     admin
       .from("orders")
       .select("id, delivery_date, status, restaurant:restaurants(name), delivery_dates!inner(day_of_week)")
-      .in("status", ["submitted", "in_progress"])
+      .eq("status", "submitted")
       .eq("delivery_dates.day_of_week", "custom")
       .order("delivery_date", { ascending: true })
       .limit(20),
@@ -182,10 +187,13 @@ export default async function AdminDashboardPage() {
     // migration not applied — widget shows empty
   }
 
+  const orderCountError = Boolean(submittedOrders.error);
+  const pendingOrders = pendingOrderDays(orderCountError ? [] : submittedOrders.data, today);
+  const pendingTotal = pendingOrders.today + pendingOrders.overdue + pendingOrders.upcoming;
   // "Needs you": only lines with something to do (src/lib/today.ts, tested).
   const needsYou = todayLines({
     today,
-    pendingOrders: pendingOrders ?? 0,
+    pendingOrders,
     nextDeliveryDate: nextDate?.date ?? null,
     sowingsToConfirm: sowingsToConfirm ?? 0,
     readySoon: readySoonLines.length,
@@ -194,16 +202,15 @@ export default async function AdminDashboardPage() {
   });
 
   const monthName = new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long" });
-  const todayDate = new Date();
+  const todayDate = new Date(today + "T12:00:00");
   const dayOfWeek = todayDate.toLocaleDateString("en-US", { weekday: "long" });
   const monthDay = todayDate.toLocaleDateString("en-US", { month: "long", day: "numeric" });
 
   // Editorial subtitle that summarizes the day at a glance
   const subtitleParts: string[] = [];
   if (nextDeliveryLabel) subtitleParts.push(`Next delivery ${nextDeliveryLabel}`);
-  if ((pendingOrders ?? 0) > 0) {
-    subtitleParts.push(`${pendingOrders} order${pendingOrders === 1 ? "" : "s"} awaiting fulfillment`);
-  }
+  if (orderCountError) subtitleParts.push("Order counts unavailable");
+  else if (pendingTotal > 0) subtitleParts.push(`${pendingTotal} order${pendingTotal === 1 ? "" : "s"} awaiting farm handoff`);
   if (subtitleParts.length === 0) subtitleParts.push("All caught up");
 
   return (
@@ -243,6 +250,49 @@ export default async function AdminDashboardPage() {
 
       <div className="px-4 py-6 space-y-8 max-w-3xl mx-auto">
 
+        {/* AT A GLANCE — KPI tiles */}
+        <section>
+          <div className="flex items-center justify-between mb-3">
+            <p className="section-eyebrow with-flower text-farm-muted">{monthName} at a glance</p>
+            <RefreshButton />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {(() => {
+              const [revFlower, expFlower, pendFlower, labFlower] = pickKpiFlowers();
+              return (
+                <>
+                  <Link href={`/admin/deliveries?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
+                    <img src={`/assets/pressfarm/flowers/${revFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <p className="text-xs text-farm-muted relative">{monthName} Revenue</p>
+                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{formatCurrencyWhole(monthRevenue)}</p>
+                    <p className="text-[10px] text-farm-muted mt-1 relative">{(monthDeliveries ?? []).length} deliveries</p>
+                  </Link>
+                  <Link href={`/admin/expenses?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
+                    <img src={`/assets/pressfarm/flowers/${expFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <p className="text-xs text-farm-muted relative">{monthName} Expenses</p>
+                    <p className="text-2xl font-bold text-pf-master-orange mt-1 relative">{formatCurrencyWhole(monthExpenseTotal)}</p>
+                    <p className="text-[10px] text-farm-muted mt-1 relative">{(monthExpenses ?? []).length} entries</p>
+                  </Link>
+                  <Link href="/admin/orders?view=pending" className="card-interactive p-4 relative overflow-hidden">
+                    <img src={`/assets/pressfarm/flowers/${pendFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <p className="text-xs text-farm-muted relative">Pending Orders</p>
+                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{orderCountError ? "—" : pendingTotal}</p>
+                    <p className="text-[10px] text-farm-muted mt-1 relative">one per delivery date</p>
+                  </Link>
+                  <Link href={`/admin/expenses/receipts?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
+                    <img src={`/assets/pressfarm/flowers/${labFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <p className="text-xs text-farm-muted relative">{monthName} Receipts</p>
+                    <p className="text-2xl font-bold text-pf-master-violet mt-1 relative">{receiptsAttached}</p>
+                    <p className="text-[10px] text-farm-muted mt-1 relative">
+                      {receiptMonth?.sent ? "sent to purchasing" : `attached · ${receiptsGoing} going to purchasing`}
+                    </p>
+                  </Link>
+                </>
+              );
+            })()}
+          </div>
+        </section>
+
         {/* Today's tasks widget — operational pulse. Always visible (empty
             state when there's nothing due). Links to /admin/tasks. */}
         <TodayWidget
@@ -251,6 +301,7 @@ export default async function AdminDashboardPage() {
           cropNames={taskCropNames}
         />
 
+        {orderCountError && <p role="alert" className="text-sm text-amber-800">Some order counts could not load. <Link className="underline" href="/admin/orders?view=pending">Check pending orders.</Link></p>}
         <NeedsYou lines={needsYou} />
 
         {/* Off-schedule orders banner — flagged when a chef ordered for
@@ -262,10 +313,10 @@ export default async function AdminDashboardPage() {
               <span aria-hidden="true" className="text-2xl leading-none flex-shrink-0">⚠️</span>
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-bold uppercase tracking-wider text-red-800">
-                  Off-schedule order{offScheduleOrders.length === 1 ? "" : "s"}
+                  Off-schedule delivery dates
                 </p>
                 <p className="text-sm text-red-900 mt-1 leading-snug">
-                  {offScheduleOrders.length} order{offScheduleOrders.length === 1 ? " was" : "s were"} placed outside the normal Thu / Sat / Mon delivery schedule.
+                  Chef submissions for delivery outside the normal Thu / Sat / Mon schedule.
                 </p>
                 <ul className="mt-3 space-y-1">
                   {offScheduleOrders.map((o: any) => {
@@ -329,49 +380,6 @@ export default async function AdminDashboardPage() {
             </div>
           </section>
         )}
-
-        {/* AT A GLANCE — KPI tiles */}
-        <section>
-          <div className="flex items-center justify-between mb-3">
-            <p className="section-eyebrow with-flower text-farm-muted">{monthName} at a glance</p>
-            <RefreshButton />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            {(() => {
-              const [revFlower, expFlower, pendFlower, labFlower] = pickKpiFlowers();
-              return (
-                <>
-                  <Link href={`/admin/deliveries?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${revFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
-                    <p className="text-xs text-farm-muted relative">{monthName} Revenue</p>
-                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{formatCurrencyWhole(monthRevenue)}</p>
-                    <p className="text-[10px] text-farm-muted mt-1 relative">{(monthDeliveries ?? []).length} deliveries</p>
-                  </Link>
-                  <Link href={`/admin/expenses?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${expFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
-                    <p className="text-xs text-farm-muted relative">{monthName} Expenses</p>
-                    <p className="text-2xl font-bold text-pf-master-orange mt-1 relative">{formatCurrencyWhole(monthExpenseTotal)}</p>
-                    <p className="text-[10px] text-farm-muted mt-1 relative">{(monthExpenses ?? []).length} entries</p>
-                  </Link>
-                  <Link href="/admin/orders?status=submitted" className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${pendFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
-                    <p className="text-xs text-farm-muted relative">Pending Orders</p>
-                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{pendingOrders ?? 0}</p>
-                    <p className="text-[10px] text-farm-muted mt-1 relative">awaiting fulfillment</p>
-                  </Link>
-                  <Link href={`/admin/expenses/receipts?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${labFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
-                    <p className="text-xs text-farm-muted relative">{monthName} Receipts</p>
-                    <p className="text-2xl font-bold text-pf-master-violet mt-1 relative">{receiptsAttached}</p>
-                    <p className="text-[10px] text-farm-muted mt-1 relative">
-                      {receiptMonth?.sent ? "sent to purchasing" : `attached · ${receiptsGoing} going to purchasing`}
-                    </p>
-                  </Link>
-                </>
-              );
-            })()}
-          </div>
-        </section>
 
         {/* Footer signature */}
         <footer className="pt-8 text-center">
