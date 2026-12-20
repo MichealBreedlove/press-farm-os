@@ -47,7 +47,15 @@ it.skipIf(!run)("reconciles real generated lines, header trigger and crop view i
       INSERT INTO restaurants VALUES ('${restaurant}');
       INSERT INTO items VALUES ('${crop}', 'Kale Mix', 'greens', 'lg');
     `);
-    for (const [count, extraQty, price, expected] of [[8, 3, 1.5, 20.50], [5, 3, 1.5, 14.50], [8, 8, 0, 16], [0, 3, 1.5, 4.50]]) {
+    // Same crop and unit throughout. Identical physical totals can have
+    // different revenue when the extra is priced differently or given away.
+    for (const [count, extraQty, price, expected] of [
+      [8, 8, 2, 32],
+      [8, 8, 0, 16],
+      [8, 3, 1.5, 20.50],
+      [5, 3, 1.5, 14.50],
+      [0, 3, 1.5, 4.50],
+    ]) {
       const id = extraLineId(delivery);
       const order = { id: "order", status: "fulfilled", restaurant_id: restaurant, order_items: [{
         id: "item", quantity_requested: 8, quantity_fulfilled: count, is_shorted: count < 8,

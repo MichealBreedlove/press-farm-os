@@ -114,6 +114,29 @@ it("counts an early extra once, retries safely and includes both prices in the m
   expect(tables.farm_settings).toHaveLength(0);
 });
 
+it.each(["before", "after"])("counts eight ordered plus eight paid extras %s logging, then reverses only the extra", async timing => {
+  const log = () => materializeDeliveryItems(store, date);
+  if (timing === "after") expect((await log()).created).toBe(1);
+  const submit = () => add(make({
+    request_id: requestId, item_id: "crop", quantity: 8, unit: "lg", unit_price: 2,
+  }), params);
+  expect((await submit()).status).toBe(200);
+  expect((await log()).failed).toBe(false);
+  expect((await submit()).status).toBe(200);
+  expect((await log()).created).toBe(0);
+  expect(lines()).toHaveLength(2);
+  expect(lines().reduce((total, row) => total + row.quantity, 0)).toBe(16);
+  expect(header().total_value).toBe(32);
+  const bonus = lines().find(isAddedExtra)!;
+  const undo = await remove(new Request("https://example.invalid/?lineId=" + bonus.id), params);
+  expect(undo.status).toBe(200);
+  expect((await log()).created).toBe(0);
+  expect(lines()).toHaveLength(1);
+  expect(isAddedExtra(lines()[0])).toBe(false);
+  expect(lines()[0].quantity).toBe(8);
+  expect(header().total_value).toBe(16);
+});
+
 it("keeps a real addition through a manual correction and rejects a stale replacement", async () => {
   await extra();
   const old = lines()[0];
