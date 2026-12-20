@@ -10,7 +10,7 @@ import { DeleteOrderButton } from "./DeleteOrderButton";
 import { InlineShortageRow } from "./InlineShortageRow";
 import { AddExtraRow } from "./AddExtraRow";
 import { ExtrasList } from "./ExtrasList";
-import { HarvestGrid } from "./HarvestGrid";
+import { AdminHarvestChecklist } from "./AdminHarvestChecklist";
 import { aggregateHarvest } from "@/lib/harvest";
 import { PrintButton } from "./PrintButton";
 import { SendToReceiverBar } from "./SendToReceiverBar";
@@ -223,14 +223,15 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
           <>
           <div className="print:hidden">
             <h2 className="text-xl font-semibold text-farm-dark">Harvest checklist</h2>
-            <p className="text-sm text-farm-muted">Gather each crop once. Use the kitchen allocations to split the harvest; record picked quantities and shortages in packing below.</p>
+            <p className="text-sm text-farm-muted">Check each crop when harvested. Uncheck it if needed. Kitchen allocations stay separate; record shortages and extras below.</p>
           </div>
-          <HarvestGrid
+          <AdminHarvestChecklist
+            date={date}
+            lineOrders={Object.fromEntries(orders.flatMap((o: any) => (o.order_items ?? []).map((line: any) => [line.id, o.id])))}
             restaurants={restaurantsInPlay}
             categories={harvestCategories}
             containers={harvestContainers}
             sources={pickSources}
-            nothingInHarvestLabel="Not in harvest on the calendar"
           />
           </>
         )}

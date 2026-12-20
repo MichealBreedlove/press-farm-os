@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 import { HarvestGrid } from "@/app/admin/orders/[date]/HarvestGrid";
 import {
   harvestRowKey,
+  harvestEditableIds,
+  applyHarvestPick,
   type HarvestGridRow,
   type HarvestGridCategory,
   type HarvestGridContainer,
@@ -125,7 +127,8 @@ export function HarvestClient({
   const [toggleError, setToggleError] = useState<string | null>(null);
 
   async function handleToggleRow(row: HarvestGridRow, next: boolean) {
-    if (row.lineIds.length === 0 || busyRowKey) return;
+    const ids = harvestEditableIds(row);
+    if (ids.length === 0 || busyRowKey) return;
     const key = harvestRowKey(row);
     setBusyRowKey(key);
     setToggleError(null);
@@ -133,9 +136,11 @@ export function HarvestClient({
       const res = await fetch("/api/harvest/picked", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date, line_ids: row.lineIds, picked: next }),
+        body: JSON.stringify({ date, line_ids: ids, picked: next }),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) { router.refresh(); throw new Error(); }
+      const result = await res.json();
+      if (result.updated !== ids.length) { router.refresh(); throw new Error(); }
       setOverrides((o) => ({ ...o, [key]: next }));
       router.refresh();
     } catch {
@@ -157,7 +162,7 @@ export function HarvestClient({
     rows: c.rows.map((row) => {
       const ov = overrides[harvestRowKey(row)];
       if (ov === undefined) return row;
-      return { ...row, resolvedLineCount: ov ? row.lineIds.length : 0 };
+      return applyHarvestPick(row, ov);
     }),
   }));
 

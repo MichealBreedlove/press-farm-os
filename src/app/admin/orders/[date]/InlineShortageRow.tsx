@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { announcePickChange } from "./pick-events";
+import { announcePickChange, subscribePickChanges } from "./pick-events";
 import { AlertTriangle, Check, X, Repeat } from "lucide-react";
 import { formatQty } from "@/lib/utils";
 import { UNIT_LABELS } from "@/lib/constants";
@@ -102,6 +102,10 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
   // instant while the API round-trip happens. Reverts on error.
   const [pickedLocal, setPickedLocal] = useState<boolean>(Boolean(orderItem.pickedAt));
   const [pickToggling, setPickToggling] = useState(false);
+  useEffect(() => { setPickedLocal(Boolean(orderItem.pickedAt)); }, [orderItem.pickedAt]);
+  useEffect(() => subscribePickChanges(change => {
+    if (change.lineId === orderItem.id) setPickedLocal(change.delta === 1);
+  }), [orderItem.id]);
 
   const isShorted = orderItem.isShorted;
   const isPicked = pickedLocal;
@@ -126,7 +130,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
       // No router.refresh(): the tick is saved and shown already, and the
       // counters follow through pick-events.ts. Reloading the whole page per
       // tick took 7–9 s in the field and could blank the page.
-      announcePickChange({ orderId, delta: next ? 1 : -1, shorted: Boolean(isShorted) });
+      announcePickChange({ orderId, lineId: orderItem.id, delta: next ? 1 : -1, shorted: Boolean(isShorted) });
     } catch {
       setPickedLocal(!next);
     } finally {
