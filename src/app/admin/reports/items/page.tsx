@@ -1,3 +1,4 @@
+import { aggregateItemPerformance } from "@/lib/reports/item-performance";
 import { ReportTabs } from "@/components/admin/ReportTabs";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -13,18 +14,6 @@ function formatDate(d: string) {
   return new Date(d + "T12:00:00").toLocaleDateString("en-US", {
     month: "short", day: "numeric",
   });
-}
-
-interface ItemStat {
-  itemId: string;
-  itemName: string;
-  category: string;
-  totalRevenue: number;
-  totalQuantity: number;
-  unit: string;
-  deliveryCount: number;
-  lastDeliveryDate: string;
-  averagePerDelivery: number;
 }
 
 /**
@@ -54,13 +43,13 @@ export default async function ItemPerformancePage({
   // window is 2,000+ rows and Supabase silently caps an un-ranged select at
   // 1,000 (items missing from the truncated set were flagged "dead stock").
   // The catalog read for dead stock is independent, so it runs alongside.
-  const [{ data: deliveryItems }, { data: allItems }] = await Promise.all([
+  const [{ data: deliveryItems, error: deliveryError }, { data: allItems }] = await Promise.all([
     fetchAllRows((from, to) =>
       admin
         .from("delivery_items")
         .select(`
-          quantity, unit, unit_price, line_total,
-          items ( id, name, category, unit_type, is_archived ),
+          delivery_id, quantity, unit, unit_price, line_total,
+          items ( id, name, unit_type, is_archived ),
           deliveries!inner ( delivery_date )
         `)
         .gte("deliveries.delivery_date", cutoffStr)
@@ -70,43 +59,10 @@ export default async function ItemPerformancePage({
     admin.from("items").select("id, name, category").eq("is_archived", false),
   ]);
 
-  // Aggregate by item
-  const statsMap = new Map<string, ItemStat>();
-  for (const di of deliveryItems ?? []) {
-    const item = di.items;
-    if (!item || item.is_archived) continue;
-    const id = item.id as string;
-    const revenue = di.line_total ?? di.quantity * (di.unit_price ?? 0);
-    const date = di.deliveries?.delivery_date ?? "";
-
-    if (!statsMap.has(id)) {
-      statsMap.set(id, {
-        itemId: id,
-        itemName: item.name,
-        category: item.category,
-        totalRevenue: 0,
-        totalQuantity: 0,
-        unit: di.unit ?? item.unit_type ?? "",
-        deliveryCount: 0,
-        lastDeliveryDate: "",
-        averagePerDelivery: 0,
-      });
-    }
-    const stat = statsMap.get(id)!;
-    stat.totalRevenue += revenue;
-    stat.totalQuantity += di.quantity;
-    stat.deliveryCount += 1;
-    if (date > stat.lastDeliveryDate) stat.lastDeliveryDate = date;
-  }
-
-  // Calc averages
-  for (const stat of statsMap.values()) {
-    stat.averagePerDelivery = stat.deliveryCount > 0 ? stat.totalQuantity / stat.deliveryCount : 0;
-  }
-
-  const allStats = Array.from(statsMap.values());
+  // A partial page of lines would understate quantity, value and frequency.
+  if (deliveryError) throw new Error("Could not load all delivery items. Please reload the report.");
+  const allStats = aggregateItemPerformance(deliveryItems);
   const topRevenue = [...allStats].sort((a, b) => b.totalRevenue - a.totalRevenue).slice(0, 10);
-  const topQuantity = [...allStats].sort((a, b) => b.totalQuantity - a.totalQuantity).slice(0, 10);
   const mostFrequent = [...allStats].sort((a, b) => b.deliveryCount - a.deliveryCount).slice(0, 10);
 
   // Dead stock: items in catalog but NOT in deliveries this window
