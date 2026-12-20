@@ -34,7 +34,8 @@ describe("adminNavFor", () => {
 
   it("keeps the menu to nine links and puts unused pages away without losing them", () => {
     const sheet = adminNavFor("sheet").flatMap((s) => s.links.map((l) => l.href));
-    expect(sheet).toHaveLength(10); // nine destinations + Settings
+    expect(sheet).toHaveLength(11); // nine destinations + Items + Settings
+    expect(sheet).toContain("/admin/items"); // Micheal 2026-12-20: editing an item must be one tap from More
     expect(adminNavFor("sheet").map((s) => s.title)).toEqual(["Kitchen", "Farm", "Finances", "Setup"]);
     expect(sheet).not.toContain("/admin/labor");
     const settings = adminNavFor("settings").flatMap((s) => s.links.map((l) => l.href));
@@ -46,7 +47,7 @@ describe("adminNavFor", () => {
   it("keeps Growing on the bar and lists nothing twice in the More sheet", () => {
     expect(ADMIN_TABS.map((t) => t.label)).toEqual(["Today", "Tasks", "Orders", "Availability", "Growing"]);
     const sheet = adminSheetSections().flatMap((s) => s.links.map((l) => l.href));
-    expect(sheet).toEqual(["/admin/deliveries", "/admin/weekly-update", "/admin/calendar", "/admin/expenses", "/admin/reports", "/admin/settings"]);
+    expect(sheet).toEqual(["/admin/deliveries", "/admin/weekly-update", "/admin/calendar", "/admin/expenses", "/admin/reports", "/admin/settings", "/admin/items"]);
     for (const t of ADMIN_TABS) expect(sheet).not.toContain(t.href);
   });
 
