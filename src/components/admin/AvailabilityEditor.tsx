@@ -3,6 +3,7 @@
 import { useState, useTransition, useCallback, useMemo, useEffect, useRef } from "react";
 import type { Item, AvailabilityItem, Restaurant } from "@/types";
 import type { AvailabilityStatus, ItemCategory, UnitType } from "@/types/database";
+import { kitchenAvailabilityPayload, kitchenAvailabilityStatus, type SharedAvailabilityFields } from "@/lib/availability";
 import { CATEGORY_ORDER, CATEGORY_LABELS, UNIT_LABELS } from "@/lib/constants";
 
 /** Parse a comma-separated unit_type field into individual unit codes. */
@@ -18,14 +19,7 @@ function parseUnits(unitType: string | null | undefined): UnitType[] {
 // ============================================
 
 /** Item-level state shared across restaurants — sizes/colors/varieties/units/limits/notes. */
-interface SharedItemState {
-  limited_qty: string;
-  cycle_notes: string;
-  available_sizes: string | null;
-  available_colors: string | null;
-  available_varieties: string | null;
-  available_units: string | null;
-}
+type SharedItemState = SharedAvailabilityFields;
 
 /** Per-restaurant per-item state — just the status. */
 type StatusMap = Record<string /*itemId*/, AvailabilityStatus>;
@@ -103,6 +97,12 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
 
   const pressId = orderedRestaurants[0]?.id;
 
+  const ownRows = useMemo(() => {
+    const rows: Record<string, Record<string, AvailabilityItem>> = {};
+    for (const row of availability) (rows[row.restaurant_id] ??= {})[row.item_id] = row;
+    return rows;
+  }, [availability]);
+
   // Build initial state: each restaurant loads its OWN saved status, so
   // per-restaurant chip edits survive a reload instead of being clobbered by
   // a copy of Press's state on the next save. (The original 2026-05-16
@@ -114,23 +114,21 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
     for (const a of availability) {
       (byRestaurantItem[a.restaurant_id] ??= {})[a.item_id] = a;
     }
-    const pressByItem = byRestaurantItem[pressId ?? ""] ?? {};
     const result: RestaurantStatuses = {};
     for (const r of orderedRestaurants) {
       const own = byRestaurantItem[r.id] ?? {};
       const map: StatusMap = {};
       for (const item of items) {
         map[item.id] =
-          ((own[item.id] ?? pressByItem[item.id])?.status as AvailabilityStatus) ?? "unavailable";
+          kitchenAvailabilityStatus(own[item.id]);
       }
       result[r.id] = map;
     }
     return result;
-  }, [items, availability, orderedRestaurants, pressId]);
+  }, [items, availability, orderedRestaurants]);
 
-  // Shared (cross-restaurant) fields seed from the Press row, falling back to
-  // any restaurant's row so an item saved without a Press row doesn't lose its
-  // sizes/colors/units/qty/notes on reload.
+  // Shared controls show a representative value; only explicit edits apply
+  // to all kitchens. Otherwise each kitchen keeps its own saved fields.
   const initialShared: SharedStates = useMemo(() => {
     const pressByItem: Record<string, AvailabilityItem> = {};
     const anyByItem: Record<string, AvailabilityItem> = {};
@@ -155,6 +153,7 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
 
   const [statuses, setStatuses] = useState<RestaurantStatuses>(initialStatuses);
   const [shared, setShared] = useState<SharedStates>(initialShared);
+  const [editedShared, setEditedShared] = useState<Record<string, Set<keyof SharedItemState>>>({});
 
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -264,6 +263,7 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
   );
 
   const updateShared = useCallback((itemId: string, patch: Partial<SharedItemState>) => {
+    setEditedShared((prev) => ({ ...prev, [itemId]: new Set([...(prev[itemId] ?? []), ...Object.keys(patch) as (keyof SharedItemState)[]]) }));
     setShared((prev) => ({ ...prev, [itemId]: { ...prev[itemId], ...patch } }));
     setSaveSuccess(false);
   }, []);
@@ -275,6 +275,7 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
       value: string,
       allValues: string[],
     ) => {
+      setEditedShared((prev) => ({ ...prev, [itemId]: new Set([...(prev[itemId] ?? []), field]) }));
       setShared((prev) => {
         const current = prev[itemId] ?? DEFAULT_SHARED;
         const selected =
@@ -348,45 +349,31 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
             const payload = items.map((item) => {
               const status = statusMap[item.id] ?? "unavailable";
               const s = shared[item.id] ?? DEFAULT_SHARED;
-              return {
-                item_id: item.id,
-                status,
-                limited_qty:
-                  status === "limited" && s.limited_qty !== "" ? Number(s.limited_qty) : null,
-                cycle_notes: s.cycle_notes || null,
-                // null = "all varieties available" (default); "" = "none — item
-                // is orderable but exposes no size/color choice". Preserve "" so
-                // deselect-all sticks instead of silently reverting to all.
-                available_sizes: s.available_sizes ?? null,
-                available_colors: s.available_colors ?? null,
-                available_varieties: s.available_varieties ?? null,
-                // Units must always have ≥1 option (it's the container you order
-                // in), so deselect-all-units falls back to the item's full list.
-                available_units: s.available_units || null,
-              };
+              return kitchenAvailabilityPayload(item.id, status, ownRows[r.id]?.[item.id], s,
+                editedShared[item.id] ?? new Set());
             });
             const res = await fetch("/api/availability", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ restaurant_id: r.id, delivery_date: date, items: payload }),
             });
-            if (!res.ok) {
-              failures.push(r.name);
+            const json = await res.json().catch(() => null);
+            if (!res.ok || !json?.success) {
+              failures.push(`${r.name}: ${json?.error ?? "save could not be verified"}`);
               return;
             }
-            const json = await res.json().catch(() => null);
             for (const d of json?.carried_forward ?? []) forwardDates.add(d);
           }),
         );
         if (failures.length > 0) {
-          setSaveError(`Save failed for: ${failures.join(", ")}`);
+          setSaveError(`Some menus need attention: ${failures.join("; ")}`);
           return;
         }
         setCarriedForward(Array.from(forwardDates).sort());
         setSaveSuccess(true);
         setTimeout(() => setSaveSuccess(false), 5000);
       } catch {
-        setSaveError("Save failed. Please try again.");
+          setSaveError("Save could not be verified. Review the menus before retrying.");
       }
     });
   }
@@ -394,7 +381,7 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
   function handleDuplicate() {
     startDuplicating(async () => {
       try {
-        await Promise.all(
+        const results = await Promise.all(
           orderedRestaurants.map((r) =>
             fetch("/api/availability/duplicate", {
               method: "POST",
@@ -403,6 +390,11 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
             }),
           ),
         );
+        const failed = orderedRestaurants.filter((_, index) => !results[index].ok);
+        if (failed.length) {
+          setSaveError(`Duplicate incomplete: ${failed.map(r => r.name).join(", ")}. Reload to see saved menus.`);
+          return;
+        }
         window.location.reload();
       } catch {
         setSaveError("Duplicate failed.");
@@ -804,6 +796,16 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
                         </div>
                       </div>
 
+                      {/* Show actual kitchen limits; shared edits remain explicit. */}
+                      {orderedRestaurants.some((r) => statuses[r.id]?.[item.id] === "limited") && (
+                        <p className="mt-2 text-xs text-farm-muted">
+                          {orderedRestaurants.filter(r => statuses[r.id]?.[item.id] === "limited").map(r => {
+                            const limit = kitchenAvailabilityPayload(item.id, "limited", ownRows[r.id]?.[item.id], sharedState,
+                              editedShared[item.id] ?? new Set()).limited_qty;
+                            return `${r.name}: ${limit ?? "no quantity set"}`;
+                          }).join(" · ")}. Editing shared qty applies to all limited kitchens.
+                        </p>
+                      )}
                       {/* Limited qty + notes (shared across restaurants).
                           Shown when any restaurant is "limited" or there's a note. */}
                       {(orderedRestaurants.some((r) => statuses[r.id]?.[item.id] === "limited") ||
@@ -813,7 +815,8 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
                             <input
                               type="number"
                               min="0"
-                              placeholder="Qty"
+                              placeholder="Shared qty"
+                              aria-label="Set limited quantity for all limited kitchens"
                               value={sharedState.limited_qty}
                               onChange={(e) => updateShared(item.id, { limited_qty: e.target.value })}
                               className="w-20 px-2 py-1.5 text-sm border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 bg-amber-50"
@@ -821,7 +824,8 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
                           )}
                           <input
                             type="text"
-                            placeholder="Notes (optional)"
+                            placeholder="Shared notes (optional)"
+                            aria-label="Set notes for all kitchens"
                             value={sharedState.cycle_notes}
                             onChange={(e) => updateShared(item.id, { cycle_notes: e.target.value })}
                             className="flex-1 px-2 py-1.5 text-sm border border-farm-dark/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-farm-green bg-farm-cream/40 placeholder:text-farm-muted"
@@ -841,7 +845,7 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
       <div className="sticky admin-nav-safe bg-white border-t border-farm-dark/10 px-4 py-1.5">
         {/* Save messages float above the bar so they never add to its height */}
         {saveError && (
-          <p className="absolute inset-x-0 bottom-full px-4 py-1 bg-white/95 text-xs text-red-600 text-center">
+          <p role="alert" className="absolute inset-x-0 bottom-full px-4 py-1 bg-white/95 text-xs text-red-600 text-center">
             {saveError}
           </p>
         )}
@@ -860,7 +864,7 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
           <button
             type="button"
             onClick={handleDuplicate}
-            disabled={isDuplicating}
+            disabled={isDuplicating || isSaving}
             className="flex-1 h-[var(--admin-bar-ctl-h)] min-h-0 rounded-lg border border-farm-dark/15 text-sm font-semibold text-farm-dark/80 bg-white disabled:opacity-50"
           >
             {isDuplicating ? "Duplicating…" : "Duplicate Last"}
@@ -868,7 +872,7 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
           <button
             type="button"
             onClick={handleSave}
-            disabled={isSaving}
+            disabled={isSaving || isDuplicating}
             className="btn-primary flex-1 h-[var(--admin-bar-ctl-h)] min-h-0 !py-0 !rounded-lg text-sm font-semibold disabled:opacity-50"
           >
             {isSaving ? "Saving…" : "Save All Restaurants"}

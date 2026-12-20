@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { PickCustomDateLink } from "@/components/order/PickCustomDateLink";
 import { DateChips } from "@/components/order/DateChips";
 import { mapReorder } from "@/lib/order/reorder";
-import { fetchAvailabilityWithRollover, materializeRollover } from "@/lib/availability";
+import { fetchAvailabilityWithRollover, materializeRollover, visibleChefAvailability } from "@/lib/availability";
 import { getReadyMicrogreens } from "@/lib/microgreens/getReadyToHarvest";
 import { PlanterBedsBanner } from "@/components/shared/PlanterBedsBanner";
 import { getPlanterBedsForOrder } from "@/lib/planter-beds/server";
@@ -264,7 +264,7 @@ export default async function OrderPage({
     deliveryDate: deliveryDate.date,
     restaurantId: restaurant.id,
     withItem: true,
-    hideUnavailable: true,
+    hideUnavailable: false, // persist unavailable rows too; never display them to chefs
   });
 
   // Materialize rolled-over rows into real DB rows for THIS date so the
@@ -283,9 +283,7 @@ export default async function OrderPage({
     rawItems = await materializeRollover(adminForMaterialize, rawItems!, deliveryDate.date);
   }
 
-  const availabilityItems: AvailabilityItemWithItem[] = (rawItems ?? []).filter(
-    (ai: any) => ai.item && !ai.item.is_archived,
-  );
+  const availabilityItems: AvailabilityItemWithItem[] = visibleChefAvailability(rawItems ?? []);
 
   const isEditing = editOrderId && targetDate === deliveryDate.date;
 

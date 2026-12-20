@@ -5,6 +5,9 @@ import {
   remapInheritedRows,
   planCarryForward,
   diffAvailabilityPayload,
+  kitchenAvailabilityPayload,
+  kitchenAvailabilityStatus,
+  visibleChefAvailability,
 } from "@/lib/availability";
 import { makeSupabaseMock } from "../helpers/supabase-mock";
 
@@ -20,6 +23,37 @@ import { makeSupabaseMock } from "../helpers/supabase-mock";
  */
 
 const PRESS = "press-id";
+
+describe("kitchen-specific availability publishing", () => {
+  const shared = { limited_qty: "12", cycle_notes: "Press note", available_sizes: "LG", available_colors: "Red", available_varieties: "Sungold", available_units: "lb" };
+  const under = { item_id: "tomato", status: "limited", limited_qty: 5, cycle_notes: "Understudy note", available_sizes: "SM", available_colors: "", available_varieties: null, available_units: "ea" };
+  it("does not copy a missing kitchen's status or shared fields from Press", () => {
+    expect(kitchenAvailabilityStatus(undefined)).toBe("unavailable");
+    expect(kitchenAvailabilityPayload("tomato", "unavailable", undefined, shared, new Set())).toEqual({ item_id: "tomato", status: "unavailable", limited_qty: null, cycle_notes: null, available_sizes: null, available_colors: null, available_varieties: null, available_units: null });
+  });
+  it("preserves a kitchen's saved limit and exact selections on unchanged save, then repeat save", () => {
+    const saved = kitchenAvailabilityPayload("tomato", "limited", under, shared, new Set());
+    expect(saved).toEqual(under);
+    expect(kitchenAvailabilityPayload("tomato", "limited", saved, shared, new Set())).toEqual(under);
+  });
+  it("updates only the explicitly edited shared field", () => {
+    expect(kitchenAvailabilityPayload("tomato", "limited", under, shared, new Set(["cycle_notes"]))).toEqual({ ...under, cycle_notes: "Press note" });
+  });
+  it("keeps the existing shared quantity edit for limited kitchens only", () => {
+    expect(kitchenAvailabilityPayload("tomato", "limited", under, shared, new Set(["limited_qty"])).limited_qty).toBe(12);
+    expect(kitchenAvailabilityPayload("tomato", "available", under, shared, new Set(["limited_qty"])).limited_qty).toBeNull();
+  });
+  it("materializes unavailable rows without displaying them to chefs or touching another kitchen", async () => {
+    const source = [availRow({ item_id: "basil", status: "available" }), availRow({ item_id: "pea", status: "unavailable" })];
+    const other = availRow({ item_id: "pea", restaurant_id: "understudy", delivery_date: "2026-06-11", status: "limited", limited_qty: 5 });
+    const admin = makeSupabaseMock({ availability_items: [other] });
+    const materialized = await materializeRollover(admin, source, "2026-06-11");
+    expect(materialized).toHaveLength(2);
+    expect(visibleChefAvailability(materialized).map(x => x.item_id)).toEqual(["basil"]);
+    expect(admin._data.availability_items.find(r => r.restaurant_id === "understudy")).toEqual(other);
+    expect(admin._data.availability_items.find(r => r.restaurant_id === PRESS && r.item_id === "pea")?.status).toBe("unavailable");
+  });
+});
 
 function availRow(over: Record<string, any>) {
   return {

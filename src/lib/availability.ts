@@ -9,6 +9,47 @@
  * Used by both the chef order form and the admin availability editor.
  */
 
+import type { AvailabilityStatus } from "@/types/database";
+
+/** A missing row never inherits another kitchen's menu. */
+export function kitchenAvailabilityStatus(row?: { status: string } | null): AvailabilityStatus {
+  return row?.status === "available" || row?.status === "limited" ? row.status : "unavailable";
+}
+
+export interface SharedAvailabilityFields {
+  limited_qty: string;
+  cycle_notes: string;
+  available_sizes: string | null;
+  available_colors: string | null;
+  available_varieties: string | null;
+  available_units: string | null;
+}
+
+/** Shared controls remain explicit edits to all kitchens. An ordinary save
+ * preserves each kitchen's own fields, including null and empty selections. */
+export function kitchenAvailabilityPayload(
+  itemId: string, status: AvailabilityStatus, own: AvailabilityPayloadRow | undefined,
+  shared: SharedAvailabilityFields, edited: ReadonlySet<keyof SharedAvailabilityFields>,
+): AvailabilityPayloadRow {
+  const quantity = edited.has("limited_qty")
+    ? (shared.limited_qty === "" ? null : Number(shared.limited_qty))
+    : own?.limited_qty ?? null;
+  return {
+    item_id: itemId, status,
+    limited_qty: status === "limited" ? quantity : null,
+    cycle_notes: edited.has("cycle_notes") ? shared.cycle_notes || null : own?.cycle_notes ?? null,
+    available_sizes: edited.has("available_sizes") ? shared.available_sizes : own?.available_sizes ?? null,
+    available_colors: edited.has("available_colors") ? shared.available_colors : own?.available_colors ?? null,
+    available_varieties: edited.has("available_varieties") ? shared.available_varieties : own?.available_varieties ?? null,
+    available_units: edited.has("available_units") ? shared.available_units || null : own?.available_units ?? null,
+  };
+}
+
+/** Filter only AFTER materializing the full kitchen baseline. */
+export function visibleChefAvailability<T extends { status?: string; item?: { is_archived?: boolean } | null }>(rows: T[]): T[] {
+  return rows.filter(row => row.status !== "unavailable" && row.item && !row.item.is_archived);
+}
+
 const AVAIL_SELECT = `
   id, item_id, restaurant_id, delivery_date, status, limited_qty, cycle_notes,
   available_sizes, available_colors, available_varieties, available_units, created_at, updated_at,
@@ -54,7 +95,8 @@ export async function fetchAvailabilityWithRollover(
     .eq("restaurant_id", restaurantId);
   if (hideUnavailable) query = query.neq("status", "unavailable");
 
-  const { data: directData } = await query;
+  const { data: directData, error: directError } = await query;
+  if (directError) throw new Error("Could not load kitchen availability");
 
   if ((directData ?? []).length > 0) {
     return {
@@ -71,12 +113,13 @@ export async function fetchAvailabilityWithRollover(
   // (incident 2026-06-10: Press published all-unavailable for 06-11). Only
   // roll over when the date has NO rows at all for this restaurant.
   if (hideUnavailable) {
-    const { data: anyRows } = await supabase
+    const { data: anyRows, error: anyError } = await supabase
       .from("availability_items")
       .select("id")
       .eq("delivery_date", deliveryDate)
       .eq("restaurant_id", restaurantId)
       .limit(1);
+    if (anyError) throw new Error("Could not verify kitchen availability");
     if ((anyRows ?? []).length > 0) {
       return { data: [], sourceDate: deliveryDate, isInherited: false };
     }
@@ -96,7 +139,8 @@ export async function fetchAvailabilityWithRollover(
     .eq("restaurant_id", restaurantId);
   if (hideUnavailable) priorQuery = priorQuery.neq("status", "unavailable");
 
-  const { data: priorData } = await priorQuery;
+  const { data: priorData, error: priorError } = await priorQuery;
+  if (priorError) throw new Error("Could not load previous kitchen availability");
 
   // Map: replace delivery_date with the requested one so the data appears as
   // if it belongs to this delivery (chef sees it as "their" availability).
@@ -136,7 +180,7 @@ export async function findRolloverSourceDate(
   restaurantId: string,
   beforeDate: string,
 ): Promise<string | null> {
-  const { data: published } = await supabase
+  const { data: published, error: publishedError } = await supabase
     .from("availability_items")
     .select("delivery_date")
     .eq("restaurant_id", restaurantId)
@@ -144,15 +188,17 @@ export async function findRolloverSourceDate(
     .not("published_at", "is", null)
     .order("delivery_date", { ascending: false })
     .limit(1);
+  if (publishedError) throw new Error("Could not find published kitchen availability");
   if (published?.[0]?.delivery_date) return published[0].delivery_date;
 
-  const { data: latest } = await supabase
+  const { data: latest, error: latestError } = await supabase
     .from("availability_items")
     .select("delivery_date")
     .eq("restaurant_id", restaurantId)
     .lt("delivery_date", beforeDate)
     .order("delivery_date", { ascending: false })
     .limit(1);
+  if (latestError) throw new Error("Could not find previous kitchen availability");
   return latest?.[0]?.delivery_date ?? null;
 }
 
