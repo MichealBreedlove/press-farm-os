@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CATEGORY_ORDER, CATEGORY_LABELS } from "@/lib/constants";
 import { resolveOrderUnitPrice } from "@/lib/pricing";
@@ -21,6 +21,9 @@ type Item = {
   is_archived?: boolean;
 };
 type DeliveryItem = {
+  id: string;
+  is_bonus: boolean | null;
+  bonus_note: string | null;
   item_id: string;
   quantity: number;
   unit: string;
@@ -33,6 +36,8 @@ type ExistingDelivery = {
   status: string;
   notes: string | null;
   total_value: number | null;
+  closed_at: string | null;
+  updated_at: string;
   delivery_items: DeliveryItem[];
 };
 type Order = {
@@ -50,6 +55,8 @@ type Order = {
 };
 
 type LineItem = {
+  id?: string;
+  rowKey: string;
   item_id: string;
   name: string;
   category: string;
@@ -72,39 +79,82 @@ function lineTotal(qty: string, price: string): number {
   return Math.round(q * p * 100) / 100;
 }
 
-export default function DeliveryLogForm({
-  date,
-  restaurants,
-  items,
-  existingDeliveries,
-  orders,
-}: {
+type Props = {
   date: string;
   restaurants: Restaurant[];
   items: Item[];
   existingDeliveries: ExistingDelivery[];
   orders: Order[];
-}) {
+};
+
+export default function DeliveryLogForm(props: Props) {
   const router = useRouter();
-  const [restaurantId, setRestaurantId] = useState(restaurants[0]?.id ?? "");
-  const [lines, setLines] = useState<LineItem[]>([]);
-  const [notes, setNotes] = useState("");
+  const [restaurantId, setRestaurantId] = useState(props.restaurants[0]?.id ?? "");
+  const [revision, setRevision] = useState(0);
+  const [refreshing, startRefresh] = useTransition();
+
+  return (
+    <RestaurantLog
+      key={`${props.date}:${restaurantId}:${revision}`}
+      {...props}
+      restaurantId={restaurantId}
+      savedOnLoad={revision > 0}
+      refreshing={refreshing}
+      chooseRestaurant={(id) => {
+        if (id === restaurantId) return;
+        setRestaurantId(id);
+        setRevision(0);
+      }}
+      onSaved={() => {
+        // A re-log can replace every row ID. Start a fresh edit session
+        // with the refreshed server props after our own successful save.
+        startRefresh(() => {
+          router.refresh();
+          setRevision((n) => n + 1);
+        });
+      }}
+    />
+  );
+}
+
+function RestaurantLog({
+  date, restaurants, items, existingDeliveries, orders, restaurantId,
+  savedOnLoad, refreshing, chooseRestaurant, onSaved,
+}: Props & {
+  restaurantId: string;
+  savedOnLoad: boolean;
+  refreshing: boolean;
+  chooseRestaurant: (id: string) => void;
+  onSaved: () => void;
+}) {
+  const current = existingDeliveries.find((d) => d.restaurant_id === restaurantId);
+  // Keep the original snapshot until an explicit save or restaurant switch.
+  // A background refresh must never silently advance an unsaved edit.
+  const [existing] = useState(current);
+  const expectedIds = existing?.delivery_items.map((row) => row.id) ?? [];
+  const currentIds = new Set(current?.delivery_items.map((row) => row.id));
+  const stale = current?.id !== existing?.id || current?.updated_at !== existing?.updated_at ||
+    currentIds.size !== expectedIds.length || expectedIds.some((id) => !currentIds.has(id));
+  const isFinalized = Boolean(current?.closed_at || current?.status === "finalized" || current?.status === "closed");
+  const [notes, setNotes] = useState(existing?.notes ?? "");
   const [saving, setSaving] = useState(false);
+  const busy = saving || refreshing;
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(savedOnLoad);
   const [searchTerm, setSearchTerm] = useState("");
   const [showItemPicker, setShowItemPicker] = useState(false);
 
   const itemMap = Object.fromEntries(items.map((i) => [i.id, i]));
 
-  // Build initial lines when restaurant changes
-  const buildLines = useCallback((restId: string) => {
-    // Check for existing delivery
-    const existing = existingDeliveries.find((d) => d.restaurant_id === restId);
-    if (existing?.delivery_items?.length) {
-      return existing.delivery_items.map((di: any) => {
+  const order = orders.find((o) => o.restaurant_id === restaurantId);
+  const [lines, setLines] = useState<LineItem[]>(() => {
+    // A manual correction can intentionally leave only a bonus row.
+    if (existing) {
+      return existing.delivery_items.map((di) => {
         const item = itemMap[di.item_id];
         return {
+          id: di.id,
+          rowKey: di.id,
           item_id: di.item_id,
           name: item?.name ?? di.item_id,
           category: item?.category ?? "fruit_veg",
@@ -118,13 +168,13 @@ export default function DeliveryLogForm({
       });
     }
     // Pre-populate from order
-    const order = orders.find((o) => o.restaurant_id === restId);
     if (order?.order_items?.length) {
       return order.order_items
         .filter((oi) => (oi.quantity_fulfilled ?? oi.quantity_ordered) > 0)
-        .map((oi) => {
+        .map((oi, index) => {
           const item = itemMap[oi.item_id];
           return {
+            rowKey: `order-${order.id}-${index}`,
             item_id: oi.item_id,
             name: item?.name ?? oi.item_id,
             category: item?.category ?? "fruit_veg",
@@ -138,16 +188,16 @@ export default function DeliveryLogForm({
         });
     }
     return [];
-  }, [existingDeliveries, orders, itemMap]); // eslint-disable-line
+  });
 
-  useEffect(() => {
-    if (!restaurantId) return;
-    const existing = existingDeliveries.find((d) => d.restaurant_id === restaurantId);
-    setNotes(existing?.notes ?? "");
-    setLines(buildLines(restaurantId));
-    setSaved(false);
-    setError(null);
-  }, [restaurantId]); // eslint-disable-line
+  const hasRegular = (itemId: string) =>
+    lines.some((line) => line.item_id === itemId && !line.is_bonus);
+  const bonusOnly = [...new Set(lines
+    .filter((line) => line.is_bonus && !hasRegular(line.item_id) &&
+      order?.order_items.some((oi) => oi.item_id === line.item_id &&
+        oi.unit.trim().toLowerCase() === line.unit.trim().toLowerCase() &&
+        (oi.quantity_fulfilled ?? oi.quantity_ordered) > 0))
+    .map((line) => line.name))];
 
   const total = lines.reduce(
     (sum, l) => sum + lineTotal(l.quantity, l.unit_price),
@@ -212,7 +262,7 @@ export default function DeliveryLogForm({
   }
 
   function addItem(item: Item) {
-    if (lines.some((l) => l.item_id === item.id)) {
+    if (hasRegular(item.id)) {
       setShowItemPicker(false);
       return;
     }
@@ -237,9 +287,11 @@ export default function DeliveryLogForm({
           null,
         )
       : "";
+    const rowKey = crypto.randomUUID();
     setLines((prev) => [
       ...prev,
       {
+        rowKey,
         item_id: item.id,
         name: item.name,
         category: item.category,
@@ -256,7 +308,9 @@ export default function DeliveryLogForm({
   }
 
   async function handleSave() {
+    if (busy || stale || isFinalized || !restaurantId) return;
     setSaving(true);
+    setSaved(false);
     setError(null);
 
     const missingUnit = lines.filter(
@@ -287,8 +341,11 @@ export default function DeliveryLogForm({
         body: JSON.stringify({
           delivery_date: date,
           restaurant_id: restaurantId,
+          expected_line_ids: expectedIds,
+          expected_updated_at: existing?.updated_at ?? null,
           notes: notes || undefined,
           items: validLines.map((l) => ({
+            id: l.id,
             item_id: l.item_id,
             quantity: parseFloat(l.quantity),
             unit: l.unit.trim().toLowerCase(),
@@ -303,8 +360,7 @@ export default function DeliveryLogForm({
       if (!res.ok) {
         setError(data.error ?? "Failed to save");
       } else {
-        setSaved(true);
-        router.refresh();
+        onSaved();
       }
     } catch (_e) {
       setError("Network error");
@@ -326,16 +382,14 @@ export default function DeliveryLogForm({
   const filteredItems = items.filter(
     (i) =>
       !i.is_archived &&
-      !lines.some((l) => l.item_id === i.id) &&
+      !hasRegular(i.id) &&
       (searchTerm === "" ||
         i.name.toLowerCase().includes(searchTerm.toLowerCase()))
   );
 
-  const existing = existingDeliveries.find((d) => d.restaurant_id === restaurantId);
-  const isFinalized = existing?.status === "finalized";
-
   return (
-    <div className="px-4 py-4 space-y-4">
+    <fieldset disabled={busy} className="min-w-0 px-4 py-4 space-y-4"
+      onChange={() => setSaved(false)} onClick={() => setSaved(false)}>
       {/* Restaurant tabs */}
       {restaurants.length > 1 && (
         <div className="flex rounded-lg bg-farm-cream/60 p-1">
@@ -343,7 +397,7 @@ export default function DeliveryLogForm({
             <button
               key={r.id}
               type="button"
-              onClick={() => setRestaurantId(r.id)}
+              onClick={() => chooseRestaurant(r.id)}
               className={`flex-1 py-2 rounded-md text-sm font-medium transition-colors ${
                 restaurantId === r.id
                   ? "bg-white text-farm-dark shadow-sm"
@@ -360,6 +414,22 @@ export default function DeliveryLogForm({
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
           <p className="text-sm text-amber-700 font-medium">This delivery is finalized</p>
           <p className="text-xs text-amber-600 mt-0.5">Editing is disabled after finalization</p>
+        </div>
+      )}
+
+      {stale && !isFinalized && (
+        <p role="alert" className="text-sm text-amber-800 bg-amber-50 rounded-xl px-4 py-3">
+          This delivery changed while you were editing. Copy any unsaved changes, then reload to review the latest log.
+        </p>
+      )}
+
+      {!isFinalized && bonusOnly.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+          <p className="text-sm text-amber-800 font-medium">Bonus only · {bonusOnly.join(", ")}</p>
+          <p className="text-xs text-amber-800 mt-1">
+            Editing a bonus only updates the extra quantity. If you also delivered the ordered quantity,
+            use Add Item to log it separately. Leave the bonus alone if it covers the whole delivery.
+          </p>
         </div>
       )}
 
@@ -388,7 +458,7 @@ export default function DeliveryLogForm({
                 .split(",").map((u) => u.trim().toLowerCase()).filter(Boolean);
               return (
                 <div
-                  key={line.item_id}
+                  key={line.rowKey}
                   className="px-4 py-3 border-b border-gray-50 last:border-0"
                 >
                   <div className="flex items-start justify-between mb-2">
@@ -531,7 +601,7 @@ export default function DeliveryLogForm({
 
       {/* Item picker modal — z-[60] sits above the admin BottomNav (z-50)
           so the search results aren't clipped behind the nav on mobile. */}
-      {showItemPicker && (
+      {showItemPicker && !isFinalized && (
         <div className="fixed inset-0 bg-black/50 z-[60] flex items-end">
           <div className="bg-white rounded-t-2xl w-full max-h-[85vh] flex flex-col">
             <div className="px-4 pt-4 pb-2 flex items-center justify-between">
@@ -628,10 +698,10 @@ export default function DeliveryLogForm({
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving || lines.length === 0}
+              disabled={busy || stale || !restaurantId || lines.length === 0}
               className="btn-primary px-6 py-3 text-sm font-semibold disabled:opacity-50"
             >
-              {saving ? "Saving..." : "Save Delivery"}
+              {busy ? "Saving..." : "Save Delivery"}
             </button>
           </div>
         </div>
@@ -645,6 +715,6 @@ export default function DeliveryLogForm({
           </p>
         </div>
       )}
-    </div>
+    </fieldset>
   );
 }

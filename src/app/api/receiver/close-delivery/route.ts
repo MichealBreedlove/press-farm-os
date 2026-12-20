@@ -1,3 +1,4 @@
+import { busyMessage, withDeliveryWrite } from "@/lib/delivery-write";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -58,31 +59,32 @@ export async function POST(request: Request) {
   // window — service-role client below bypasses RLS, so without this any
   // receiver could finalize (lock) historical financial records.
   // Admins are unrestricted.
-  if (role === "receiver") {
-    const { data: delivery } = await (admin as any)
-      .from("deliveries")
-      .select("id, delivery_date")
-      .eq("id", deliveryId)
-      .maybeSingle();
-    if (!delivery) return NextResponse.json({ error: "Delivery not found" }, { status: 404 });
-    if (!withinReceiverWindow(delivery.delivery_date)) {
-      return NextResponse.json({ error: "Delivery is outside the receiving window" }, { status: 403 });
-    }
-  }
-
-  const { error } = await (admin as any)
+  const { data: delivery } = await (admin as any)
     .from("deliveries")
-    .update({
-      closed_at: new Date().toISOString(),
-      closed_by_name: closedByName,
-      status: "finalized",
-    })
-    .eq("id", deliveryId);
-
-  if (error) {
-    console.error("[receiver/close-delivery] update failed:", error);
-    return NextResponse.json({ error: "Could not close the delivery" }, { status: 500 });
+    .select("id, delivery_date")
+    .eq("id", deliveryId)
+    .maybeSingle();
+  if (!delivery) return NextResponse.json({ error: "Delivery not found" }, { status: 404 });
+  if (role === "receiver" && !withinReceiverWindow(delivery.delivery_date)) {
+    return NextResponse.json({ error: "Delivery is outside the receiving window" }, { status: 403 });
   }
 
-  return NextResponse.json({ ok: true, closed_by_name: closedByName });
+  const response = await withDeliveryWrite(admin, delivery.delivery_date, async () => {
+    const { error } = await (admin as any)
+      .from("deliveries")
+      .update({
+        closed_at: new Date().toISOString(),
+        closed_by_name: closedByName,
+        status: "finalized",
+      })
+      .eq("id", deliveryId);
+
+    if (error) {
+      console.error("[receiver/close-delivery] update failed:", error);
+      return NextResponse.json({ error: "Could not close the delivery" }, { status: 500 });
+    }
+
+    return NextResponse.json({ ok: true, closed_by_name: closedByName });
+  });
+  return response ?? NextResponse.json({ error: busyMessage }, { status: 409 });
 }

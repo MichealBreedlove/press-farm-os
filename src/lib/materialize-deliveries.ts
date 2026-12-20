@@ -1,3 +1,4 @@
+import { deliveryLocked, isAddedExtra, withDeliveryWrite } from "@/lib/delivery-write";
 import { resolveOrderUnitPrice } from "@/lib/pricing";
 
 const VALID_UNITS = new Set(["ea", "sm", "lg", "lbs", "bu", "qt", "bx", "cs", "pt", "kit", "gb"]);
@@ -44,9 +45,13 @@ export interface ExistingDelivery {
   id: string;
   restaurant_id: string;
   status: string;
+  closed_at?: string | null;
 }
 
 export interface ExistingDeliveryItem {
+  id?: string;
+  is_bonus?: boolean | null;
+  added_as_extra?: boolean | null;
   delivery_id: string;
   item_id: string;
   unit: string | null;
@@ -166,6 +171,9 @@ export function planDeliveryRows(input: PlanDeliveryRowsInput): DeliveryPlan {
   const existingKeysByDelivery = new Map<string, Set<string>>();
   const sizelessGroupByDelivery = new Map<string, Set<string>>();
   for (const l of existingDeliveryItems) {
+    // Only an explicit addition can coexist with the ordered crop. A manual
+    // reclassification and older rows still protect the logged amount.
+    if (l.is_bonus === true && l.added_as_extra === true) continue;
     let set = existingKeysByDelivery.get(l.delivery_id);
     if (!set) {
       set = new Set<string>();
@@ -219,7 +227,7 @@ export function planDeliveryRows(input: PlanDeliveryRowsInput): DeliveryPlan {
   for (const { order, lines } of ordersWithResolved) {
     const rid = order.restaurant_id;
     const delivery = deliveryByRestaurant.get(rid) ?? null;
-    if (delivery?.status === "finalized") {
+    if (deliveryLocked(delivery)) {
       for (const oi of lines) skipped.push({ orderId: order.id, orderItemId: oi.id, reason: "finalized_delivery" });
       continue;
     }
@@ -374,6 +382,19 @@ export async function materializeDeliveryItems(
   date: string,
   opts: { assumeFulfilledOrderIds?: Iterable<string> } = {},
 ): Promise<MaterializeResult> {
+  try {
+    const result = await withDeliveryWrite(admin, date, () => writeDeliveryItems(admin, date, opts));
+    return result ?? { created: 0, failed: true, error: "Delivery log is busy or unavailable" };
+  } catch {
+    return { created: 0, failed: true, error: "Unable to confirm delivery log writes" };
+  }
+}
+
+async function writeDeliveryItems(
+  admin: any,
+  date: string,
+  opts: { assumeFulfilledOrderIds?: Iterable<string> },
+): Promise<MaterializeResult> {
   const fail = (step: string, err: unknown): MaterializeResult => {
     const detail = err instanceof Error ? err.message : typeof err === "string" ? err : JSON.stringify(err);
     console.error(`[materialize-deliveries] ${step} failed for ${date}:`, err);
@@ -402,7 +423,7 @@ export async function materializeDeliveryItems(
 
   const { data: existingDeliveries, error: delReadErr } = await admin
     .from("deliveries")
-    .select("id, restaurant_id, status")
+    .select("id, restaurant_id, status, closed_at")
     .eq("delivery_date", date);
   if (delReadErr) return fail("deliveries read", delReadErr);
   const deliveries = (existingDeliveries ?? []) as ExistingDelivery[];
@@ -412,13 +433,15 @@ export async function materializeDeliveryItems(
   if (deliveries.length > 0) {
     const { data, error } = await admin
       .from("delivery_items")
-      .select("delivery_id, item_id, unit, size_label")
+      .select("id, delivery_id, item_id, unit, size_label, is_bonus")
       .in(
         "delivery_id",
         deliveries.map((d) => d.id),
       );
     if (error) return fail("delivery_items read", error);
-    existingLines = (data ?? []) as ExistingDeliveryItem[];
+    existingLines = (data ?? []).map((line: ExistingDeliveryItem) => ({
+      ...line, added_as_extra: isAddedExtra(line),
+    }));
   }
 
   const plan = planDeliveryRows({

@@ -1,3 +1,4 @@
+import { busyMessage, deliveryLocked, extraLineId, isAddedExtra, lockedMessage, withDeliveryWrite } from "@/lib/delivery-write";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
@@ -61,7 +62,9 @@ export async function POST(request: Request) {
     delivery_date: string;
     restaurant_id: string;
     notes?: string;
-    items: { item_id: string; quantity: number; unit: string; unit_price: number; size_label?: string | null; is_bonus?: boolean; bonus_note?: string | null }[];
+    expected_line_ids?: string[];
+    expected_updated_at?: string | null;
+    items: { id?: string; item_id: string; quantity: number; unit: string; unit_price: number; size_label?: string | null; is_bonus?: boolean; bonus_note?: string | null }[];
   };
   try {
     body = await request.json();
@@ -79,6 +82,15 @@ export async function POST(request: Request) {
   }
   if (!Array.isArray(items) || items.length === 0) {
     return NextResponse.json({ error: "items array required" }, { status: 400 });
+  }
+
+  const expected = body.expected_line_ids;
+  if (!Array.isArray(expected) || !expected.every((id) => typeof id === "string") || new Set(expected).size !== expected.length) {
+    return NextResponse.json({ error: "Refresh the delivery log and try again." }, { status: 409 });
+  }
+  const submittedIds = items.flatMap((row) => row.id ? [row.id] : []);
+  if (submittedIds.some((id) => !expected.includes(id)) || new Set(submittedIds).size !== submittedIds.length) {
+    return NextResponse.json({ error: "A delivery line changed. Refresh and try again." }, { status: 409 });
   }
 
   // Validate items. Normalize unit to lowercase before the DB CHECK
@@ -105,108 +117,129 @@ export async function POST(request: Request) {
 
   const admin = createAdminClient();
 
-  // Upsert delivery record
-  const { data: existing } = await admin
-    .from("deliveries")
-    .select("id")
-    .eq("delivery_date", delivery_date)
-    .eq("restaurant_id", restaurant_id)
-    .maybeSingle();
-
-  let deliveryId: string;
-  // Ids of the lines a re-log replaces. They are deleted only AFTER the new
-  // lines are in, so a failed insert can never leave the day at $0 (the old
-  // delete-then-insert dropped every line before the insert was attempted,
-  // and the update_delivery_total trigger then recomputed the total to 0).
-  let previousLineIds: string[] = [];
-
-  if (existing) {
-    deliveryId = existing.id;
-    const { data: previousLines, error: prevErr } = await admin
-      .from("delivery_items")
-      .select("id")
-      .eq("delivery_id", deliveryId);
-    if (prevErr) {
-      console.error("[deliveries POST] could not read existing lines:", prevErr);
-      return NextResponse.json({ error: "Could not read the existing delivery" }, { status: 500 });
-    }
-    previousLineIds = (previousLines ?? []).map((r) => r.id);
-    const { error: updErr } = await admin
+  const response = await withDeliveryWrite(admin, delivery_date, async () => {
+    // Upsert delivery record
+    const { data: existing, error: readError } = await admin
       .from("deliveries")
-      .update({ notes: notes ?? null, status: "logged" })
-      .eq("id", deliveryId);
-    if (updErr) {
-      console.error("[deliveries POST] delivery update failed:", updErr);
-      return NextResponse.json({ error: "Could not update the delivery" }, { status: 500 });
+      .select("id, status, closed_at, updated_at")
+      .eq("delivery_date", delivery_date)
+      .eq("restaurant_id", restaurant_id)
+      .maybeSingle();
+
+    if (readError) return NextResponse.json({ error: "Could not verify delivery" }, { status: 500 });
+    if (deliveryLocked(existing)) return NextResponse.json({ error: lockedMessage }, { status: 409 });
+    const stale = () => NextResponse.json({ error: "Delivery changed since you opened it. Refresh before saving." }, { status: 409 });
+    if ((existing?.updated_at ?? null) !== body.expected_updated_at || (!existing && expected.length)) return stale();
+    let deliveryId: string;
+    type Prior = { id: string; item_id: string; is_bonus: boolean | null; received_at: string | null; source_tray_id: string | null };
+    const byId = new Map<string, Prior>();
+    // Ids of the lines a re-log replaces. They are deleted only AFTER the new
+    // lines are in, so a failed insert can never leave the day at $0 (the old
+    // delete-then-insert dropped every line before the insert was attempted,
+    // and the update_delivery_total trigger then recomputed the total to 0).
+    let previousLineIds: string[] = [];
+
+    if (existing) {
+      deliveryId = existing.id;
+      const { data: previousLines, error: prevErr } = await admin
+        .from("delivery_items")
+        .select("id, item_id, is_bonus, received_at, source_tray_id")
+        .eq("delivery_id", deliveryId);
+      if (prevErr) {
+        console.error("[deliveries POST] could not read existing lines:", prevErr);
+        return NextResponse.json({ error: "Could not read the existing delivery" }, { status: 500 });
+      }
+      for (const row of previousLines ?? []) byId.set(row.id, row);
+      previousLineIds = [...byId.keys()];
+      if (previousLineIds.length !== expected.length || expected.some((id) => !byId.has(id)) ||
+          items.some((line) => line.id && byId.get(line.id)?.item_id !== line.item_id)) return stale();
+      const { error: updErr } = await admin
+        .from("deliveries")
+        .update({ notes: notes ?? null, status: "logged" })
+        .eq("id", deliveryId);
+      if (updErr) {
+        console.error("[deliveries POST] delivery update failed:", updErr);
+        return NextResponse.json({ error: "Could not update the delivery" }, { status: 500 });
+      }
+    } else {
+      const { data: newDelivery, error: deliveryError } = await admin
+        .from("deliveries")
+        .insert({
+          restaurant_id,
+          delivery_date,
+          notes: notes ?? null,
+          status: "logged",
+        })
+        .select("id")
+        .single();
+
+      if (deliveryError) {
+        console.error("[deliveries POST] delivery insert failed:", deliveryError);
+        return NextResponse.json({ error: "Could not create the delivery" }, { status: 500 });
+      }
+      deliveryId = newDelivery.id;
     }
-  } else {
-    const { data: newDelivery, error: deliveryError } = await admin
-      .from("deliveries")
-      .insert({
-        restaurant_id,
-        delivery_date,
-        notes: notes ?? null,
-        status: "logged",
-      })
-      .select("id")
-      .single();
 
-    if (deliveryError) {
-      console.error("[deliveries POST] delivery insert failed:", deliveryError);
-      return NextResponse.json({ error: "Could not create the delivery" }, { status: 500 });
-    }
-    deliveryId = newDelivery.id;
-  }
+    // Insert delivery items
+    const deliveryItems = items.map((item) => {
+      const prior = item.id ? byId.get(item.id) : undefined;
+      // Server-owned origin follows an edited extra only while it is still a
+      // bonus. Checking Bonus on a normal row must not recreate the paid row.
+      const keepExtra = prior && item.is_bonus === true && isAddedExtra(prior);
+      return {
+        ...(keepExtra ? { id: extraLineId(deliveryId) } : {}),
+        delivery_id: deliveryId,
+        item_id: item.item_id,
+        quantity: item.quantity,
+        unit: item.unit,
+        unit_price: item.unit_price,
+        size_label: item.size_label?.trim() || null,
+        is_bonus: item.is_bonus ?? false,
+        bonus_note: item.bonus_note ?? null,
+        source_tray_id: prior?.source_tray_id ?? null,
+        received_at: prior?.received_at ?? null,
+      };
+    });
 
-  // Insert delivery items
-  const deliveryItems = items.map((item) => ({
-    delivery_id: deliveryId,
-    item_id: item.item_id,
-    quantity: item.quantity,
-    unit: item.unit,
-    unit_price: item.unit_price,
-    size_label: item.size_label?.trim() || null,
-    is_bonus: item.is_bonus ?? false,
-    bonus_note: item.bonus_note ?? null,
-  }));
-
-  const { error: itemsError } = await admin
-    .from("delivery_items")
-    .insert(deliveryItems);
-
-  if (itemsError) {
-    console.error("[deliveries POST] delivery_items insert failed:", itemsError);
-    // The previous lines are still in place — nothing was lost.
-    return NextResponse.json(
-      { error: "Could not save the delivery lines; the previous log is unchanged" },
-      { status: 500 },
-    );
-  }
-
-  if (previousLineIds.length > 0) {
-    const { error: delErr } = await admin
+    const { error: itemsError } = await admin
       .from("delivery_items")
-      .delete()
-      .in("id", previousLineIds);
-    if (delErr) {
-      // New lines are in; the old ones linger. Surface it loudly rather than
-      // silently doubling the day's total.
-      console.error("[deliveries POST] could not remove replaced lines:", delErr);
+      .insert(deliveryItems);
+
+    if (itemsError) {
+      console.error("[deliveries POST] delivery_items insert failed:", itemsError);
+      // The previous lines are still in place — nothing was lost.
       return NextResponse.json(
-        { error: "Saved the new lines but could not remove the old ones — re-save the day" },
+        { error: "Could not save the delivery lines; the previous log is unchanged" },
         { status: 500 },
       );
     }
-  }
 
-  // Fetch updated delivery with total (trigger recalculates total_value)
-  const { data: delivery } = await admin
-    .from("deliveries")
-    .select("id, total_value, status")
-    .eq("id", deliveryId)
-    .single();
+    if (previousLineIds.length > 0) {
+      const { error: delErr } = await admin
+        .from("delivery_items")
+        .delete()
+        .in("id", previousLineIds);
+      if (delErr) {
+        // New lines are in; the old ones linger. Surface it loudly rather than
+        // silently doubling the day's total.
+        console.error("[deliveries POST] could not remove replaced lines:", delErr);
+        return NextResponse.json(
+          { error: "Saved the new lines but could not remove the old ones — re-save the day" },
+          { status: 500 },
+        );
+      }
+    }
 
-  return NextResponse.json({ delivery }, { status: existing ? 200 : 201 });
+    // Fetch updated delivery with total (trigger recalculates total_value)
+    const { data: delivery } = await admin
+      .from("deliveries")
+      .select("id, total_value, status")
+      .eq("id", deliveryId)
+      .single();
+
+    return NextResponse.json({ delivery }, { status: existing ? 200 : 201 });
+  });
+  return response ?? NextResponse.json({ error: busyMessage }, { status: 409 });
 }
 
 /**
