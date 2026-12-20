@@ -1,3 +1,4 @@
+import { busyMessage, withDeliveryWrite } from "@/lib/delivery-write";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
@@ -33,15 +34,18 @@ export async function POST(request: Request) {
 
   const admin = createAdminClient();
 
-  const { data, error } = await admin
-    .from("deliveries")
-    .update({ status: "finalized" })
-    .eq("status", "logged")
-    .gte("delivery_date", start)
-    .lte("delivery_date", end)
-    .select("id");
+  const response = await withDeliveryWrite(admin, month, async () => {
+    const { data, error } = await admin
+      .from("deliveries")
+      .update({ status: "finalized" })
+      .eq("status", "logged")
+      .gte("delivery_date", start)
+      .lte("delivery_date", end)
+      .select("id");
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json({ finalized: data?.length ?? 0 });
+    return NextResponse.json({ finalized: data?.length ?? 0 });
+  });
+  return response ?? NextResponse.json({ error: busyMessage }, { status: 409 });
 }

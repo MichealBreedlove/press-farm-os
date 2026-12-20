@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -446,7 +446,11 @@ function AddExtraForm({
     setSearch("");
   }
 
+  // Retry the same submission after a lost response. A new addition gets a new ID.
+  const attempt = useRef<{ key: string; id: string } | null>(null);
+
   function reset() {
+    attempt.current = null;
     setSelected(null);
     setUnit("");
     setQuantity("");
@@ -463,10 +467,12 @@ function AddExtraForm({
     setSubmitting(true);
     setError(null);
     try {
+      const key = JSON.stringify([orderId, selected.id, qty, unit]);
+      if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
       const res = await fetch(`/api/orders/${orderId}/extras`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ item_id: selected.id, quantity: qty, unit }),
+        body: JSON.stringify({ item_id: selected.id, quantity: qty, unit, request_id: attempt.current.id }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? t.addFailed);

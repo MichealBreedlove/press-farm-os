@@ -303,6 +303,15 @@ function fakeAdmin(script: Record<string, Array<{ data?: unknown; error?: unknow
   const calls: Array<{ table: string; op: string; payload?: unknown }> = [];
   const next = (key: string) => script[key]?.shift() ?? { data: [], error: null };
   const from = (table: string) => {
+    if (table === "farms") {
+      const farm = { select: () => farm, order: () => farm, limit: () => farm,
+        maybeSingle: async () => ({ data: { id: "farm" } }) };
+      return farm;
+    }
+    if (table === "farm_settings") {
+      const lease = { insert: () => ({ error: null }), delete: () => lease, eq: () => lease };
+      return lease;
+    }
     let op = "select";
     let payload: unknown;
     const chain: any = {

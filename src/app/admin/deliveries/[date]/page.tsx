@@ -32,7 +32,7 @@ export default async function AdminDeliveryLogPage({
   // names. The DeliveryLogForm filters archived items out of the picker
   // so admins don't see them when adding new lines.
   // Independent reads — run together (this is the daily logging hot path).
-  const [{ data: items }, { data: existingDeliveries }, { data: rawOrders }] = await Promise.all([
+  const [{ data: items }, { data: existingDeliveries, error: logError }, { data: rawOrders }] = await Promise.all([
     admin
       .from("items")
       .select("id, name, category, unit_type, default_price, unit_prices, size_prices, size, is_archived")
@@ -42,7 +42,7 @@ export default async function AdminDeliveryLogPage({
     admin
       .from("deliveries")
       .select(`
-        id, restaurant_id, status, notes, total_value,
+        id, restaurant_id, status, notes, total_value, closed_at, updated_at,
         delivery_items (
           id, item_id, quantity, unit, unit_price, line_total, size_label, is_bonus, bonus_note
         )
@@ -64,6 +64,9 @@ export default async function AdminDeliveryLogPage({
       .eq("delivery_date", date)
       .in("status", ["fulfilled", "in_progress", "submitted"]),
   ]);
+
+  // A failed read must not present a fresh log over an existing delivery.
+  if (logError) throw new Error("Could not load delivery logs. Please reload before editing.");
 
   // Flatten the structure for the form: order_items[].item_id, quantity_ordered, quantity_fulfilled, unit, unit_price
   const orders = (rawOrders ?? []).map((o: any) => ({
