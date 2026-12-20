@@ -118,7 +118,7 @@ export interface SeedOrderLine {
   seedsNeeded: number;
   /** Plantings on the line whose need could not be worked out. */
   uncounted: { plantingId: string; label: string; reason: SeedNeedReason }[];
-  /** Active seed of this crop and variety on hand, by unit. */
+  /** Active seed remaining after earlier variety reservations, by unit. */
   onHand: { unit: string; amount: number; lots: number }[];
   /** That seed as a count, when every lot is kept in seeds or says how many seeds are in each unit; null otherwise. */
   onHandSeeds: number | null;
@@ -179,12 +179,18 @@ export function seedOrderList(
 
   // "low" lots still have seed in them; used-up and discarded ones do not count.
   const active = lots.filter((lot) => lot.status !== "exhausted" && lot.status !== "discarded" && lot.onHand > 0);
-  for (const line of lines.values()) {
+  const remaining = new Map(active.map(lot => [lot.id, lot.onHand]));
+  const uncertain = new Set<string>();
+  const allocationOrder = [...lines.values()].sort((a, b) =>
+    Number(Boolean(b.variety)) - Number(Boolean(a.variety)) ||
+    a.earliestSow.localeCompare(b.earliestSow) || a.key.localeCompare(b.key));
+  for (const line of allocationOrder) {
     if (!line.itemId) continue;
     const ofCrop = active.filter((lot) => lot.itemId === line.itemId);
     // A planting with no variety named can be sown from any lot of the crop.
-    const matching = line.variety ? ofCrop.filter((lot) => norm(lot.variety) === norm(line.variety)) : ofCrop;
-    line.otherVarieties = line.variety ? new Set(ofCrop.filter((lot) => !matching.includes(lot)).map((lot) => norm(lot.variety))).size : 0;
+    const eligible = line.variety ? ofCrop.filter((lot) => norm(lot.variety) === norm(line.variety)) : ofCrop;
+    const matching = eligible.map(lot => ({ ...lot, onHand: remaining.get(lot.id) ?? 0 })).filter(lot => lot.onHand > 0);
+    line.otherVarieties = line.variety ? new Set(ofCrop.filter((lot) => !eligible.includes(lot)).map((lot) => norm(lot.variety))).size : 0;
     const byUnit = new Map<string, { unit: string; amount: number; lots: number }>();
     for (const lot of matching) {
       const unit = seedUnit(lot.unit);
@@ -195,7 +201,24 @@ export function seedOrderList(
     }
     line.onHand = Array.from(byUnit.values()).sort((a, b) => a.unit.localeCompare(b.unit));
     const counts = matching.map(lotSeeds);
-    line.onHandSeeds = counts.every((n) => n !== null) ? counts.reduce<number>((sum, n) => sum + (n ?? 0), 0) : null;
+    line.onHandSeeds = !eligible.some(lot => uncertain.has(lot.id)) && counts.every((n) => n !== null) ? counts.reduce<number>((sum, n) => sum + (n ?? 0), 0) : null;
+    // Reserve known demand from eligible lots, including separate variety
+    // reservations before the flexible pool. Unknown conversions or sowings
+    // make the remaining inventory uncertain; do not claim a known surplus.
+    let demand = line.seedsNeeded;
+    if (line.uncounted.length || (line.onHandSeeds === null && demand > 0)) {
+      for (const lot of matching) uncertain.add(lot.id);
+    }
+    for (const lot of matching) {
+      const count = lotSeeds(lot);
+      if (count === null) {
+        // Unknown conversions are not safe to allocate numerically.
+        continue;
+      }
+      const used = line.uncounted.length ? count : Math.min(demand, count);
+      remaining.set(lot.id, Math.max(0, lot.onHand - (count > 0 ? used / count * lot.onHand : 0)));
+      demand -= Math.min(demand, count);
+    }
   }
   for (const line of lines.values()) {
     if (line.seedsNeeded > 0 && line.onHandSeeds !== null) {

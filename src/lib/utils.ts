@@ -112,8 +112,8 @@ export const FARM_TIMEZONE = "America/Los_Angeles";
  * "is this date today/past/future" check — UTC flips to the next day at
  * 4–5pm Pacific, exactly when chefs are ordering for tomorrow.
  */
-export function todayPacific(): string {
-  return new Date().toLocaleDateString("en-CA", { timeZone: FARM_TIMEZONE });
+export function todayPacific(now: Date = new Date()): string {
+  return now.toLocaleDateString("en-CA", { timeZone: FARM_TIMEZONE });
 }
 
 /**

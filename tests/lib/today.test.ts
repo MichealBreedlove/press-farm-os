@@ -3,7 +3,7 @@ import { todayLines, daysToMonthEnd, type TodayInputs } from "@/lib/today";
 
 const base: TodayInputs = {
   today: "2026-12-07",
-  pendingOrders: 0,
+  pendingOrders: { today: 0, overdue: 0, upcoming: 0 },
   nextDeliveryDate: "2026-12-10",
   sowingsToConfirm: 0,
   readySoon: 0,
@@ -17,17 +17,18 @@ describe("todayLines", () => {
   });
 
   it("lists only what has something to do, each with its page", () => {
-    const lines = todayLines({ ...base, pendingOrders: 2, sowingsToConfirm: 1, readySoon: 3, chefReplies: 1 });
-    expect(lines.map((l) => l.key)).toEqual(["orders", "sowings", "ready", "replies"]);
-    expect(lines[0]).toMatchObject({ text: "2 orders to pick and pack", href: "/admin/orders/2026-12-10" });
-    expect(lines[1].text).toContain("1 scheduled sowing to confirm");
-    expect(lines[2].href).toBe("/admin/availability/2026-12-10");
-    expect(lines[3].href).toBe("/admin/inbox");
+    const lines = todayLines({ ...base, pendingOrders: { today: 1, overdue: 0, upcoming: 1 }, sowingsToConfirm: 1, readySoon: 3, chefReplies: 1 });
+    expect(lines.map((l) => l.key)).toEqual(["orders", "upcoming-orders", "sowings", "ready", "replies"]);
+    expect(lines[0]).toMatchObject({ text: "1 order to pick and pack today", href: "/admin/orders/2026-12-07" });
+    expect(lines[1]).toMatchObject({ text: "1 upcoming order", href: "/admin/orders?view=pending&when=upcoming" });
+    expect(lines[2].text).toContain("1 scheduled sowing to confirm");
+    expect(lines[3].href).toBe("/admin/availability/2026-12-10");
+    expect(lines[4].href).toBe("/admin/inbox");
   });
 
   it("falls back to the list pages with no delivery date", () => {
-    const lines = todayLines({ ...base, nextDeliveryDate: null, pendingOrders: 1, readySoon: 1 });
-    expect(lines.map((l) => l.href)).toEqual(["/admin/orders", "/admin/availability"]);
+    const lines = todayLines({ ...base, nextDeliveryDate: null, pendingOrders: { today: 0, overdue: 1, upcoming: 0 }, readySoon: 1 });
+    expect(lines.map((l) => l.href)).toEqual(["/admin/orders?view=pending&when=overdue", "/admin/availability"]);
   });
 
   it("brings up receipts only in the month's last days, until sent", () => {

@@ -1,3 +1,5 @@
+import { isAddedExtra } from "@/lib/delivery-origin";
+
 /** One restaurant, one date. The dashboard and receiver summary read the same quantities. */
 interface Item {
   id: string;
@@ -30,6 +32,7 @@ interface DeliveryItem {
   unit?: string | null;
   size_label?: string | null;
   is_bonus?: boolean | null;
+  added_as_extra?: boolean | null;
   received_at?: string | null;
 }
 
@@ -83,7 +86,7 @@ function reconcile(lines: ReceivingLine[], entries: DeliveryItem[]) {
   for (const entry of entries) {
     const size = sizeKey(entry.size_label);
     const key = lines.some((line) => sizeKey(line.sizeLabel) === size) ? size : "";
-    const totals = entry.is_bonus ? bonuses : regular;
+    const totals = isAddedExtra(entry) ? bonuses : regular;
     totals.set(key, quantity((totals.get(key) ?? 0) + Number(entry.quantity)));
   }
 

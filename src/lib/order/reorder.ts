@@ -79,14 +79,17 @@ export function mapReorder(
   for (const l of lines) if (l.menuSection !== "events") itemIdsWithRegular.add(l.itemId);
 
   const seenMissing = new Set<string>();
+  function flag(l: PastOrderLine & { itemName: string }) {
+    if (!seenMissing.has(l.itemId)) {
+      seenMissing.add(l.itemId);
+      out.missing.push(l.itemName);
+    }
+  }
   for (const l of lines) {
     if (!(l.quantity > 0)) continue;
     const t = byItem.get(l.itemId);
     if (!t) {
-      if (!seenMissing.has(l.itemId)) {
-        seenMissing.add(l.itemId);
-        out.missing.push(l.itemName);
-      }
+      flag(l);
       continue;
     }
 
@@ -96,14 +99,16 @@ export function mapReorder(
     const valid = new Set<string>();
     for (const { key } of enumerateOrderKeys(t.id, units, sizes)) valid.add(key);
 
-    // Prefer the exact (unit, size) the chef used last time; if that cell no
-    // longer exists (unit dropped, size renamed), land on the first cell so
-    // the quantity is at least visible and editable rather than lost.
-    let key = buildOrderKey(t.id, { unit: l.unitType, size: l.sizeLabel, hasMultiUnits: hasMulti });
-    if (!valid.has(key)) {
-      const first = valid.values().next().value as string | undefined;
-      if (!first) continue;
-      key = first;
+    const colors = String(l.colorKey ?? "").split(",").map(c => c.trim()).filter(Boolean);
+    const varieties = String(l.varietyKey ?? "").split(",").map(v => v.trim()).filter(Boolean);
+    const unit = l.unitType ?? (units.length === 1 ? units[0] : null);
+    let key = buildOrderKey(t.id, { unit, size: l.sizeLabel, hasMultiUnits: hasMulti });
+    if (!unit || !units.some(u => u === unit) || !valid.has(key) ||
+        (l.sizeLabel && !sizes.includes(l.sizeLabel)) ||
+        colors.some(c => !resolveColors(t.item, t.available_colors).includes(c)) ||
+        varieties.some(v => !resolveVarieties(t.item, t.available_varieties).includes(v))) {
+      flag(l);
+      continue;
     }
 
     if (l.menuSection === "events") {
@@ -115,20 +120,19 @@ export function mapReorder(
       }
     }
 
+    const sameSelection = (a: string[], b: string[]) => [...a].sort().join(",") === [...b].sort().join(",");
+    // The form has one color/variety selection per cell. Preserve the first
+    // line and flag any additional incompatible selection for chef review.
+    if (out.quantities[key] && (!sameSelection(out.colors[key] ?? [], colors) ||
+        !sameSelection(out.varieties[key] ?? [], varieties))) {
+      flag(l);
+      continue;
+    }
     out.quantities[key] = (out.quantities[key] ?? 0) + Number(l.quantity);
     out.placed += 1;
 
-    // Colors / varieties only carry over if this cycle still offers them.
-    if (l.colorKey) {
-      const allowed = new Set(resolveColors(t.item, t.available_colors));
-      const kept = String(l.colorKey).split(",").filter((c) => c && allowed.has(c));
-      if (kept.length) out.colors[key] = kept;
-    }
-    if (l.varietyKey) {
-      const allowed = new Set(resolveVarieties(t.item, t.available_varieties));
-      const kept = String(l.varietyKey).split(",").filter((v) => v && allowed.has(v));
-      if (kept.length) out.varieties[key] = kept;
-    }
+    if (colors.length) out.colors[key] = colors;
+    if (varieties.length) out.varieties[key] = varieties;
   }
 
   return out;
