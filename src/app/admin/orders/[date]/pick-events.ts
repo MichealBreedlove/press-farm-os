@@ -20,10 +20,17 @@ const EVENT = "pf:pick-change";
 
 export interface PickChange {
   orderId: string;
+  lineId?: string;
   /** +1 = ticked, -1 = un-ticked. */
   delta: 1 | -1;
   /** The line is also marked short — it was already "resolved" either way. */
   shorted: boolean;
+}
+
+export function subscribePickChanges(listener: (change: PickChange) => void) {
+  const handler = (event: Event) => listener((event as CustomEvent<PickChange>).detail);
+  window.addEventListener(EVENT, handler);
+  return () => window.removeEventListener(EVENT, handler);
 }
 
 export function announcePickChange(change: PickChange) {

@@ -19,6 +19,8 @@ export interface HarvestGridRow {
   lineIds: string[];
   /** Contributing lines already resolved — picked_at set OR shorted. */
   resolvedLineCount: number;
+  /** Exact line state, so shortages and completed deliveries are never toggled accidentally. */
+  lineStates?: { id: string; picked: boolean; shorted: boolean; editable: boolean }[];
 }
 
 /** Stable identity for a grid row — item × container × size × color × variety. */
@@ -29,6 +31,24 @@ export function harvestRowKey(row: Pick<HarvestGridRow, "itemId" | "unit" | "siz
 /** A row is "harvested" when every contributing line is picked or shorted. */
 export function isRowResolved(row: Pick<HarvestGridRow, "lineIds" | "resolvedLineCount">): boolean {
   return row.lineIds.length > 0 && row.resolvedLineCount >= row.lineIds.length;
+}
+
+export function harvestEditableIds(row: HarvestGridRow): string[] {
+  return row.lineStates ? row.lineStates.filter(line => line.editable && !line.shorted).map(line => line.id) : row.lineIds;
+}
+
+export function isRowHarvested(row: HarvestGridRow): boolean {
+  if (!row.lineStates) return isRowResolved(row);
+  const open = row.lineStates.filter(line => line.editable && !line.shorted);
+  const pickable = open.length ? open : row.lineStates.filter(line => !line.shorted);
+  return pickable.length > 0 && pickable.every(line => line.picked);
+}
+
+/** Mark only open, non-shorted lines, while preserving actual shortages. */
+export function applyHarvestPick(row: HarvestGridRow, picked: boolean): HarvestGridRow {
+  if (!row.lineStates) return { ...row, resolvedLineCount: picked ? row.lineIds.length : 0 };
+  const lineStates = row.lineStates.map(line => line.editable && !line.shorted ? { ...line, picked } : line);
+  return { ...row, lineStates, resolvedLineCount: lineStates.filter(line => line.picked || line.shorted).length };
 }
 
 export interface HarvestGridCategory {
@@ -186,6 +206,7 @@ export function aggregateHarvest(orders: HarvestOrder[]): HarvestAggregate {
           total: 0,
           lineIds: [],
           resolvedLineCount: 0,
+          lineStates: [],
         };
         itemMap.set(key, row);
       }
@@ -193,6 +214,7 @@ export function aggregateHarvest(orders: HarvestOrder[]): HarvestAggregate {
       row.total += qty;
       if (oi.id) {
         row.lineIds.push(oi.id);
+        row.lineStates!.push({ id: oi.id, picked: Boolean(oi.picked_at), shorted: Boolean(oi.is_shorted), editable: order.status === "submitted" || order.status === "in_progress" });
         if (oi.picked_at || oi.is_shorted) row.resolvedLineCount += 1;
       }
     }

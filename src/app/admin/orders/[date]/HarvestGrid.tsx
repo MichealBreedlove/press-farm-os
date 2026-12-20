@@ -5,6 +5,8 @@ import { formatSizeLabel } from "@/lib/leaf-sizes";
 import {
   harvestRowKey,
   isRowResolved,
+  isRowHarvested,
+  harvestEditableIds,
   type HarvestGridRow,
   type HarvestGridCategory,
   type HarvestGridContainer,
@@ -25,8 +27,8 @@ export interface HarvestGridLabels {
 export type HarvestGridSources = Record<string, { where: string[]; noneInHarvest: boolean }>;
 
 const COPY = {
-  en: { overview: "Harvest progress", accounted: "accounted for", remaining: "To do", complete: "Accounted for", partial: "Partly accounted for", total: "Total quantity", split: "Pack for each kitchen", location: "Pick from", mark: "Mark picked", undo: "Undo picked", saving: "Saving...", units: "Quantities by unit", nothing: "No open harvest items.", note: "Progress includes recorded shortages, not just picked items." },
-  es: { overview: "Progreso de cosecha", accounted: "resueltos", remaining: "Pendiente", complete: "Resuelto", partial: "Parcialmente resuelto", total: "Cantidad total", split: "Separar por cocina", location: "Cosechar de", mark: "Marcar cosechado", undo: "Desmarcar cosechado", saving: "Guardando...", units: "Cantidades por unidad", nothing: "No hay cosechas pendientes.", note: "El progreso incluye faltantes registrados, no solo productos cosechados." },
+  en: { overview: "Harvest progress", accounted: "accounted for", remaining: "To do", complete: "Accounted for", partial: "Partly accounted for", total: "Total quantity", split: "Pack for each kitchen", location: "Pick from", mark: "Mark harvested", undo: "Mark not harvested", harvested: "Harvested", notHarvested: "Not harvested", saving: "Saving...", units: "Quantities by unit", nothing: "No open harvest items.", note: "Progress includes recorded shortages, not just picked items." },
+  es: { overview: "Progreso de cosecha", accounted: "resueltos", remaining: "Pendiente", complete: "Resuelto", partial: "Parcialmente resuelto", total: "Cantidad total", split: "Separar por cocina", location: "Cosechar de", mark: "Marcar cosechado", undo: "Desmarcar cosechado", harvested: "Cosechado", notHarvested: "No cosechado", saving: "Guardando...", units: "Cantidades por unidad", nothing: "No hay cosechas pendientes.", note: "El progreso incluye faltantes registrados, no solo productos cosechados." },
 } as const;
 
 const UNIT_NAMES: Record<"en" | "es", Record<string, string>> = {
@@ -111,6 +113,8 @@ export function HarvestGrid({
                 const rowKey = harvestRowKey(row);
                 const resolved = isRowResolved(row);
                 const saving = busyRowKey === rowKey;
+                const harvested = isRowHarvested(row);
+                const editableIds = harvestEditableIds(row);
                 const details = rowDetails(row, key);
                 const source = sources?.[row.itemId];
                 const status = resolved ? t.complete : row.resolvedLineCount > 0 ? t.partial : t.remaining;
@@ -124,6 +128,15 @@ export function HarvestGrid({
                         </div>
                         <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold", resolved ? "bg-farm-green/10 text-farm-green" : "bg-amber-50 text-amber-900")}>{status}</span>
                       </div>
+                      {onToggleRow && editableIds.length > 0 && (
+                        <button type="button" role="checkbox" aria-checked={harvested} disabled={!!busyRowKey}
+                          aria-label={`${harvested ? t.undo : t.mark}: ${row.name}${details ? ` - ${details}` : ""}, ${unitName(row.unit)}`}
+                          onClick={() => onToggleRow(row, !harvested)}
+                          className={cn("min-h-[52px] w-full rounded-xl border px-4 flex items-center gap-3 text-left font-semibold text-base disabled:opacity-50", harvested ? "bg-farm-green/10 border-farm-green/40 text-farm-green" : "bg-white border-farm-dark/25 text-farm-dark")}>
+                          <span className={cn("w-7 h-7 rounded-md border-2 flex items-center justify-center shrink-0", harvested ? "bg-farm-green border-farm-green text-white" : "border-farm-dark/50")} aria-hidden="true">{harvested && <Check size={19} />}</span>
+                          {saving ? t.saving : harvested ? t.harvested : t.notHarvested}
+                        </button>
+                      )}
                       {source && source.where.length > 0 && (
                         <div className="flex items-start gap-2 text-sm text-farm-green"><MapPin className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" /><span>{t.location}: {source.where.join("; ")}</span></div>
                       )}
@@ -147,14 +160,6 @@ export function HarvestGrid({
                         </div>
                       </div>
                     </div>
-                    {onToggleRow && (
-                      <div className="border-t border-farm-dark/10 px-4 py-3 bg-farm-cream/30">
-                        <button type="button" disabled={!!busyRowKey || row.lineIds.length === 0} aria-pressed={resolved} aria-label={`${resolved ? t.undo : t.mark}: ${row.name}${details ? ` - ${details}` : ""}, ${unitName(row.unit)}`} onClick={() => onToggleRow(row, !resolved)}
-                          className={cn("min-h-[48px] w-full rounded-xl px-4 flex items-center justify-center gap-2 font-semibold text-base disabled:opacity-50", resolved ? "bg-white border border-farm-green/30 text-farm-green" : "bg-farm-green text-white")}>
-                          <Check size={20} aria-hidden="true" />{saving ? t.saving : resolved ? t.undo : t.mark}
-                        </button>
-                      </div>
-                    )}
                   </article>
                 );
               })}

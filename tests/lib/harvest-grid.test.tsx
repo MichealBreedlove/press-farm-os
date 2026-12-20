@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HarvestGrid } from "@/app/admin/orders/[date]/HarvestGrid";
-import type { HarvestGridRow } from "@/lib/harvest";
+import { applyHarvestPick, harvestEditableIds, isRowHarvested, isRowResolved, type HarvestGridRow } from "@/lib/harvest";
 
 const restaurants = [{ id: "press", name: "PRESS" }, { id: "us", name: "Understudy" }];
 const row: HarvestGridRow = {
@@ -32,7 +32,7 @@ describe("harvest checklist presentation", () => {
     expect(html).not.toContain("<button");
   });
   it("keeps one explicit action per row; disables while another save is pending", () => {
-    expect(render({ onToggleRow: () => {} })).toContain('aria-label="Mark picked: Mint - Chocolate, Large to-go"');
+    expect(render({ onToggleRow: () => {} })).toContain('aria-label="Mark harvested: Mint - Chocolate, Large to-go"');
     expect(render({ onToggleRow: () => {}, busyRowKey: "different" })).toContain('disabled=""');
   });
   it("reports shortages as accounted for and preserves the complete print list when filtering", () => {
@@ -50,5 +50,31 @@ describe("harvest checklist presentation", () => {
     expect(html).toContain("Separar por cocina");
     expect(html).toContain("Envase grande");
     expect(html).toContain("Marcar cosechado");
+    expect(html).toContain('role="checkbox"');
+  });
+});
+
+describe("harvest checkbox state", () => {
+  it("checks and unchecks open lines without changing recorded shortages or fulfilled orders", () => {
+    const mixed = { ...row, lineIds: ["one", "two", "three"], resolvedLineCount: 2,
+      lineStates: [{ id: "one", picked: false, shorted: false, editable: true },
+        { id: "two", picked: false, shorted: true, editable: true },
+        { id: "three", picked: true, shorted: false, editable: false }] };
+    expect(harvestEditableIds(mixed)).toEqual(["one"]);
+    expect(isRowHarvested(mixed)).toBe(false);
+    const checked = applyHarvestPick(mixed, true);
+    expect(isRowHarvested(checked)).toBe(true);
+    expect(isRowResolved(checked)).toBe(true);
+    expect(render({ categories: [{ key: "herbs_leaves", rows: [checked] }], onToggleRow: () => {} })).toContain('aria-checked="true"');
+    const unchecked = applyHarvestPick(checked, false);
+    expect(unchecked.resolvedLineCount).toBe(2);
+    expect(unchecked.lineStates?.[1]).toEqual(mixed.lineStates[1]);
+    expect(unchecked.lineStates?.[2]).toEqual(mixed.lineStates[2]);
+  });
+  it("does not offer a harvest checkbox for an already recorded shortage alone", () => {
+    const shortage = { ...row, lineIds: ["one"], resolvedLineCount: 1, lineStates: [{ id: "one", picked: false, shorted: true, editable: true }] };
+    expect(isRowResolved(shortage)).toBe(true);
+    expect(isRowHarvested(shortage)).toBe(false);
+    expect(render({ categories: [{ key: "herbs_leaves", rows: [shortage] }], onToggleRow: () => {} })).not.toContain('role="checkbox"');
   });
 });
