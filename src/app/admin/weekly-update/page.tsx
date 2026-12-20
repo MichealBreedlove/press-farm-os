@@ -81,7 +81,7 @@ export default async function WeeklyUpdatePage() {
       <EditorialHero
         eyebrow="Communications"
         title="Weekly Update"
-        subtitle="The Monday-morning farm update — pick who gets it and what it says"
+        subtitle="Choose who gets Monday’s farm update, what it says and when it goes out."
         flower="calendula"
         backHref="/admin/dashboard"
       />

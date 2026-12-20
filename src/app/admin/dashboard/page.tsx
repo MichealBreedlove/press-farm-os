@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { activeDelay, slotTimeLabel } from "@/lib/weekly-update-schedule";
+import { activeDelay, slotTimeLabel, weeklyUpdateSendSlots } from "@/lib/weekly-update-schedule";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
@@ -97,7 +97,7 @@ export default async function AdminDashboardPage() {
       ]),
   ]);
 
-  // Weekly Update reminder — the chef email goes out Monday morning. Remind
+  // Weekly Update reminder — the chef email is scheduled for Monday afternoon or later. Remind
   // until the general note has been saved since last Monday (Pacific), so the
   // banner reappears each week and clears the moment the note is refreshed.
   // Also nag if the recipient list is empty (the send would be skipped).
@@ -129,6 +129,7 @@ export default async function AdminDashboardPage() {
       | null,
     nextMondayISO,
   );
+  const weeklyUpdateStart = weeklyUpdateDelay ?? weeklyUpdateSendSlots(nextMondayISO)[0]!;
   const showWeeklyUpdateReminder = weeklyUpdateNoteStale || wuRecipientCount === 0;
   const nextMondayLabel = new Date(nextMondayISO + "T12:00:00").toLocaleDateString("en-US", {
     weekday: "long",
@@ -306,16 +307,14 @@ export default async function AdminDashboardPage() {
                 <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
                   Weekly Update · {weeklyUpdatePostponed
                     ? `skipped ${nextMondayLabel}`
-                    : weeklyUpdateDelay
-                      ? `sends ${nextMondayLabel} at ${slotTimeLabel(weeklyUpdateDelay)}`
-                      : `sends ${nextMondayLabel}`}
+                    : `${nextMondayLabel} · ${slotTimeLabel(weeklyUpdateStart)} Pacific or later`}
                 </p>
                 <p className="text-sm text-amber-800 mt-1 leading-snug">
                   {weeklyUpdatePostponed
                     ? "This week's automatic send is skipped. Send it from the Weekly Update page whenever you're ready."
                     : wuRecipientCount === 0
                     ? "No recipients are selected — the Monday send will be skipped. Pick who gets it and write this week's note."
-                    : "This week's note hasn't been updated yet. Refresh what's going on at the farm before it goes out Monday morning."}
+                    : "Update the farm note before the scheduled hour. The email can go out any time during that hour."}
                 </p>
                 <Link
                   href="/admin/weekly-update"

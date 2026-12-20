@@ -14,7 +14,7 @@ import {
   type WeeklyUpdateData,
 } from "@/lib/weekly-update";
 import WeeklyUpdate from "@/emails/weekly-update";
-import { isDefaultSlotFire, slotTimeLabel, weeklyUpdateCronDecision } from "@/lib/weekly-update-schedule";
+import { activeDelay, isDefaultSlotFire, slotTimeLabel, weeklyUpdateCronDecision } from "@/lib/weekly-update-schedule";
 import { requireCronSecret } from "@/lib/api-auth";
 
 // A Resend call on top of a possible live build; the plan-default budget
@@ -28,14 +28,10 @@ const MAX_RECIPIENTS_PER_EMAIL = 50;
  * Chef-facing "Press Farm – Weekly Update" email.
  *
  *   GET  — Vercel Cron trigger. Requires `Authorization: Bearer
- *          ${CRON_SECRET}`; fail-closed in production. Fires HOURLY at :30
- *          from Mon 22:30 UTC to Tue 06:30 UTC (the query string only keeps
- *          the vercel.json entries distinct); each run sends only when the
- *          clock is at this week's slot — 3:30 PM Pacific by default, or the
- *          later time the admin picked (farm_settings.weekly_update_send_after
- *          — see src/lib/weekly-update-schedule.ts). Crons are UTC-fixed, so
- *          deciding by the Pacific clock is what keeps the send at 3:30 PM
- *          through daylight-saving changes. Sends the saved draft when one
+ *          ${CRON_SECRET}`; fail-closed in production. One check per UTC hour
+ *          from Mon 23:00 through Tue 07:00 covers both Pacific offsets.
+ *          Only the selected hour can send. The default window opens at
+ *          4 PM Pacific. An admin can delay it for the current week. Sends the saved draft when one
  *          exists for this week (so admin edits go out verbatim), otherwise
  *          builds from live data. Skips entirely if this week's update was
  *          already sent manually.
@@ -103,7 +99,7 @@ async function sendWeeklyUpdate({
   const triggeredBy = isCron ? "cron" : "manual";
 
   // The cron fires hourly across the whole evening window; only the fire that
-  // lands on this week's slot (3:30 PM Pacific, or the admin's later pick)
+  // lands on this week's slot (4 PM Pacific, or the admin's later pick)
   // sends. Checked before logging so an ordinary Monday doesn't write a row
   // per idle fire.
   const nowMs = Date.now();
@@ -119,8 +115,9 @@ async function sendWeeklyUpdate({
       return NextResponse.json({ success: true, skipped: true, message: "Not this week's send time." });
     }
     if (decision === "wait") {
-      const message = sendAfter
-        ? `Delayed by admin — sending at ${slotTimeLabel(sendAfter)} instead.`
+      const delay = activeDelay(sendAfter, weekAnchor);
+      const message = delay
+        ? `Delayed by admin. The send window opens at ${slotTimeLabel(delay)}.`
         : "Before this week's send time.";
       // One log row for the default-slot fire is enough; the other waits are silent.
       if (isDefaultSlot) {
@@ -263,11 +260,8 @@ async function sendWeeklyUpdate({
 
   const list = Array.from(recipients);
 
-  // Stamp the week as sent BEFORE the sends go out. Once a delayed slot is
-  // reached, every later hourly run also decides "send" and the stamp is the
-  // only thing stopping it — written after the sends, two runs could overlap
-  // and the chefs got the update twice. A test send never stamps. If every
-  // send fails the stamp is put back to what it was (see below).
+  // Stamp before sending so later invocations see the week as sent.
+  // Test sends never stamp. If all recipients fail, restore the prior stamp.
   const priorStamp = settingsMap.weekly_update_last_sent_week || null;
   if (!testTo) {
     await upsertFarmSetting(admin, "weekly_update_last_sent_week", weekAnchor);

@@ -1,5 +1,7 @@
 {
-  "regions": ["pdx1"],
+  "regions": [
+    "pdx1"
+  ],
   "crons": [
     {
       "path": "/api/reports/weekly-digest",
@@ -7,23 +9,55 @@
     },
     {
       "path": "/api/reports/weekly-update",
-      "schedule": "30 22-23 * * 1"
+      "schedule": "0 23 * * 1"
     },
     {
-      "path": "/api/reports/weekly-update?window=tue",
-      "schedule": "30 0-6 * * 2"
+      "path": "/api/reports/weekly-update?window=tue0",
+      "schedule": "0 0 * * 2"
+    },
+    {
+      "path": "/api/reports/weekly-update?window=tue1",
+      "schedule": "0 1 * * 2"
+    },
+    {
+      "path": "/api/reports/weekly-update?window=tue2",
+      "schedule": "0 2 * * 2"
+    },
+    {
+      "path": "/api/reports/weekly-update?window=tue3",
+      "schedule": "0 3 * * 2"
+    },
+    {
+      "path": "/api/reports/weekly-update?window=tue4",
+      "schedule": "0 4 * * 2"
+    },
+    {
+      "path": "/api/reports/weekly-update?window=tue5",
+      "schedule": "0 5 * * 2"
+    },
+    {
+      "path": "/api/reports/weekly-update?window=tue6",
+      "schedule": "0 6 * * 2"
+    },
+    {
+      "path": "/api/reports/weekly-update?window=tue7",
+      "schedule": "0 7 * * 2"
     },
     {
       "path": "/api/cron/weekly-update-watchdog",
-      "schedule": "30 0 * * 2"
+      "schedule": "0 2 * * 2"
     },
     {
       "path": "/api/cron/weekly-update-watchdog?late=1",
-      "schedule": "45 6 * * 2"
+      "schedule": "0 9 * * 2"
     },
     {
       "path": "/api/cron/receiver-notify",
-      "schedule": "0 14,15 * * *"
+      "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/api/cron/receiver-notify?fallback=1",
+      "schedule": "0 15 * * *"
     },
     {
       "path": "/api/cron/receipts-reminder",
