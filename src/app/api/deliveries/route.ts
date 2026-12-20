@@ -1,4 +1,5 @@
-import { busyMessage, deliveryLocked, extraLineId, isAddedExtra, lockedMessage, withDeliveryWrite } from "@/lib/delivery-write";
+import { randomUUID } from "node:crypto";
+import { busyMessage, deliveryLocked, isAddedExtra, lockedMessage, withDeliveryWrite } from "@/lib/delivery-write";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
@@ -180,14 +181,14 @@ export async function POST(request: Request) {
       deliveryId = newDelivery.id;
     }
 
-    // Insert delivery items
+    // Save the submitted lines as one batch, then remove only retired IDs.
     const deliveryItems = items.map((item) => {
       const prior = item.id ? byId.get(item.id) : undefined;
-      // Server-owned origin follows an edited extra only while it is still a
-      // bonus. Checking Bonus on a normal row must not recreate the paid row.
-      const keepExtra = prior && item.is_bonus === true && isAddedExtra(prior);
+      // Never adopt a supplied ID without finding it on this delivery.
+      // Keep the retry ID for additions unless converted to an ordinary line.
+      const retireExtra = prior && isAddedExtra(prior) && item.is_bonus !== true;
       return {
-        ...(keepExtra ? { id: extraLineId(deliveryId) } : {}),
+        id: prior && !retireExtra ? prior.id : randomUUID(),
         delivery_id: deliveryId,
         item_id: item.item_id,
         quantity: item.quantity,
@@ -203,10 +204,10 @@ export async function POST(request: Request) {
 
     const { error: itemsError } = await admin
       .from("delivery_items")
-      .insert(deliveryItems);
+      .upsert(deliveryItems, { onConflict: "id" });
 
     if (itemsError) {
-      console.error("[deliveries POST] delivery_items insert failed:", itemsError);
+      console.error("[deliveries POST] delivery_items save failed:", itemsError);
       // The previous lines are still in place — nothing was lost.
       return NextResponse.json(
         { error: "Could not save the delivery lines; the previous log is unchanged" },
@@ -214,10 +215,13 @@ export async function POST(request: Request) {
       );
     }
 
+    const savedIds = new Set(deliveryItems.map((row) => row.id));
+    previousLineIds = previousLineIds.filter((id) => !savedIds.has(id));
     if (previousLineIds.length > 0) {
       const { error: delErr } = await admin
         .from("delivery_items")
         .delete()
+        .eq("delivery_id", deliveryId)
         .in("id", previousLineIds);
       if (delErr) {
         // New lines are in; the old ones linger. Surface it loudly rather than

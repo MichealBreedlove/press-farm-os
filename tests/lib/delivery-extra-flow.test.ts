@@ -56,6 +56,7 @@ beforeEach(() => {
       lt(k: string, v: any) { filters.push(r => r[k] < v); return chain; },
       order() { return chain; }, limit() { return chain; },
       single() { single = true; return chain; }, maybeSingle() { single = true; return chain; },
+      upsert(value: Row[]) { data = value; operation = "upsert"; return chain; },
       insert(value: any) { data = [value].flat(); operation = "insert"; return chain; },
       update(value: any) { data = value; operation = "update"; return chain; },
       delete() { operation = "delete"; return chain; },
@@ -73,6 +74,15 @@ beforeEach(() => {
           }
           rows = data.map((r: Row) => ({ id: "new-" + ++sequence, ...r }));
           all.push(...rows);
+        }
+        if (operation === "upsert") {
+          expect(data.every((row: Row) => !!row.id)).toBe(true);
+          expect(new Set(data.map((row: Row) => row.id)).size).toBe(data.length);
+          for (const row of data) {
+            const prior = all.find(r => r.id === row.id);
+            if (prior) Object.assign(prior, row);
+            else all.push({ ...row });
+          }
         }
         if (operation === "delete") tables[table] = all.filter(r => !rows.includes(r));
         if (operation === "update") rows.forEach(r => Object.assign(r, data));
@@ -109,9 +119,15 @@ it("keeps a real addition through a manual correction and rejects a stale replac
   const old = lines()[0];
   expect((await save([{ ...old, quantity: 4 }])).ok).toBe(true);
   expect(isAddedExtra(lines()[0])).toBe(true);
-  expect((await save([lines()[0]], { expected_line_ids: [old.id] })).status).toBe(409);
+  expect(lines()[0].id).toBe(old.id);
+  expect((await extra()).status).toBe(409);
+  expect((await save([lines()[0]], { expected_line_ids: ["missing"] })).status).toBe(409);
   expect((await save([lines()[0]], { expected_updated_at: "stale" })).status).toBe(409);
   expect((await materializeDeliveryItems(store, date)).created).toBe(1);
+  expect(header().total_value).toBe(22);
+  expect((await save(lines().map(row => ({ ...row })))).status).toBe(200);
+  expect(lines()).toHaveLength(2);
+  expect(lines().filter(isAddedExtra)).toHaveLength(1);
   expect(header().total_value).toBe(22);
 });
 

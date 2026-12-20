@@ -149,7 +149,7 @@ function RestaurantLog({
   const order = orders.find((o) => o.restaurant_id === restaurantId);
   const [lines, setLines] = useState<LineItem[]>(() => {
     // A manual correction can intentionally leave only a bonus row.
-    if (existing) {
+    if (existing && (existing.delivery_items.length || isFinalized)) {
       return existing.delivery_items.map((di) => {
         const item = itemMap[di.item_id];
         return {
@@ -434,7 +434,7 @@ function RestaurantLog({
       )}
 
       {/* Pre-populated notice */}
-      {!existing && orders.some((o) => o.restaurant_id === restaurantId) && lines.length > 0 && (
+      {!existing?.delivery_items.length && !isFinalized && orders.some((o) => o.restaurant_id === restaurantId) && lines.length > 0 && (
         <div className="bg-farm-cream/60 border border-farm-green/15 rounded-xl px-4 py-3">
           <p className="text-xs text-farm-green">
             Pre-populated from order — adjust quantities and prices as needed
