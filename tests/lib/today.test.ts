@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { todayLines, daysToMonthEnd, type TodayInputs } from "@/lib/today";
+import { todayLines, pendingOrderDays, daysToMonthEnd, type TodayInputs } from "@/lib/today";
 
 const base: TodayInputs = {
   today: "2026-12-07",
@@ -10,6 +10,27 @@ const base: TodayInputs = {
   chefReplies: 0,
   receipts: { going: 3, missing: 1, sent: false },
 };
+
+describe("pendingOrderDays", () => {
+  it("counts one submitted farm order per delivery date and excludes already-sent handoffs", () => {
+    const rows = [
+      { delivery_date: "2026-12-20", status: "submitted" },
+      { delivery_date: "2026-12-20", status: "submitted" }, // second restaurant
+      { delivery_date: "2026-12-31", status: "submitted" }, // future event
+      { delivery_date: "2026-12-31", status: "fulfilled" },
+      { delivery_date: "2026-12-21", status: "draft" },
+      { delivery_date: "2026-12-22", status: "cancelled" },
+      ...Array.from({ length: 27 }, (_, n) => ({ delivery_date: `2026-11-${String(n + 1).padStart(2, "0")}`, status: "in_progress" })),
+    ];
+    const counts = pendingOrderDays(rows, "2026-12-20");
+    expect(counts).toEqual({ today: 1, upcoming: 1, overdue: 0 });
+    expect(counts.today + counts.upcoming + counts.overdue).toBe(2);
+  });
+  it("keeps a genuinely unsent past date once, even with multiple kitchen submissions", () => {
+    const pending = { delivery_date: "2026-12-19", status: "submitted" };
+    expect(pendingOrderDays([pending, pending], "2026-12-20")).toEqual({ today: 0, upcoming: 0, overdue: 1 });
+  });
+});
 
 describe("todayLines", () => {
   it("is empty when nothing is waiting", () => {
