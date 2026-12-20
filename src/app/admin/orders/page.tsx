@@ -49,7 +49,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
     const { data: pending, error } = await fetchAllRows((lo, hi) => {
       let q = (supabase as any).from("orders")
         .select("id, delivery_date, status, restaurant:restaurants(name)")
-        .in("status", ["submitted", "in_progress"]);
+        .eq("status", "submitted");
       if (when === "overdue") q = q.lt("delivery_date", today);
       if (when === "upcoming") q = q.gt("delivery_date", today);
       return q.order("delivery_date").order("id").range(lo, hi);
@@ -77,8 +77,8 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
             groups.size === 0 ? <p>No pending orders in this period.</p> :
             Array.from(groups, ([date, rows]) => (
               <section key={date} className="card p-4 space-y-2">
-                <Link className="font-semibold underline" href={`/admin/orders/${date}`}>{formatDeliveryDate(date)} · {rows.length} {rows.length === 1 ? "order" : "orders"}</Link>
-                <ul className="space-y-1">{rows.map(o => <li key={o.id}>{o.restaurant?.name ?? "Restaurant"} · {o.status === "in_progress" ? "In progress" : "Submitted"}</li>)}</ul>
+                <Link className="font-semibold underline" href={`/admin/orders/${date}`}>{formatDeliveryDate(date)} · 1 order</Link>
+                <ul className="space-y-1">{rows.map(o => <li key={o.id}>{o.restaurant?.name ?? "Restaurant"} · Submitted</li>)}</ul>
               </section>
             ))}
         </section>
@@ -176,7 +176,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
   const orderSummary =
     orders.length === 0
       ? "No orders yet for this date"
-      : `${submittedCount} pending · ${fulfilledCount} fulfilled · ${orders.length} total`;
+      : `${submittedCount} kitchen submissions pending · ${fulfilledCount} fulfilled · ${orders.length} kitchen submissions`;
 
   return (
     <main>

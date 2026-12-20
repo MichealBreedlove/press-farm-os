@@ -7,6 +7,7 @@ import { monthBounds, monthName, RECEIPT_EARLY_REMINDER_DAYS } from "@/lib/recei
 
 export interface TodayInputs {
   today: string; // YYYY-MM-DD, Pacific
+  /** Distinct delivery days with a newly submitted chef order. */
   pendingOrders: { today: number; overdue: number; upcoming: number };
   nextDeliveryDate: string | null;
   /** Open recurring sowings due within a week (or late) — not on the calendar until confirmed. */
@@ -26,6 +27,22 @@ export interface TodayLine {
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * A farm order is one delivery day, even when several kitchens or event
+ * submissions share it. Only submitted rows need a new farm handoff.
+ * In-progress rows have already been sent to receiving.
+ */
+export function pendingOrderDays(rows: readonly { delivery_date: string; status: string }[], today: string) {
+  const dates = new Set(rows.filter(row => row.status === "submitted" && row.delivery_date).map(row => row.delivery_date));
+  const counts = { today: 0, overdue: 0, upcoming: 0 };
+  for (const date of dates) {
+    if (date === today) counts.today++;
+    else if (date < today) counts.overdue++;
+    else counts.upcoming++;
+  }
+  return counts;
+}
 
 /** Days from `date` to the last day of its month (0 on the last day). */
 export function daysToMonthEnd(date: string): number {

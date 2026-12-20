@@ -351,6 +351,41 @@ describe("materializeDeliveryItems (wrapper)", () => {
     ]);
   });
 
+  it("lets a recorded shortage (five requested, three delivered) pass the existing handoff workflow", async () => {
+    const { admin, calls } = fakeAdmin({
+      "orders:select": [{ data: [order([line({ quantity_requested: 5, quantity_fulfilled: 3, is_shorted: true })])] }],
+      "deliveries:select": [{ data: [{ id: "del-1", restaurant_id: PRESS, status: "logged" }] }],
+      "delivery_items:select": [{ data: [{ id: "log", delivery_id: "del-1", item_id: basil.id, unit: "lg", size_label: null, quantity: 3 }] }],
+    });
+    expect(await materializeDeliveryItems(admin, DATE)).toMatchObject({ created: 0, failed: false });
+    expect(calls.every(c => c.op === "select")).toBe(true);
+  });
+
+  it("materializes a new recorded shortage for three, not the five originally ordered", async () => {
+    const { admin, calls } = fakeAdmin({
+      "orders:select": [{ data: [order([line({ quantity_requested: 5, quantity_fulfilled: 3, is_shorted: true })])] }],
+      "deliveries:select": [{ data: [{ id: "del-1", restaurant_id: PRESS, status: "logged" }] }],
+      "delivery_items:select": [{ data: [] }],
+      "delivery_items:insert": [{ error: null }],
+    });
+    expect(await materializeDeliveryItems(admin, DATE)).toMatchObject({ created: 1, failed: false });
+    expect(calls.find(c => c.table === "delivery_items" && c.op === "insert")?.payload)
+      .toMatchObject([{ item_id: basil.id, quantity: 3 }]);
+  });
+
+  it("keeps five ordered items plus two added as extra without a conflict or duplicate insert", async () => {
+    const { admin, calls } = fakeAdmin({
+      "orders:select": [{ data: [order([line({ quantity_requested: 5 })])] }],
+      "deliveries:select": [{ data: [{ id: "del-1", restaurant_id: PRESS, status: "logged" }] }],
+      "delivery_items:select": [{ data: [
+        { id: "log", delivery_id: "del-1", item_id: basil.id, unit: "lg", size_label: null, quantity: 5 },
+        { id: "50464558-abcd-8123-a456-789abcdef012", delivery_id: "del-1", item_id: basil.id, unit: "lg", size_label: null, quantity: 2, is_bonus: true },
+      ] }],
+    });
+    expect(await materializeDeliveryItems(admin, DATE)).toMatchObject({ created: 0, failed: false });
+    expect(calls.every(c => c.op === "select")).toBe(true);
+  });
+
   it("blocks a later pick that exceeds the existing log without changing delivery records", async () => {
     const { admin, calls } = fakeAdmin({
       "orders:select": [{ data: [order([line({ quantity_requested: 2 }), line({ quantity_requested: 3 })])] }],
