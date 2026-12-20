@@ -10,9 +10,7 @@ export function extraLineId(deliveryId: string, submission: string = randomUUID(
   return `50464558-${h.slice(0, 4)}-8${h.slice(4, 7)}-a${h.slice(7, 10)}-${h.slice(10, 22)}`;
 }
 
-export function isAddedExtra(row: { id?: string; is_bonus?: boolean | null }): boolean {
-  return row.is_bonus === true && /^50464558-[a-f0-9]{4}-8[a-f0-9]{3}-a[a-f0-9]{3}-[a-f0-9]{12}$/i.test(row.id ?? "");
-}
+export { isAddedExtra } from "@/lib/delivery-origin";
 
 export function deliveryLocked(row?: { status?: string | null; closed_at?: string | null } | null): boolean {
   return row?.status === "finalized" || row?.status === "closed" || !!row?.closed_at;

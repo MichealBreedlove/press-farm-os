@@ -351,6 +351,26 @@ describe("materializeDeliveryItems (wrapper)", () => {
     ]);
   });
 
+  it("blocks a later pick that exceeds the existing log without changing delivery records", async () => {
+    const { admin, calls } = fakeAdmin({
+      "orders:select": [{ data: [order([line({ quantity_requested: 2 }), line({ quantity_requested: 3 })])] }],
+      "deliveries:select": [{ data: [{ id: "del-1", restaurant_id: PRESS, status: "logged" }] }],
+      "delivery_items:select": [{ data: [{ id: "log", delivery_id: "del-1", item_id: basil.id, unit: "lg", size_label: null, quantity: 2 }] }],
+    });
+    expect(await materializeDeliveryItems(admin, DATE)).toMatchObject({ created: 0, failed: true, conflict: true });
+    expect(calls.every(c => c.op === "select")).toBe(true);
+  });
+
+  it("leaves a matching existing total idempotent", async () => {
+    const { admin, calls } = fakeAdmin({
+      "orders:select": [{ data: [order([line({ quantity_requested: 2 }), line({ quantity_requested: 3 })])] }],
+      "deliveries:select": [{ data: [{ id: "del-1", restaurant_id: PRESS, status: "logged" }] }],
+      "delivery_items:select": [{ data: [{ id: "log", delivery_id: "del-1", item_id: basil.id, unit: "lg", size_label: null, quantity: 5 }] }],
+    });
+    expect(await materializeDeliveryItems(admin, DATE)).toMatchObject({ created: 0, failed: false });
+    expect(calls.every(c => c.op === "select")).toBe(true);
+  });
+
   it("reports a failed delivery_items insert instead of swallowing it", async () => {
     const { admin } = fakeAdmin({
       "orders:select": [{ data: orders }],

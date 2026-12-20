@@ -1,8 +1,5 @@
-/**
- * Date helpers for the tasks system. UTC-anchored to avoid TZ drift between
- * the cron runtime (UTC) and Vermont/California operator time. Tasks are
- * date-only — the user works in days, not minutes — so this is safe.
- */
+/** Date arithmetic is UTC-anchored; the current farm day is Pacific. */
+import { todayPacific } from "@/lib/utils";
 
 function pad(n: number) {
   return n.toString().padStart(2, "0");
@@ -13,7 +10,7 @@ export function toIsoDate(d: Date): string {
 }
 
 export function todayIso(now: Date = new Date()): string {
-  return toIsoDate(now);
+  return todayPacific(now);
 }
 
 export function addDays(iso: string, days: number): string {

@@ -295,26 +295,6 @@ export function availabilityBuckets(
   for (const w of fieldCropWindows(ref, addDays(ref, TWO_MONTHS_RANGE[1]), data.plantings)) {
     place(fieldEntry(w), w.windowStart, w.windowEnd);
   }
-  // Field windows that are open now but started before `ref` (so excluded by the
-  // range scan above) still need to land in `now`. Re-scan those explicitly.
-  for (const p of data.plantings) {
-    if (!plantingIsLive(p)) continue;
-    const start = p.harvest_start as string;
-    const end = p.harvest_end as string;
-    if (start < ref && isWithin(ref, start, end)) {
-      buckets.now.push(fieldEntry({
-        source: "field",
-        plantingId: p.id,
-        name: plantingName(p),
-        category: plantingCategory(p),
-        windowStart: start,
-        windowEnd: end,
-        quantity: p.quantity ?? null,
-        unit: plantingUnit(p),
-      }));
-    }
-  }
-
   for (const w of microgreenWindows(data.batches, data.crops)) {
     place(microgreenEntry(w), w.windowOpen, w.windowClose);
   }

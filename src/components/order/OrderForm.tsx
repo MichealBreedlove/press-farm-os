@@ -540,7 +540,7 @@ export function OrderForm({
             </p>
             {reorderNotice.missing.length > 0 && (
               <p className="text-xs text-farm-muted mt-1 leading-snug">
-                Not available for this date: {reorderNotice.missing.join(", ")}
+                Needs review before reordering (option unavailable or separate selection): {reorderNotice.missing.join(", ")}
               </p>
             )}
           </div>

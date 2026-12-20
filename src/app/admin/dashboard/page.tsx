@@ -49,7 +49,9 @@ export default async function AdminDashboardPage() {
 
   // Parallel data fetches for stats
   const [
-    { count: pendingOrders },
+    todayOrders,
+    overdueOrders,
+    upcomingOrders,
     { count: sowingsToConfirm },
     { count: chefReplies },
     { data: nextDate },
@@ -58,7 +60,9 @@ export default async function AdminDashboardPage() {
     { data: offScheduleOrders },
     { data: weeklyUpdateSettings },
   ] = await Promise.all([
-    admin.from("orders").select("*", { count: "exact", head: true }).eq("status", "submitted"),
+    admin.from("orders").select("id", { count: "exact", head: true }).in("status", ["submitted", "in_progress"]).eq("delivery_date", today),
+    admin.from("orders").select("id", { count: "exact", head: true }).in("status", ["submitted", "in_progress"]).lt("delivery_date", today),
+    admin.from("orders").select("id", { count: "exact", head: true }).in("status", ["submitted", "in_progress"]).gt("delivery_date", today),
     // Recurring sowings the nightly job scheduled: they reach the Planting
     // Calendar only once Micheal says "Sowed" (or drops them with "Skipped").
     admin
@@ -182,10 +186,13 @@ export default async function AdminDashboardPage() {
     // migration not applied — widget shows empty
   }
 
+  const orderCountError = todayOrders.error || overdueOrders.error || upcomingOrders.error;
+  const pendingOrders = { today: todayOrders.count ?? 0, overdue: overdueOrders.count ?? 0, upcoming: upcomingOrders.count ?? 0 };
+  const pendingTotal = pendingOrders.today + pendingOrders.overdue + pendingOrders.upcoming;
   // "Needs you": only lines with something to do (src/lib/today.ts, tested).
   const needsYou = todayLines({
     today,
-    pendingOrders: pendingOrders ?? 0,
+    pendingOrders,
     nextDeliveryDate: nextDate?.date ?? null,
     sowingsToConfirm: sowingsToConfirm ?? 0,
     readySoon: readySoonLines.length,
@@ -194,16 +201,15 @@ export default async function AdminDashboardPage() {
   });
 
   const monthName = new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long" });
-  const todayDate = new Date();
+  const todayDate = new Date(today + "T12:00:00");
   const dayOfWeek = todayDate.toLocaleDateString("en-US", { weekday: "long" });
   const monthDay = todayDate.toLocaleDateString("en-US", { month: "long", day: "numeric" });
 
   // Editorial subtitle that summarizes the day at a glance
   const subtitleParts: string[] = [];
   if (nextDeliveryLabel) subtitleParts.push(`Next delivery ${nextDeliveryLabel}`);
-  if ((pendingOrders ?? 0) > 0) {
-    subtitleParts.push(`${pendingOrders} order${pendingOrders === 1 ? "" : "s"} awaiting fulfillment`);
-  }
+  if (orderCountError) subtitleParts.push("Order counts unavailable");
+  else if (pendingTotal > 0) subtitleParts.push(`${pendingTotal} order${pendingTotal === 1 ? "" : "s"} awaiting fulfillment`);
   if (subtitleParts.length === 0) subtitleParts.push("All caught up");
 
   return (
@@ -251,6 +257,7 @@ export default async function AdminDashboardPage() {
           cropNames={taskCropNames}
         />
 
+        {orderCountError && <p role="alert" className="text-sm text-amber-800">Some order counts could not load. <Link className="underline" href="/admin/orders?view=pending">Check pending orders.</Link></p>}
         <NeedsYou lines={needsYou} />
 
         {/* Off-schedule orders banner — flagged when a chef ordered for
@@ -353,10 +360,10 @@ export default async function AdminDashboardPage() {
                     <p className="text-2xl font-bold text-pf-master-orange mt-1 relative">{formatCurrencyWhole(monthExpenseTotal)}</p>
                     <p className="text-[10px] text-farm-muted mt-1 relative">{(monthExpenses ?? []).length} entries</p>
                   </Link>
-                  <Link href="/admin/orders?status=submitted" className="card-interactive p-4 relative overflow-hidden">
+                  <Link href="/admin/orders?view=pending" className="card-interactive p-4 relative overflow-hidden">
                     <img src={`/assets/pressfarm/flowers/${pendFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
                     <p className="text-xs text-farm-muted relative">Pending Orders</p>
-                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{pendingOrders ?? 0}</p>
+                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{orderCountError ? "—" : pendingTotal}</p>
                     <p className="text-[10px] text-farm-muted mt-1 relative">awaiting fulfillment</p>
                   </Link>
                   <Link href={`/admin/expenses/receipts?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">

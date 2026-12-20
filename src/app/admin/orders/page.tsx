@@ -9,6 +9,7 @@ import { EditorialHero } from "@/components/shared/EditorialHero";
 import { EmptyState } from "@/components/shared/EmptyState";
 import Link from "next/link";
 import { Fragment } from "react";
+import { fetchAllRows } from "@/lib/fetch-all";
 import type { OrderStatus } from "@/types";
 import { ExplorerView } from "./ExplorerView";
 import { OrdersViewSwitch } from "./OrdersViewSwitch";
@@ -18,6 +19,7 @@ interface AdminOrdersPageProps {
     date?: string;
     status?: string;
     view?: string;
+    when?: string;
     period?: string | string[];
     restaurant?: string | string[];
     q?: string | string[];
@@ -40,6 +42,49 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
   const { date: dateParam, status: statusFilter } = sp;
   const view = sp.view === "explore" ? "explore" : "date";
   const supabase = await createClient();
+
+  if (sp.view === "pending") {
+    const today = todayPacific();
+    const when = sp.when === "overdue" || sp.when === "upcoming" ? sp.when : "all";
+    const { data: pending, error } = await fetchAllRows((lo, hi) => {
+      let q = (supabase as any).from("orders")
+        .select("id, delivery_date, status, restaurant:restaurants(name)")
+        .in("status", ["submitted", "in_progress"]);
+      if (when === "overdue") q = q.lt("delivery_date", today);
+      if (when === "upcoming") q = q.gt("delivery_date", today);
+      return q.order("delivery_date").order("id").range(lo, hi);
+    });
+    const groups = new Map<string, any[]>();
+    for (const order of pending) {
+      const rows = groups.get(order.delivery_date) ?? [];
+      rows.push(order);
+      groups.set(order.delivery_date, rows);
+    }
+    return (
+      <main className="pb-24">
+        <header className="page-header"><h1 className="page-title">Pending Orders</h1></header>
+        <section className="max-w-3xl mx-auto px-4 py-6 space-y-4">
+          <Link href="/admin/orders" className="text-sm underline">Browse orders by date</Link>
+          <nav className="flex flex-wrap gap-3" aria-label="Pending order period">
+            {(["all", "overdue", "upcoming"] as const).map(filter => (
+              <Link key={filter} href={`/admin/orders?view=pending&when=${filter}`} aria-current={filter === when ? "page" : undefined}
+                className={`rounded-lg px-3 py-2 min-h-[44px] ${filter === when ? "bg-farm-dark text-white" : "bg-farm-cream"}`}>
+                {filter === "all" ? "All pending" : filter === "overdue" ? "Overdue" : "Upcoming"}
+              </Link>
+            ))}
+          </nav>
+          {error ? <p role="alert">Could not load pending orders. Refresh to retry.</p> :
+            groups.size === 0 ? <p>No pending orders in this period.</p> :
+            Array.from(groups, ([date, rows]) => (
+              <section key={date} className="card p-4 space-y-2">
+                <Link className="font-semibold underline" href={`/admin/orders/${date}`}>{formatDeliveryDate(date)} · {rows.length} {rows.length === 1 ? "order" : "orders"}</Link>
+                <ul className="space-y-1">{rows.map(o => <li key={o.id}>{o.restaurant?.name ?? "Restaurant"} · {o.status === "in_progress" ? "In progress" : "Submitted"}</li>)}</ul>
+              </section>
+            ))}
+        </section>
+      </main>
+    );
+  }
 
   if (view === "explore") {
     return (

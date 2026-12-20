@@ -35,21 +35,21 @@ describe("mapReorder", () => {
 
   it("keeps multi-unit + size keys when the new row still offers them", () => {
     const r = mapReorder(
-      [{ itemId: "nast", itemName: "Nasturtium", quantity: 2, unitType: "lg", sizeLabel: "Palm", colorKey: "red,blue", varietyKey: null, menuSection: null }],
+      [{ itemId: "nast", itemName: "Nasturtium", quantity: 2, unitType: "lg", sizeLabel: "Palm", colorKey: "red,orange", varietyKey: null, menuSection: null }],
       [target({ itemId: "nast", item: { id: "nast", name: "Nasturtium", unit_type: "sm,lg", size: "Quarter,Palm", color: "red,orange" } })],
     );
     expect(r.quantities).toEqual({ "avail-nast__unit:lg__Palm": 2 });
-    // Only colors this cycle still offers carry over.
-    expect(r.colors).toEqual({ "avail-nast__unit:lg__Palm": ["red"] });
+    // Exact offered selections carry over.
+    expect(r.colors).toEqual({ "avail-nast__unit:lg__Palm": ["red", "orange"] });
   });
 
-  it("falls back to the first cell when the old unit/size no longer exists", () => {
+  it("flags the line when the old unit/size no longer exists", () => {
     const r = mapReorder(
       [{ itemId: "basil", itemName: "Basil", quantity: 4, unitType: "lg", sizeLabel: null, colorKey: null, varietyKey: null, menuSection: null }],
       [target({ itemId: "basil", item: { id: "basil", name: "Basil", unit_type: "sm,md" } })],
     );
-    expect(Object.keys(r.quantities)).toEqual(["avail-basil__unit:sm"]);
-    expect(r.quantities["avail-basil__unit:sm"]).toBe(4);
+    expect(r.quantities).toEqual({});
+    expect(r.missing).toEqual(["Basil"]);
   });
 
   it("reports items the new date doesn't offer, once each, and skips unavailable rows", () => {
