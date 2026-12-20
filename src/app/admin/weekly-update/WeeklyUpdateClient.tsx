@@ -96,6 +96,8 @@ export function WeeklyUpdateClient({
   const isPostponed = postponedWeek === weekAnchor;
   const delay = isPostponed ? null : activeDelay(sendAfter, weekAnchor);
   const slots = weeklyUpdateSendSlots(weekAnchor);
+  const windowStart = delay ?? slots[0]!;
+  const windowEnd = new Date(Date.parse(windowStart) + 59 * 60_000).toISOString();
   // Only offer later slots that haven't passed yet (re-evaluated per render).
   const laterSlots = slots.slice(1).filter((iso) => Date.parse(iso) > Date.now());
   const anchorLabel = new Date(weekAnchor + "T12:00:00").toLocaleDateString("en-US", {
@@ -299,16 +301,14 @@ export function WeeklyUpdateClient({
             <p className={`text-xs font-semibold ${isPostponed || delay ? "text-amber-800" : "text-farm-dark"}`}>
               {isPostponed
                 ? `Skipped — ${anchorLabel}'s automatic send is off`
-                : delay
-                  ? `Sending later — ${anchorLabel} at ${slotTimeLabel(delay)}`
-                  : `Sends automatically ${anchorLabel} at ${slotTimeLabel(slots[0]!)}`}
+                : `Automatic send · ${anchorLabel} · ${slotTimeLabel(windowStart)}–${slotTimeLabel(windowEnd)} Pacific`}
             </p>
             <p className={`text-[11px] mt-0.5 ${isPostponed || delay ? "text-amber-800/80" : "text-farm-muted"}`}>
               {isPostponed
-                ? "Send it yourself with Send Now whenever you're ready. Next week goes back to normal on its own."
+                ? "You can still send it manually. Next week returns to the usual schedule."
                 : delay
-                  ? `Instead of ${slotTimeLabel(slots[0]!)}. Whatever draft is saved at that time is what goes out. Next week is back to normal.`
-                  : "Need a few more hours? Push it later, or skip this week. Send Now always works."}
+                  ? `Save your draft before ${slotTimeLabel(windowStart)}. Next week returns to ${slotTimeLabel(slots[0]!)} Pacific.`
+                  : "Save your draft before the window opens. You can move the automatic send later or skip this week."}
             </p>
             {postponeError && <p className="text-[11px] text-red-700 mt-1">{postponeError}</p>}
           </div>
@@ -354,7 +354,10 @@ export function WeeklyUpdateClient({
         {pickingTime && !isPostponed && (
           <div className="mt-3">
             <p className="text-[10px] uppercase tracking-wider text-farm-muted mb-1.5">
-              Send {anchorLabel} at
+              Choose a start time for {anchorLabel} (Pacific)
+            </p>
+            <p className="text-xs text-farm-muted mb-2">
+              The email can go out any time during the hour you choose.
             </p>
             <div className="flex flex-wrap gap-2">
               {laterSlots.map((iso) => (
@@ -573,8 +576,8 @@ export function WeeklyUpdateClient({
           <div>
             <h2 className="font-display text-sm text-farm-dark">Send</h2>
             <p className="text-xs text-farm-muted">
-              Sends exactly what&apos;s on this screen (it saves the draft first). If you send
-              manually, Monday&apos;s automatic send skips this week — no duplicates.
+              Saves this draft and sends it right away, even before the scheduled hour.
+              A successful manual send skips this week&apos;s automatic email.
             </p>
           </div>
         </div>

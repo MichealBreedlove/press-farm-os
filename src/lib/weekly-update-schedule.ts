@@ -1,35 +1,19 @@
 /**
- * When the chef Weekly Update goes out — the default Monday send plus the
- * "send later" slots an admin can push it to by a few hours.
+ * The Monday chef update starts at 4:00 PM Pacific. Admins can move it to
+ * 5:00 PM through 10:00 PM, on the hour. The admin page and the automatic
+ * sender share these rules and use the farm's time zone year-round.
  *
- * The slots are FARM-LOCAL clock times (America/Los_Angeles):
- *
- *   default   Monday 3:30 PM
- *   late      Monday 4:30 PM … 10:30 PM (hourly)
- *
- * Vercel crons are UTC-fixed and can't follow daylight-saving time, so
- * vercel.json fires the route hourly at :30 over a window wide enough to
- * cover every slot in both PDT (UTC−7) and PST (UTC−8): Mon 22:30 UTC
- * through Tue 06:30 UTC. Each run asks `weeklyUpdateCronDecision` whether the
- * current instant IS a slot (the default or the admin's chosen one) and only
- * then sends; every other fire is a no-op. Before 2026-11-09 the default was
- * pinned to 22:30 UTC, so the update went out at 2:30 PM once the clocks fell
- * back — this is what fixed it.
- *
- * Every slot — and every cron fire in the window — still falls on Monday in
- * Pacific time, so upcomingMondayISO() resolves the same week at each run.
- *
- * Pure (no DB, no server imports) so the admin page can render the same
- * slot list the cron acts on, and so the decision is unit-testable.
+ * A Vercel Hobby invocation can arrive anywhere in its scheduled UTC hour.
+ * Each slot therefore starts on the hour and stays eligible for one hour.
+ * In summer 4 PM is Monday 23:00 UTC. In winter it is Tuesday 00:00 UTC.
  */
 
 export const FARM_TZ = "America/Los_Angeles";
-
-/** Default send, farm-local. */
-export const DEFAULT_SEND_HOUR = 15;
-export const DEFAULT_SEND_MINUTE = 30;
-/** Number of hourly "send later" slots after the default (4:30 PM … 10:30 PM). */
-const LATE_SLOT_COUNT = 7;
+export const DEFAULT_SEND_HOUR = 16;
+export const DEFAULT_SEND_MINUTE = 0;
+const LATE_SLOT_COUNT = 6;
+const HOUR_MS = 60 * 60 * 1000;
+const WATCHDOG_GRACE_MS = 5 * 60 * 1000;
 
 /** Minutes the farm zone is ahead of UTC at `instant` (−420 PDT, −480 PST). */
 function farmOffsetMinutes(instant: Date): number {
@@ -73,7 +57,7 @@ export function weeklyUpdateSendSlots(mondayISO: string): string[] {
   return slots;
 }
 
-/** "6:30 PM" in farm time. */
+/** "6:00 PM" in farm time. */
 export function slotTimeLabel(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-US", {
     timeZone: FARM_TZ,
@@ -82,58 +66,70 @@ export function slotTimeLabel(iso: string): string {
   });
 }
 
-/** A stored send_after only counts for the week it was set for. */
+/**
+ * Only a later slot on this Pacific Monday counts. Previously the admin
+ * could choose 4:30 through 10:30 PM. Preserve that choice by rounding up
+ * for this week only. The last legacy delay lands at 11 PM (07 UTC in
+ * winter), which is never offered as a new choice.
+ */
 export function activeDelay(sendAfter: string | null | undefined, mondayISO: string): string | null {
   if (!sendAfter) return null;
   const slots = weeklyUpdateSendSlots(mondayISO);
-  return slots.slice(1).includes(sendAfter) ? sendAfter : null;
+  const saved = Date.parse(sendAfter);
+  const later = slots.slice(1).find((slot) => Date.parse(slot) === saved);
+  if (later) return later;
+  // Each legacy option is exactly half an hour after a current slot.
+  const legacy = slots.some((slot) => saved === Date.parse(slot) + HOUR_MS / 2);
+  return legacy ? new Date(saved + HOUR_MS / 2).toISOString() : null;
 }
 
-/** Cron fires can land a little early; treat a slot as reached this close. */
-const EARLY_TOLERANCE_MS = 10 * 60 * 1000;
-/** …and a little late. Slots are an hour apart, so −10/+50 is unambiguous. */
-const LATE_TOLERANCE_MS = 50 * 60 * 1000;
-
-/** True when `nowMs` is the cron fire that belongs to `slotIso`. */
+/** A slot is never eligible before its start, even by a millisecond. */
 export function isSlotFire(nowMs: number, slotIso: string): boolean {
-  const slot = Date.parse(slotIso);
-  return nowMs >= slot - EARLY_TOLERANCE_MS && nowMs < slot + LATE_TOLERANCE_MS;
+  const start = Date.parse(slotIso);
+  return nowMs >= start && nowMs < start + HOUR_MS;
 }
 
-/** True when this fire is the default (3:30 PM) slot — the one run that
- *  should leave a log row even when it ends up not sending. */
+/** Log the default invocation even if an admin chose a later slot. */
 export function isDefaultSlotFire(nowMs: number, mondayISO: string): boolean {
   return isSlotFire(nowMs, weeklyUpdateSendSlots(mondayISO)[0]!);
 }
 
 export type CronSendDecision = "send" | "wait" | "idle";
 
-/**
- * What a cron run should do, before the sent/postponed/recipient guards
- * (those still apply on "send").
- *
- * - The target is the admin's delay for this week, else the default slot.
- * - "send" when this fire IS the target slot; "wait" when the target is
- *   still ahead (the 2:30 PM PST fire, or any fire before a delayed slot);
- *   "idle" once it has passed, so a normal week sends exactly once.
- */
-export function weeklyUpdateCronDecision(opts: {
+interface ScheduleOptions {
   nowMs: number;
   mondayISO: string;
   sendAfter: string | null | undefined;
-}): CronSendDecision {
-  const target = activeDelay(opts.sendAfter, opts.mondayISO) ?? weeklyUpdateSendSlots(opts.mondayISO)[0]!;
+}
+
+function targetSlot({ mondayISO, sendAfter }: ScheduleOptions): string {
+  return activeDelay(sendAfter, mondayISO) ?? weeklyUpdateSendSlots(mondayISO)[0]!;
+}
+
+/** The route separately checks postponement, recipients and prior sends. */
+export function weeklyUpdateCronDecision(opts: ScheduleOptions): CronSendDecision {
+  if (new Date(opts.mondayISO + "T12:00:00Z").getUTCDay() !== 1) return "idle";
+  const target = targetSlot(opts);
   if (isSlotFire(opts.nowMs, target)) return "send";
   return opts.nowMs < Date.parse(target) ? "wait" : "idle";
 }
 
-/** Watchdog: hold off alerting until the send (default or delayed) has had
- *  its chance — 45 minutes after its slot. */
-export function watchdogShouldWait(opts: {
-  nowMs: number;
-  mondayISO: string;
-  sendAfter: string | null | undefined;
-}): boolean {
-  const target = activeDelay(opts.sendAfter, opts.mondayISO) ?? weeklyUpdateSendSlots(opts.mondayISO)[0]!;
-  return opts.nowMs < Date.parse(target) + 45 * 60 * 1000;
+/**
+ * The late watchdog runs on Tuesday morning in Pacific time. Look back
+ * to the Monday it is checking. Use calendar days so that a DST change
+ * between Monday and today cannot shift the date.
+ */
+export function watchdogMondayISO(nowMs: number): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: FARM_TZ, year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date(nowMs));
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  const day = new Date(Date.UTC(get("year"), get("month") - 1, get("day")));
+  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+  return day.toISOString().slice(0, 10);
+}
+
+/** Let the full hour elapse, plus time for a last-minute send to finish. */
+export function watchdogShouldWait(opts: ScheduleOptions): boolean {
+  return opts.nowMs < Date.parse(targetSlot(opts)) + HOUR_MS + WATCHDOG_GRACE_MS;
 }

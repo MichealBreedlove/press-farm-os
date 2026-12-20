@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ADMIN_EMAIL, FROM_ADDRESSES } from "@/lib/constants";
 import { safeResendSend } from "@/lib/resend/client";
-import { hasSuccessfulWeeklyUpdate, upcomingMondayISO } from "@/lib/weekly-update";
-import { watchdogShouldWait } from "@/lib/weekly-update-schedule";
+import { hasSuccessfulWeeklyUpdate } from "@/lib/weekly-update";
+import { watchdogMondayISO, watchdogShouldWait } from "@/lib/weekly-update-schedule";
 import { requireCronSecret } from "@/lib/api-auth";
 
 export const maxDuration = 60;
@@ -11,7 +11,7 @@ export const maxDuration = 60;
 /**
  * GET /api/cron/weekly-update-watchdog
  *
- * Fires after the chef Weekly Update's 3:30 PM Pacific send (see vercel.json)
+ * Fires after the chef Weekly Update's 4 PM Pacific send window (see vercel.json)
  * and asks one question: did this week's update actually reach anybody?
  *
  * This exists because of the 2026-08-17 miss. The update silently did not go
@@ -30,11 +30,10 @@ export const maxDuration = 60;
  * hasSuccessfulWeeklyUpdate) — so a lost log row alone never raises a false
  * "chefs did NOT get the update" alarm.
  *
- * Runs twice (Tue 00:30 UTC and Tue 06:45 UTC — both still Monday evening in
- * Pacific, PDT or PST): the first is 1–2 hours after the default send; when
- * the admin pushed the send to a later slot it waits and the second one
- * checks. `watchdogShouldWait` works from the Pacific-anchored slot list, so
- * it never alerts before the send has had its chance.
+ * Tue 02 UTC checks after the default window. Tue 09 UTC also covers
+ * postponed evening sends, including legacy delays rounded up to 11 PM.
+ * The late check runs on Tuesday in California, so both checks look back
+ * to the Monday being checked. Leave the full hour plus a completion margin.
  *
  * Alerts at most once per week (farm_settings.weekly_update_alert_sent_week)
  * so a broken week doesn't turn into a daily nag.
@@ -47,7 +46,8 @@ export async function GET(request: Request) {
   if (denied) return denied;
 
   const admin = createAdminClient();
-  const weekAnchor = upcomingMondayISO();
+  const nowMs = Date.now();
+  const weekAnchor = watchdogMondayISO(nowMs);
 
   if (await hasSuccessfulWeeklyUpdate(admin, weekAnchor)) {
     return NextResponse.json({ ok: true, weekOf: weekAnchor, alerted: false });
@@ -74,7 +74,7 @@ export async function GET(request: Request) {
   }
   if (
     watchdogShouldWait({
-      nowMs: Date.now(),
+      nowMs,
       mondayISO: weekAnchor,
       sendAfter: settingsMap.weekly_update_send_after || null,
     })
