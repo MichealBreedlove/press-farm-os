@@ -17,7 +17,7 @@ it.skipIf(!run)("reconciles real generated lines, header trigger and crop view i
   const root = mkdtempSync(join(tmpdir(), "farm-finance-"));
   const db = join(root, "data");
   const exec = (name: string, args: string[], input = "") =>
-    execFileSync(join(bin, name), args, { env: { PATH: "/usr/bin:/bin", LC_ALL: "C", HOME: root },
+    execFileSync(join(bin, name), args, { env: { NODE_ENV: "test", PATH: "/usr/bin:/bin", LC_ALL: "C", HOME: root },
       encoding: "utf8", timeout: 15000, input });
   const sql = (input: string) => exec("psql",
     ["-X", "-w", "-h", root, "-U", "postgres", "-d", "postgres", "-qAt", "-v", "ON_ERROR_STOP=1"], input).trim();
