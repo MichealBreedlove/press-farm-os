@@ -9,252 +9,187 @@ import {
   type HarvestGridCategory,
   type HarvestGridContainer,
 } from "@/lib/harvest";
+import { Check, MapPin } from "lucide-react";
 
 export type { HarvestGridRow, HarvestGridCategory, HarvestGridContainer };
 
-/** Display-string overrides so /harvest can render the grid in Spanish. */
 export interface HarvestGridLabels {
   containersNeeded: string;
   item: string;
   container: string;
   total: string;
-  /** Heading of the blank write-in column on the printed sheet. */
   picked?: string;
-  /** category key → heading (falls back to English CATEGORY_LABELS). */
   categoryLabels: Record<string, string>;
 }
 
-/** Where a crop is picked, from the Planting Calendar (item id → places). */
 export type HarvestGridSources = Record<string, { where: string[]; noneInHarvest: boolean }>;
 
-/**
- * Short, harvester-friendly column code for a restaurant.
- * Two letters keep the table readable on iPhone during pick.
- */
-function shortCode(name: string): string {
-  const lower = name.toLowerCase();
-  if (lower.includes("under")) return "US";
-  if (lower.includes("bar")) return "PB";
-  if (lower.includes("event")) return "EV";
-  if (lower.includes("press")) return "PR";
-  return name.slice(0, 2).toUpperCase();
-}
+const COPY = {
+  en: { overview: "Harvest progress", accounted: "accounted for", remaining: "To do", complete: "Accounted for", partial: "Partly accounted for", total: "Total quantity", split: "Pack for each kitchen", location: "Pick from", mark: "Mark picked", undo: "Undo picked", saving: "Saving...", units: "Quantities by unit", nothing: "No open harvest items.", note: "Progress includes recorded shortages, not just picked items." },
+  es: { overview: "Progreso de cosecha", accounted: "resueltos", remaining: "Pendiente", complete: "Resuelto", partial: "Parcialmente resuelto", total: "Cantidad total", split: "Separar por cocina", location: "Cosechar de", mark: "Marcar cosechado", undo: "Desmarcar cosechado", saving: "Guardando...", units: "Cantidades por unidad", nothing: "No hay cosechas pendientes.", note: "El progreso incluye faltantes registrados, no solo productos cosechados." },
+} as const;
 
-/**
- * HarvestGrid — the combined cross-restaurant pick list for a delivery date.
- *
- * One row per (crop, container) so different units of the same crop (LG vs SM
- * mint, etc.) stay separate — that's what the harvester needs while picking.
- * Per-restaurant quantities render as dynamic columns. This is the
- * print-optimized artifact: it stays visible when the order page is printed
- * while the interactive per-restaurant workflow below is hidden.
- */
+const UNIT_NAMES: Record<"en" | "es", Record<string, string>> = {
+  en: { ea: "Each", sm: "Small to-go", lg: "Large to-go", gb: "Green bin", lbs: "Pounds", bu: "Bunch", qt: "Quart", pt: "Pint", bx: "Box", cs: "Case", kit: "Kit" },
+  es: { ea: "Unidad", sm: "Envase chico", lg: "Envase grande", gb: "Caja verde", lbs: "Libras", bu: "Manojo", qt: "Cuarto", pt: "Pinta", bx: "Caja", cs: "Caja grande", kit: "Kit" },
+};
+
+/** Same consolidated rows and mutations; a field-friendly screen and a separate paper pick sheet. */
 export function HarvestGrid({
-  restaurants,
-  categories,
-  containers,
-  labels,
-  onToggleRow,
-  busyRowKey,
-  sources,
-  nothingInHarvestLabel,
+  restaurants, categories, labels, onToggleRow, busyRowKey,
+  sources, nothingInHarvestLabel, lang = "en", openOnly = false,
 }: {
   restaurants: { id: string; name: string }[];
   categories: HarvestGridCategory[];
   containers: HarvestGridContainer[];
-  /** Optional display-string overrides (Spanish on /harvest). */
   labels?: HarvestGridLabels;
-  /**
-   * When set (from a client component — the /harvest portal), each row
-   * becomes a tap target that toggles its harvested state. The admin page
-   * omits it and keeps the read-only print-friendly grid.
-   */
   onToggleRow?: (row: HarvestGridRow, next: boolean) => void;
-  /** Row key (harvestRowKey) currently saving — dims + disables that row. */
   busyRowKey?: string | null;
-  /** Where each crop is picked (Planting Calendar). Crops the calendar does not hold have no entry. */
   sources?: HarvestGridSources;
-  /**
-   * Shown under a crop the calendar holds but has nothing in harvest for on
-   * this date. Left out on the crew's list — it is a planning note.
-   */
   nothingInHarvestLabel?: string;
+  lang?: "en" | "es";
+  openOnly?: boolean;
 }) {
-  const t: HarvestGridLabels = labels ?? {
-    containersNeeded: "Containers Needed",
-    item: "Item",
-    container: "Container",
-    total: "Total",
-    categoryLabels: CATEGORY_LABELS,
-  };
-  // Dynamic grid template: Item | Container | (per-restaurant cols) | Total
-  // The last track is the blank "Picked" column, which only exists on paper (build 8).
-  const gridTemplate = `minmax(9rem,1fr) auto ${"auto ".repeat(restaurants.length)}auto auto`.trim();
+  const t = COPY[lang];
+  const rows = categories.flatMap(c => c.rows);
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(row.unit, (counts.get(row.unit) ?? 0) + row.total);
+  const containers = [...counts].map(([unit, count]) => ({ unit, count }));
+  const done = rows.filter(isRowResolved).length;
+  const percent = rows.length ? Math.round(done / rows.length * 100) : 0;
+  const categoryName = (key: HarvestGridCategory["key"]) => labels?.categoryLabels[key] ?? CATEGORY_LABELS[key] ?? key;
+  const unitName = (unit: string) => UNIT_NAMES[lang][unit] ?? unit;
+  const rowDetails = (row: HarvestGridRow, key: string) =>
+    [row.sizeLabel ? formatSizeLabel(row.sizeLabel, key) : null, row.varietyKey, row.colorKey].filter(Boolean).join(" / ");
 
   return (
-    <section className="space-y-4">
-      {/* Full kitchen names are always available; print retains compact columns. */}
-      {restaurants.length > 0 && (
-        <div className="hidden sm:flex print:flex flex-wrap gap-x-4 gap-y-1 text-xs text-farm-muted">
-          {restaurants.map(r => <span key={r.id} className="inline-flex items-center gap-1"><span className={cn("w-2 h-2 rounded-full", laneStyle(r.name).dot)} aria-hidden="true"/><strong>{shortCode(r.name)}</strong> {r.name}</span>)}
-        </div>
-      )}
-      {/* Container summary */}
-      {containers.length > 0 && (
-        <div className="card p-4">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-farm-muted mb-3">
-            {t.containersNeeded}
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {containers.map(({ unit, label, count, icon }) => (
-              <div key={unit} className="flex items-center gap-2 bg-farm-green-light rounded-lg px-3 py-2">
-                <span className="text-lg">{icon}</span>
-                <div>
-                  <p className="text-lg font-bold text-farm-green leading-tight">{count}</p>
-                  <p className="text-[10px] text-farm-green/70 uppercase tracking-wide">{label}</p>
+    <section className="space-y-5">
+      <div className="print:hidden space-y-5">
+        <section className="rounded-2xl bg-farm-green text-white p-5 sm:p-6 shadow-sm" aria-label={t.overview}>
+          <div className="flex justify-between items-start gap-4">
+            <div>
+              <h2 className="text-sm font-semibold text-white/85">{t.overview}</h2>
+              <p className="text-4xl font-bold tabular-nums mt-2">{done}<span className="text-xl font-medium text-white/70"> / {rows.length}</span></p>
+              <p className="text-sm text-white/85">{t.accounted}</p>
+            </div>
+            <div className="rounded-xl bg-white/10 px-4 py-3 text-right">
+              <p className="text-3xl font-bold tabular-nums">{rows.length - done}</p>
+              <p className="text-sm text-white/85">{t.remaining}</p>
+            </div>
+          </div>
+          <div className="mt-4 h-2.5 bg-white/20 rounded-full overflow-hidden" role="progressbar" aria-label={t.overview} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+            <div className="h-full bg-white rounded-full transition-all" style={{ width: `${percent}%` }} />
+          </div>
+          <p className="mt-3 text-xs text-white/85">{t.note}</p>
+        </section>
+
+        {containers.length > 0 && (
+          <section className="card p-4 sm:p-5">
+            <h2 className="text-base font-semibold text-farm-dark mb-3">{t.units}</h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {containers.map(({ unit, count }) => (
+                <div key={unit} className="rounded-xl bg-farm-cream/60 p-3 border border-farm-dark/5">
+                  <p className="text-2xl font-bold tabular-nums text-farm-green">{formatQty(count)}</p>
+                  <p className="text-sm text-farm-dark">{unitName(unit)}</p>
                 </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {openOnly && done === rows.length && <p className="card p-5 text-center font-medium text-farm-green">{t.nothing}</p>}
+        {categories.map(({ key, rows: group }) => {
+          const visible = openOnly ? group.filter(row => !isRowResolved(row)) : group;
+          if (!visible.length) return null;
+          return (
+            <section key={key} className="space-y-3">
+              <div className="flex items-center justify-between gap-3 border-b border-farm-dark/15 pb-2">
+                <h2 className="text-lg font-bold text-farm-dark">{categoryName(key)}</h2>
+                <span className="text-xs font-semibold tabular-nums text-farm-muted">{group.filter(isRowResolved).length}/{group.length} {t.accounted}</span>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {categories.map(({ key, rows }) => (
-        <div key={key}>
-          <h2 className="text-xs font-bold uppercase tracking-wider text-farm-muted border-b border-farm-dark/10 pb-1 mb-2">
-            {t.categoryLabels[key] ?? CATEGORY_LABELS[key] ?? key}
-          </h2>
-
-          {/* Horizontal-scroll wrapper: on a 375px phone the item name +
-              per-restaurant columns would crush together (Item was given a
-              9rem floor), so scroll the grid instead of truncating. Print
-              ignores the overflow and shows the full table on paper. */}
-          <div className="overflow-x-auto -mx-1 px-1">
-          {/* Column headers — Container column is critical during harvest
-              because chefs order different sizes per item (LG sunflowers,
-              SM mint, etc.) and the harvester needs to grab the right
-              vessel before counting. */}
-          <div
-            className="hidden sm:grid print:grid gap-1 sm:gap-2 text-xs text-farm-muted font-medium mb-1 px-1"
-            style={{ gridTemplateColumns: gridTemplate }}
-          >
-            <span>{t.item}</span>
-            <span className="w-12 sm:w-16 text-center">{t.container}</span>
-            {restaurants.map((r) => (
-              <span key={r.id} className="w-9 sm:w-12 inline-flex items-center justify-end gap-1" title={r.name}>
-                <span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", laneStyle(r.name).dot)} aria-hidden="true" />
-                {shortCode(r.name)}
-              </span>
-            ))}
-            <span className="w-10 sm:w-14 text-right font-semibold">{t.total}</span>
-            <span className="hidden print:block w-16 text-center">{t.picked ?? "Picked"}</span>
-          </div>
-
-          <div className="space-y-0.5">
-            {rows.map((row) => {
-              const rowKey = harvestRowKey(row);
-              const done = onToggleRow ? isRowResolved(row) : false;
-              const busy = busyRowKey === rowKey;
-              const RowTag = onToggleRow ? "button" : "div";
-              const source = sources?.[row.itemId];
-              const whereLine = source && source.where.length > 0 ? source.where.join("; ") : null;
-              const warnLine = source && source.noneInHarvest && nothingInHarvestLabel ? nothingInHarvestLabel : null;
-              return (
-              <RowTag
-                key={rowKey}
-                {...(onToggleRow
-                  ? {
-                      type: "button" as const,
-                      onClick: () => onToggleRow(row, !done),
-                      disabled: busy,
-                      "aria-pressed": done,
-                    }
-                  : {})}
-                className={cn(
-                  "flex flex-col items-stretch sm:grid print:grid gap-2 sm:items-center print:items-center py-3 px-3 sm:py-2 sm:px-1 print:py-2 print:px-1 rounded-lg border border-farm-dark/10 sm:border-0 print:border-0 odd:bg-farm-cream/40 print:odd:bg-farm-cream/60 w-full text-left",
-                  onToggleRow && "min-h-[44px] transition-colors active:bg-farm-green/10",
-                  done && "bg-farm-green/[0.08] odd:bg-farm-green/[0.08]",
-                  busy && "opacity-50",
-                )}
-                style={{ gridTemplateColumns: gridTemplate }}
-              >
-                <span className={cn("text-sm text-farm-dark min-w-0 flex items-center gap-1.5", done && "text-farm-muted")}>
-                  {onToggleRow && (
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "inline-flex items-center justify-center w-[18px] h-[18px] rounded-full border text-[11px] leading-none flex-shrink-0",
-                        done
-                          ? "bg-farm-green border-farm-green text-white"
-                          : "border-farm-dark/25 bg-white text-transparent",
+              {visible.map(row => {
+                const rowKey = harvestRowKey(row);
+                const resolved = isRowResolved(row);
+                const saving = busyRowKey === rowKey;
+                const details = rowDetails(row, key);
+                const source = sources?.[row.itemId];
+                const status = resolved ? t.complete : row.resolvedLineCount > 0 ? t.partial : t.remaining;
+                return (
+                  <article key={rowKey} className={cn("rounded-2xl border bg-white overflow-hidden shadow-sm", resolved ? "border-farm-green/30" : "border-farm-dark/15")}>
+                    <div className="p-4 sm:p-5 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="text-xl font-bold text-farm-dark break-words leading-tight">{row.name}</h3>
+                          {details && <p className="mt-1 text-sm font-medium text-farm-muted break-words">{details}</p>}
+                        </div>
+                        <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold", resolved ? "bg-farm-green/10 text-farm-green" : "bg-amber-50 text-amber-900")}>{status}</span>
+                      </div>
+                      {source && source.where.length > 0 && (
+                        <div className="flex items-start gap-2 text-sm text-farm-green"><MapPin className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" /><span>{t.location}: {source.where.join("; ")}</span></div>
                       )}
-                    >
-                      ✓
-                    </span>
-                  )}
-                  <span className="min-w-0 flex flex-col">
-                  <span className={cn("break-words font-semibold sm:font-normal", done && "line-through decoration-farm-muted/60")}>
-                  {row.name}
-                  {row.sizeLabel && (
-                    <span className="text-farm-muted font-medium">
-                      {" "}· {formatSizeLabel(row.sizeLabel, key)}
-                    </span>
-                  )}
-                  {row.varietyKey && (
-                    <span className="text-pf-master-blue font-medium">
-                      {" "}· {row.varietyKey.split(",").map((v) => v.trim()).filter(Boolean).join(", ")}
-                    </span>
-                  )}
-                  {row.colorKey && (
-                    <span className="text-pf-master-violet font-medium">
-                      {" "}· {row.colorKey.split(",").map((c) => c.trim()).filter(Boolean).join(", ")}
-                    </span>
-                  )}
-                  </span>
-                  {whereLine && <span className="text-[11px] leading-tight text-farm-green truncate">{whereLine}</span>}
-                  {warnLine && <span className="text-[11px] leading-tight text-amber-800 truncate">{warnLine}</span>}
-                  </span>
-                </span>
-                <span className="sm:hidden print:hidden flex justify-between items-center gap-2 text-base font-bold text-farm-green">
-                  <span>{t.total}</span>
-                  <span className="tabular-nums">{formatQty(row.total)} {UNIT_LABELS[row.unit] ?? row.unit}</span>
-                </span>
-                <span className="sm:hidden print:hidden flex flex-col gap-1 border-t border-farm-dark/10 pt-2">
-                  {restaurants.filter(r => (row.qtyByRestaurant[r.id] ?? 0) > 0).map(r => (
-                    <span key={r.id} className="flex items-center justify-between gap-3 text-sm">
-                      <span className="inline-flex items-center gap-2"><span className={cn("w-2 h-2 rounded-full flex-shrink-0", laneStyle(r.name).dot)} aria-hidden="true"/>{r.name}</span>
-                      <span className="font-semibold tabular-nums">{formatQty(row.qtyByRestaurant[r.id])} {UNIT_LABELS[row.unit] ?? row.unit}</span>
-                    </span>
-                  ))}
-                </span>
-                <span className="hidden sm:block print:block w-12 sm:w-16 text-center">
-                  <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-farm-green/15 text-farm-green tabular-nums">
-                    {(UNIT_LABELS[row.unit] ?? row.unit).toString().toUpperCase()}
-                  </span>
-                </span>
-                {restaurants.map((r) => {
-                  const q = row.qtyByRestaurant[r.id];
-                  return (
-                    <span
-                      key={r.id}
-                      className="hidden sm:block print:block text-sm text-farm-muted/90 w-9 sm:w-12 text-right tabular-nums"
-                    >
-                      {q != null && q > 0 ? formatQty(q) : "—"}
-                    </span>
-                  );
-                })}
-                <span className="hidden sm:block print:block text-sm font-bold text-farm-dark w-10 sm:w-14 text-right tabular-nums">
-                  {formatQty(row.total)}
-                </span>
-                {/* Paper only: a blank to write what was actually picked. */}
-                <span className="hidden print:block w-16 h-5 border-b border-farm-dark/50" aria-hidden="true" />
-              </RowTag>
-              );
-            })}
+                      {source?.noneInHarvest && nothingInHarvestLabel && <p className="text-sm text-amber-900">{nothingInHarvestLabel}</p>}
+                      <div className="rounded-xl bg-farm-green/10 px-4 py-3 flex items-center justify-between gap-4">
+                        <span className="text-sm font-semibold text-farm-green">{t.total}</span>
+                        <div className="text-right text-farm-green">
+                          <span className="block text-3xl font-bold tabular-nums leading-none">{formatQty(row.total)}</span>
+                          <span className="text-sm font-medium">{unitName(row.unit)}</span>
+                        </div>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-farm-muted mb-2">{t.split}</p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {restaurants.filter(r => (row.qtyByRestaurant[r.id] ?? 0) > 0).map(r => (
+                            <div key={r.id} className={cn("rounded-lg border border-farm-dark/10 border-l-4 px-3 py-2.5 flex items-center justify-between gap-3", laneStyle(r.name).border)}>
+                              <span className="text-sm font-semibold text-farm-dark break-words min-w-0">{r.name}</span>
+                              <span className="text-right shrink-0 text-farm-dark"><span className="block text-xl font-bold tabular-nums leading-none">{formatQty(row.qtyByRestaurant[r.id])}</span><span className="text-xs">{UNIT_LABELS[row.unit] ?? row.unit}</span></span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                    {onToggleRow && (
+                      <div className="border-t border-farm-dark/10 px-4 py-3 bg-farm-cream/30">
+                        <button type="button" disabled={!!busyRowKey || row.lineIds.length === 0} aria-pressed={resolved} aria-label={`${resolved ? t.undo : t.mark}: ${row.name}${details ? ` - ${details}` : ""}, ${unitName(row.unit)}`} onClick={() => onToggleRow(row, !resolved)}
+                          className={cn("min-h-[48px] w-full rounded-xl px-4 flex items-center justify-center gap-2 font-semibold text-base disabled:opacity-50", resolved ? "bg-white border border-farm-green/30 text-farm-green" : "bg-farm-green text-white")}>
+                          <Check size={20} aria-hidden="true" />{saving ? t.saving : resolved ? t.undo : t.mark}
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </section>
+          );
+        })}
+      </div>
+
+      {/* Complete printable list, regardless of the on-screen open-only filter. */}
+      <div className="hidden print:block space-y-4">
+        {containers.length > 0 && <p className="text-sm"><strong>{t.units}: </strong>{containers.map(c => `${formatQty(c.count)} ${unitName(c.unit)}`).join(" / ")}</p>}
+        {categories.map(({ key, rows: group }) => (
+          <div key={key}>
+            <h2 className="text-sm font-bold border-b border-farm-dark/20 pb-1 mb-1">{categoryName(key)}</h2>
+            <table className="w-full text-xs text-left border-collapse">
+              <thead><tr className="border-b border-farm-dark/20">
+                <th className="py-1 pr-2">{labels?.item ?? "Item"}</th>
+                <th className="py-1 pr-2">{labels?.container ?? "Unit"}</th>
+                {restaurants.map(r => <th key={r.id} className="py-1 px-1 text-right">{r.name}</th>)}
+                <th className="py-1 px-1 text-right">{labels?.total ?? "Total"}</th>
+                <th className="py-1 pl-2 text-center">{labels?.picked ?? (lang === "es" ? "Cosechado" : "Picked")}</th>
+              </tr></thead>
+              <tbody>{group.map(row => (
+                <tr key={harvestRowKey(row)} className="border-b border-farm-dark/10 break-inside-avoid">
+                  <td className="py-2 pr-2 font-medium">{row.name}{rowDetails(row, key) && <span className="block text-farm-muted">{rowDetails(row, key)}</span>}{sources?.[row.itemId]?.where.length ? <span className="block text-farm-muted">{sources[row.itemId].where.join("; ")}</span> : null}{sources?.[row.itemId]?.noneInHarvest && nothingInHarvestLabel && <span className="block">{nothingInHarvestLabel}</span>}</td>
+                  <td className="py-2 pr-2">{UNIT_LABELS[row.unit] ?? row.unit}</td>
+                  {restaurants.map(r => <td key={r.id} className="py-2 px-1 text-right tabular-nums">{row.qtyByRestaurant[r.id] > 0 ? formatQty(row.qtyByRestaurant[r.id]) : "-"}</td>)}
+                  <td className="py-2 px-1 text-right font-bold tabular-nums">{formatQty(row.total)}</td>
+                  <td className="py-2 pl-2 w-16"><span className="block border-b border-farm-dark/50 h-4" /></td>
+                </tr>
+              ))}</tbody>
+            </table>
           </div>
-          </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </section>
   );
 }
