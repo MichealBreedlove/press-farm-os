@@ -83,8 +83,8 @@ export function HarvestGrid({
   const t: HarvestGridLabels = labels ?? {
     containersNeeded: "Containers Needed",
     item: "Item",
-    container: "Cont.",
-    total: "Tot",
+    container: "Container",
+    total: "Total",
     categoryLabels: CATEGORY_LABELS,
   };
   // Dynamic grid template: Item | Container | (per-restaurant cols) | Total
@@ -93,6 +93,12 @@ export function HarvestGrid({
 
   return (
     <section className="space-y-4">
+      {/* Full kitchen names are always available; print retains compact columns. */}
+      {restaurants.length > 0 && (
+        <div className="hidden sm:flex print:flex flex-wrap gap-x-4 gap-y-1 text-xs text-farm-muted">
+          {restaurants.map(r => <span key={r.id} className="inline-flex items-center gap-1"><span className={cn("w-2 h-2 rounded-full", laneStyle(r.name).dot)} aria-hidden="true"/><strong>{shortCode(r.name)}</strong> {r.name}</span>)}
+        </div>
+      )}
       {/* Container summary */}
       {containers.length > 0 && (
         <div className="card p-4">
@@ -129,7 +135,7 @@ export function HarvestGrid({
               SM mint, etc.) and the harvester needs to grab the right
               vessel before counting. */}
           <div
-            className="grid gap-1 sm:gap-2 text-xs text-farm-muted font-medium mb-1 px-1"
+            className="hidden sm:grid print:grid gap-1 sm:gap-2 text-xs text-farm-muted font-medium mb-1 px-1"
             style={{ gridTemplateColumns: gridTemplate }}
           >
             <span>{t.item}</span>
@@ -165,7 +171,7 @@ export function HarvestGrid({
                     }
                   : {})}
                 className={cn(
-                  "grid gap-1 sm:gap-2 items-center py-2 px-1 rounded-lg odd:bg-farm-cream/40 print:odd:bg-farm-cream/60 w-full text-left",
+                  "flex flex-col items-stretch sm:grid print:grid gap-2 sm:items-center print:items-center py-3 px-3 sm:py-2 sm:px-1 print:py-2 print:px-1 rounded-lg border border-farm-dark/10 sm:border-0 print:border-0 odd:bg-farm-cream/40 print:odd:bg-farm-cream/60 w-full text-left",
                   onToggleRow && "min-h-[44px] transition-colors active:bg-farm-green/10",
                   done && "bg-farm-green/[0.08] odd:bg-farm-green/[0.08]",
                   busy && "opacity-50",
@@ -187,7 +193,7 @@ export function HarvestGrid({
                     </span>
                   )}
                   <span className="min-w-0 flex flex-col">
-                  <span className={cn("truncate", done && "line-through decoration-farm-muted/60")}>
+                  <span className={cn("break-words font-semibold sm:font-normal", done && "line-through decoration-farm-muted/60")}>
                   {row.name}
                   {row.sizeLabel && (
                     <span className="text-farm-muted font-medium">
@@ -209,7 +215,19 @@ export function HarvestGrid({
                   {warnLine && <span className="text-[11px] leading-tight text-amber-800 truncate">{warnLine}</span>}
                   </span>
                 </span>
-                <span className="w-12 sm:w-16 text-center">
+                <span className="sm:hidden print:hidden flex justify-between items-center gap-2 text-base font-bold text-farm-green">
+                  <span>{t.total}</span>
+                  <span className="tabular-nums">{formatQty(row.total)} {UNIT_LABELS[row.unit] ?? row.unit}</span>
+                </span>
+                <span className="sm:hidden print:hidden flex flex-col gap-1 border-t border-farm-dark/10 pt-2">
+                  {restaurants.filter(r => (row.qtyByRestaurant[r.id] ?? 0) > 0).map(r => (
+                    <span key={r.id} className="flex items-center justify-between gap-3 text-sm">
+                      <span className="inline-flex items-center gap-2"><span className={cn("w-2 h-2 rounded-full flex-shrink-0", laneStyle(r.name).dot)} aria-hidden="true"/>{r.name}</span>
+                      <span className="font-semibold tabular-nums">{formatQty(row.qtyByRestaurant[r.id])} {UNIT_LABELS[row.unit] ?? row.unit}</span>
+                    </span>
+                  ))}
+                </span>
+                <span className="hidden sm:block print:block w-12 sm:w-16 text-center">
                   <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-farm-green/15 text-farm-green tabular-nums">
                     {(UNIT_LABELS[row.unit] ?? row.unit).toString().toUpperCase()}
                   </span>
@@ -219,13 +237,13 @@ export function HarvestGrid({
                   return (
                     <span
                       key={r.id}
-                      className="text-sm text-farm-muted/90 w-9 sm:w-12 text-right tabular-nums"
+                      className="hidden sm:block print:block text-sm text-farm-muted/90 w-9 sm:w-12 text-right tabular-nums"
                     >
                       {q != null && q > 0 ? formatQty(q) : "—"}
                     </span>
                   );
                 })}
-                <span className="text-sm font-bold text-farm-dark w-10 sm:w-14 text-right tabular-nums">
+                <span className="hidden sm:block print:block text-sm font-bold text-farm-dark w-10 sm:w-14 text-right tabular-nums">
                   {formatQty(row.total)}
                 </span>
                 {/* Paper only: a blank to write what was actually picked. */}

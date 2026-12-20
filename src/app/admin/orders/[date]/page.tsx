@@ -220,6 +220,11 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
             column per restaurant. This is the print artifact; the
             interactive per-restaurant workflow below is hidden on print. */}
         {harvestItemCount > 0 && (
+          <>
+          <div className="print:hidden">
+            <h2 className="text-xl font-semibold text-farm-dark">1. Harvest the total</h2>
+            <p className="text-sm text-farm-muted">Gather the total quantity for each item. The restaurant amounts show how to divide it when packing.</p>
+          </div>
           <HarvestGrid
             restaurants={restaurantsInPlay}
             categories={harvestCategories}
@@ -227,11 +232,18 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
             sources={pickSources}
             nothingInHarvestLabel="Not in harvest on the calendar"
           />
+          </>
         )}
 
         {/* Interactive per-restaurant workflow — screen only. Printing the
             page produces just the harvest grid above. */}
         <div className="print:hidden space-y-6">
+        {orders.length > 0 && (
+          <div>
+            <h2 className="text-xl font-semibold text-farm-dark">2. Pack by restaurant</h2>
+            <p className="text-sm text-farm-muted">Check off items as you pack each kitchen&apos;s portion. Record a shortage or an extra here before sending to receiving.</p>
+          </div>
+        )}
         {/* Empty-receiver banner — shown only when there are orders to pick
             (otherwise it'd be noise on a "no orders yet" date). Surfaces
             the gap BEFORE pick-and-pack starts so admin can invite a
