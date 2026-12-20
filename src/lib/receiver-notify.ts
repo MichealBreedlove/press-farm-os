@@ -12,9 +12,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { safeResendSend } from "@/lib/resend/client";
 import { FROM_ADDRESSES } from "@/lib/constants";
 import { formatDeliveryDate } from "@/lib/utils";
+import { buildReceiverLines, type ReceivingLine } from "@/lib/receiver-lines";
 import ReceiverDaily from "@/emails/receiver-daily";
 
-export type ReceiverLineStatus = "ready" | "short" | "pending" | "extra";
+export type ReceiverLineStatus = ReceivingLine["status"];
 
 export interface ReceiverLine {
   itemName: string;
@@ -39,13 +40,7 @@ export interface ReceiverBlock {
 }
 
 /**
- * Two-pass status computation: same model as the /receiver dashboard.
- *   - Pass 1: every order_item starts as ready / short / pending based on
- *     quantity_fulfilled + is_shorted
- *   - Pass 2: overlay delivery_items — confirms ready, surfaces extras
- *     (delivered without an order line), and upgrades pending → ready/short
- *     when delivery is logged
- *
+ * Use the receiver dashboard's quantity reconciliation for the email summary.
  * Excludes the legacy "Events" pseudo-restaurant; events are now an
  * is_event_item flag on items.
  */
@@ -63,7 +58,7 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
     .select(`
       id, restaurant_id, freeform_notes,
       order_items (
-        id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason,
+        id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, picked_at,
         unit_type, size_label, color_key, variety_key,
         availability_items (
           id, item_id,
@@ -78,7 +73,7 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
     .select(`
       id, restaurant_id,
       delivery_items (
-        id, item_id, quantity, unit,
+        id, item_id, quantity, unit, size_label, is_bonus,
         items ( id, name, unit_type, is_event_item )
       )
     `)
@@ -88,100 +83,24 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
     const order = (orders ?? []).find((o: any) => o.restaurant_id === r.id);
     const delivery = (deliveries ?? []).find((d: any) => d.restaurant_id === r.id);
 
-    // Composite key: (item.id, unit, size, color, variety). Without this,
-    // multiple sizes/colors/varieties of the same item get collapsed into one
-    // row and the receiver can't tell what to pick.
-    const lineKey = (
-      itemId: string,
-      unit: string | null | undefined,
-      size: string | null | undefined,
-      color: string | null | undefined,
-      variety: string | null | undefined,
-    ) => `${itemId}__${unit ?? ""}__${size ?? ""}__${color ?? ""}__${variety ?? ""}`;
-
-    const linesByItem = new Map<string, ReceiverLine>();
-
-    for (const oi of order?.order_items ?? []) {
-      const item = oi.availability_items?.items;
-      if (!item) continue;
-      const ordered = Number(oi.quantity_requested ?? 0);
-      const fulfilled = oi.quantity_fulfilled != null ? Number(oi.quantity_fulfilled) : null;
-      const shorted = Boolean(oi.is_shorted);
-      // Prefer the unit chosen at submit time. Fall back to the item's first
-      // declared unit for legacy rows where unit_type is null.
-      const unit =
-        oi.unit_type ??
-        (String(item.unit_type ?? "").split(",")[0]?.trim() || "");
-      const sizeLabel: string | null = oi.size_label ?? null;
-      const colorKey: string | null = oi.color_key ?? null;
-      const varietyKey: string | null = oi.variety_key ?? null;
-
-      let status: ReceiverLineStatus;
-      if (shorted) status = "short";
-      else if (fulfilled != null) status = "ready";
-      else status = "pending";
-
-      linesByItem.set(lineKey(item.id, unit, sizeLabel, colorKey, varietyKey), {
-        itemName: item.name,
-        unit,
-        sizeLabel: sizeLabel ?? undefined,
-        colorKey: colorKey ?? undefined,
-        varietyKey: varietyKey ?? undefined,
-        ordered,
-        delivered: fulfilled ?? 0,
-        status,
-        shortageReason: oi.shortage_reason ?? undefined,
-        isEvent: Boolean(item.is_event_item),
-      });
-    }
-
-    // Delivery items don't carry size/color/variety today, so they always
-    // overlay onto the bare (item, unit, null, null, null) bucket. If the
-    // receiver pre-pulled extras outside an order, they show up as "extra" lines.
-    for (const di of delivery?.delivery_items ?? []) {
-      const item = di.items;
-      if (!item) continue;
-      const delivered = Number(di.quantity ?? 0);
-      const unit = String(di.unit ?? item.unit_type ?? "").split(",")[0]?.trim() ?? "";
-      const key = lineKey(item.id, unit, null, null, null);
-
-      // Try the unit-specific bucket first; if missing, look for any line for
-      // this item under that same unit (regardless of size/color) so a
-      // delivery without size data still cancels out a pending order.
-      let existing = linesByItem.get(key);
-      if (!existing) {
-        for (const [k, line] of linesByItem) {
-          if (k.startsWith(`${item.id}__${unit}__`) && line.status === "pending") {
-            existing = line;
-            break;
-          }
-        }
-      }
-
-      if (!existing) {
-        linesByItem.set(key, {
-          itemName: item.name,
-          unit,
-          ordered: 0,
-          delivered,
-          status: "extra",
-          isEvent: Boolean(item.is_event_item),
-        });
-      } else {
-        existing.delivered += delivered;
-        if (existing.status === "pending") {
-          existing.status = existing.delivered >= existing.ordered ? "ready" : "short";
-        } else if (existing.status === "short" && existing.delivered >= existing.ordered) {
-          existing.status = "ready";
-          existing.shortageReason = undefined;
-        }
-      }
-    }
+    const lines = buildReceiverLines(order?.order_items ?? [], delivery?.delivery_items ?? [])
+      .map((line): ReceiverLine => ({
+        itemName: line.item.name,
+        unit: line.unit,
+        sizeLabel: line.sizeLabel ?? undefined,
+        colorKey: line.colorKey ?? undefined,
+        varietyKey: line.varietyKey ?? undefined,
+        ordered: line.ordered,
+        delivered: line.delivered,
+        status: line.status,
+        shortageReason: line.shortageReason ?? undefined,
+        isEvent: Boolean(line.item.is_event_item),
+      }));
 
     return {
       restaurantName: r.name,
       freeformNotes: order?.freeform_notes ?? undefined,
-      lines: Array.from(linesByItem.values()),
+      lines,
     };
   }).filter((b: ReceiverBlock) => b.lines.length > 0);
 }
