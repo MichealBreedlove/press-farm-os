@@ -51,7 +51,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
       { href: "/admin/orders", label: "Orders", icon: "ClipboardList", flower: "squash-blossom", description: "Today's orders · explore history" },
       { href: "/admin/availability", label: "Availability", icon: "Leaf", flower: "calendula", description: "What's ready to harvest" },
       { href: "/admin/deliveries", label: "Deliveries", icon: "PackageOpen", flower: "marigold", description: "Log & history" },
-      { href: "/admin/weekly-update", label: "Weekly Update", icon: "Newspaper", flower: "alyssum", description: "Chef email — edit before Monday" },
+      { href: "/admin/weekly-update", label: "Weekly Update", icon: "Newspaper", flower: "alyssum", description: "Chef email · Mondays from 4 PM Pacific" },
     ],
   },
   {
