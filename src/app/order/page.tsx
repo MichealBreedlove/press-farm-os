@@ -108,6 +108,7 @@ export default async function OrderPage({
   let initialItemNotes: Record<string, string> = {};
   let initialNotes = "";
   let targetDate: string | null = null;
+  let editingOrderRevision: string | null = null;
   // Every hydrated line's quantity key + a human label, so that once this
   // date's availability is known we can name the lines the form can't place
   // (and would therefore drop on a replace-save).
@@ -122,7 +123,7 @@ export default async function OrderPage({
     const { data: existingOrder } = await supabase
       .from("orders")
       .select(`
-        id, delivery_date, freeform_notes, status,
+        id, delivery_date, freeform_notes, status, last_edited_at, submitted_at,
         order_items(
           quantity_requested, unit_type, size_label, color_key, variety_key, menu_section, notes,
           availability_items(id, status, available_units, item:items(name, unit_type))
@@ -133,6 +134,7 @@ export default async function OrderPage({
 
     if (existingOrder && ["submitted", "draft"].includes(existingOrder.status)) {
       targetDate = existingOrder.delivery_date;
+      editingOrderRevision = existingOrder.last_edited_at ?? existingOrder.submitted_at ?? null;
       initialNotes = existingOrder.freeform_notes ?? "";
       // Pre-pass: an item with BOTH regular and events lines hydrates as a
       // SPLIT (events lines under prefixed event-portion keys); an item with
@@ -472,6 +474,7 @@ export default async function OrderPage({
         initialItemNotes={isEditing ? initialItemNotes : undefined}
         initialNotes={isEditing ? initialNotes : undefined}
         editingOrderId={isEditing ? editOrderId : undefined}
+        editingOrderRevision={isEditing ? editingOrderRevision : null}
         editingDropped={isEditing ? editingDropped : undefined}
         existingOrder={isEditing ? null : existingOrder}
         reorderNotice={

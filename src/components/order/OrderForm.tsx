@@ -37,6 +37,7 @@ interface OrderFormProps {
   initialItemNotes?: Record<string, string>;
   initialNotes?: string;
   editingOrderId?: string;
+  editingOrderRevision?: string | null;
   /** Edit mode: lines of the existing order that could not be placed on
    *  this form (their unit/size is no longer offered, or the item went
    *  unavailable). Saving an edit REPLACES the order's items, so these are
@@ -94,6 +95,7 @@ export interface OrderFormData {
   }[];
   freeformNotes: string;
   editingOrderId?: string;
+  editingOrderRevision?: string | null;
   /** Non-edit submission onto a date that already has a chef-editable order:
    *  the route will MERGE these lines into it. Lets the review page label the
    *  action honestly ("Add to order"). */
@@ -121,6 +123,7 @@ export function OrderForm({
   initialItemNotes = {},
   initialNotes = "",
   editingOrderId,
+  editingOrderRevision,
   editingDropped = [],
   existingOrder = null,
   reorderNotice,
@@ -441,6 +444,7 @@ export function OrderForm({
       items: orderedItems,
       freeformNotes,
       editingOrderId,
+      editingOrderRevision,
       addingToOrderId: !editingOrderId && existingOrder ? existingOrder.id : null,
       // One token per draft: minted on the first Review pass and kept across
       // Back → Review round-trips. The review page clears the draft (and so
@@ -481,13 +485,13 @@ export function OrderForm({
             <span className="font-semibold">
               You already have {existingOrder.lineCount} item{existingOrder.lineCount === 1 ? "" : "s"} on this date.
             </span>{" "}
-            Anything you submit here is added to that order.
+            Add only what is still needed. Your submission adds to that order and keeps the items other chefs already requested.
           </p>
           <Link
             href={`/order?edit=${existingOrder.id}`}
             className="flex-shrink-0 inline-flex items-center justify-center min-h-[44px] px-3 rounded-lg border border-pf-master-blue/30 bg-white text-xs font-semibold text-pf-master-blue hover:bg-pf-master-blue/[0.08] transition-colors"
           >
-            Edit order
+            Change existing order
           </Link>
         </div>
       )}
