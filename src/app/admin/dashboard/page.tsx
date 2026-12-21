@@ -1,3 +1,4 @@
+import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import Link from "next/link";
 import { activeDelay, slotTimeLabel, weeklyUpdateSendSlots } from "@/lib/weekly-update-schedule";
 import { createClient } from "@/lib/supabase/server";
@@ -269,6 +270,7 @@ export default async function AdminDashboardPage() {
 
         {orderCountError && <p role="alert" className="text-sm text-amber-800">Some order counts could not load. <Link className="underline" href="/admin/orders?view=pending">Check pending orders.</Link></p>}
         {(orderCountError || readySoonLines === null || receiptMonth === null) && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Some reminder data could not load. Refresh before relying on this list.</p>}
+        <WorkspaceGuide kind="manager" />
         <NeedsYou lines={needsYou} />
 
         {/* Off-schedule orders banner — flagged when a chef ordered for

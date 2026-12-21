@@ -1,3 +1,4 @@
+import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -141,6 +142,7 @@ export default async function ReceiverPage({ searchParams }: Props) {
           </p>
         )}
 
+        <div className="mb-4"><WorkspaceGuide kind="receiver" /></div>
         <ReceiverClient
           selectedDate={selected}
           dates={(recentDates ?? []).map((d: any) => ({

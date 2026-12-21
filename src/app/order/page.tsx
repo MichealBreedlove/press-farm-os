@@ -1,3 +1,4 @@
+import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -448,6 +449,7 @@ export default async function OrderPage({
       )}
 
       <div className="px-4 pt-4 space-y-4">
+        <WorkspaceGuide kind="chef" />
         <DeliveryWeatherBanner
           deliveryDate={deliveryDate.date}
           deliveryDateFormatted={deliveryDateFormatted}

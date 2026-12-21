@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -234,6 +235,8 @@ export function HarvestClient({
             </button>
           ))}
         </div>
+
+        <WorkspaceGuide kind={tab === "tasks" ? "tasks" : "harvest"} lang={lang} />
 
         {tab === "tasks" && (
           <FarmTasks

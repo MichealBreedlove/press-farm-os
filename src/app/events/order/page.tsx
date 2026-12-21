@@ -1,3 +1,4 @@
+import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -113,6 +114,7 @@ export default async function EventOrderPage({
         flower="marigold"
       />
       <div className="px-4 py-6 max-w-2xl mx-auto space-y-6">
+        <WorkspaceGuide kind="events" />
         <GreenhouseReadyBanner crops={readyMicrogreens} />
         <PlanterBedsBanner groups={planterBeds} />
         {deliveryDates.length === 0 ? (
