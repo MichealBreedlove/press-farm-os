@@ -41,3 +41,46 @@ jobs:
 
       - name: Unit tests
         run: npx vitest run
+
+  isolated-browser-qa:
+    name: Isolated mobile and desktop workflow QA
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --config tests/qa/playwright.config.ts
+
+  isolated-order-database-qa:
+    name: PostgreSQL concurrent chef submissions
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: pressfarm-ci-fixture
+          POSTGRES_DB: pressfarm_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pressfarm_qa"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: pressfarm-ci-fixture
+      PGDATABASE: pressfarm_qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify client
+        run: psql --version
+      - name: Run isolated database concurrency scenarios
+        run: python3 tests/qa/order-db-concurrency.py

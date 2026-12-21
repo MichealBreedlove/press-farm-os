@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReceiverLines } from "@/lib/receiver-lines";
+import { buildReceiverLines, buildKitchenReceiving, receivingDifference, receivingProgress } from "@/lib/receiver-lines";
 
 type Order = Parameters<typeof buildReceiverLines>[0][number];
 type Delivery = Parameters<typeof buildReceiverLines>[1][number];
@@ -138,5 +138,34 @@ describe("receiver quantities", () => {
       .toMatchObject([{ unit: "EA", delivered: 8, status: "ready" }]);
     expect(buildReceiverLines([order({ unit_type: null })], [delivery(8, { unit: null })]))
       .toMatchObject([{ unit: "LG", delivered: 8, status: "ready" }]);
+  });
+});
+
+
+describe("kitchen receiving overview", () => {
+  it("includes every regular and event order without crediting the same delivery twice", () => {
+    const regular = order({ id: "regular", quantity_requested: 5, quantity_fulfilled: 5 });
+    const event = order({ id: "event", quantity_requested: 3, quantity_fulfilled: 3 });
+    const result = buildKitchenReceiving([
+      { order_items: [regular], freeform_notes: "Regular note" },
+      { order_items: [event], freeform_notes: "Event note", event_date: "2026-12-20" },
+    ], { delivery_items: [delivery(8)] });
+    expect(result.lines).toMatchObject([{ dbId: "regular", delivered: 5, isEvent: false }, { dbId: "event", delivered: 3, isEvent: true }]);
+    expect(result.freeformNotes).toBe("Regular note\n\nEvent note");
+    expect(result.lines.reduce((n, line) => n + line.delivered, 0)).toBe(8);
+  });
+  it("never marks an unlogged order as short just because other orders exist", () => {
+    const pending = order({ quantity_fulfilled: null });
+    expect(buildKitchenReceiving([{ order_items: [pending] }], null).lines[0].status).toBe("pending");
+    expect(buildKitchenReceiving([{ order_items: [pending] }], { delivery_items: [] }).lines[0].status).toBe("short");
+  });
+  it("shows quantity differences without altering reconciled status or combining units", () => {
+    expect(receivingDifference({ ordered: 8, delivered: 16 })).toBe(8);
+    expect(receivingDifference({ ordered: 8, delivered: 3 })).toBe(-5);
+    expect(receivingDifference({ ordered: 0.3, delivered: 0.2 })).toBe(-0.1);
+  });
+  it("counts only persisted receipt timestamps", () => {
+    expect(receivingProgress([{ receivedAt: null }, { receivedAt: "2026-12-20T12:00:00Z" }])).toEqual({ total: 2, checked: 1, remaining: 1, percent: 50 });
+    expect(receivingProgress([])).toEqual({ total: 0, checked: 0, remaining: 0, percent: 0 });
   });
 });

@@ -1,3 +1,4 @@
+import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -73,6 +74,7 @@ export default async function FarmTasksPage({
         flower="green-leaf"
       />
       <div className="px-4 py-6 max-w-3xl mx-auto space-y-8">
+        <WorkspaceGuide kind="head" bilingual />
         <AddMyTask today={today} />
         <nav aria-label="Whose tasks" className="grid grid-cols-2 gap-2">
           {[

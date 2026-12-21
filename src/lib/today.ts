@@ -74,7 +74,7 @@ export function todayLines(i: TodayInputs): TodayLine[] {
   if (i.readySoon > 0) {
     lines.push({
       key: "ready",
-      text: `${plural(i.readySoon, "planting", "plantings")} ready to pick within a week — add to availability`,
+      text: `${plural(i.readySoon, "planting", "plantings")} with an estimated harvest start within a week — check availability`,
       href: i.nextDeliveryDate ? `/admin/availability/${i.nextDeliveryDate}` : "/admin/availability",
       tone: "normal",
     });

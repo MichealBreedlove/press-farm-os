@@ -1,3 +1,4 @@
+import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import Link from "next/link";
 import { activeDelay, slotTimeLabel, weeklyUpdateSendSlots } from "@/lib/weekly-update-schedule";
 import { createClient } from "@/lib/supabase/server";
@@ -5,14 +6,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { RefreshButton } from "./RefreshButton";
 import { WeatherWidget } from "@/components/shared/WeatherWidget";
-import { loadReadySoon } from "@/lib/planting-calendar/server";
+import { loadDashboardWork, loadDashboardHarvests } from "@/lib/dashboard-operations-server";
+import { dashboardDeliveryDays, dashboardMoney, type DashboardOrder } from "@/lib/dashboard-operations";
+import { DashboardOperations } from "@/components/admin/DashboardOperations";
 import { loadReceiptMonth, receiptsToSend } from "@/lib/receipts-server";
 import { pendingOrderDays, todayLines } from "@/lib/today";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { NeedsYou } from "@/components/admin/NeedsYou";
-import { listTodayTasks } from "@/lib/tasks/queries";
-import { TodayWidget } from "@/components/admin/tasks/TodayWidget";
-import type { FarmTask } from "@/types/database";
 import { formatCurrencyWhole, todayPacific, addDaysISO, FARM_TIMEZONE } from "@/lib/utils";
 
 // Force the page to re-render on every request so the random KPI flowers
@@ -50,19 +50,22 @@ export default async function AdminDashboardPage() {
 
   // Parallel data fetches for stats
   const [
-    submittedOrders,
+    activeOrders,
     { count: sowingsToConfirm },
     { count: chefReplies },
     { data: nextDate },
-    { data: monthDeliveries },
-    { data: monthExpenses },
+    monthDeliveriesResult,
+    monthExpensesResult,
     { data: offScheduleOrders },
     { data: weeklyUpdateSettings },
+    work,
+    readySoonLines,
+    receiptMonth,
   ] = await Promise.all([
     // One pending farm order per distinct delivery date. Receiver handoffs
     // already sent (in_progress) remain in receiving, not the pending tile.
-    fetchAllRows<{ delivery_date: string; status: string }>((lo, hi) =>
-      admin.from("orders").select("id, delivery_date, status").eq("status", "submitted")
+    fetchAllRows<DashboardOrder>((lo, hi) =>
+      (admin as any).from("orders").select("id, delivery_date, restaurant_id, status, restaurant:restaurants(name)").in("status", ["submitted", "in_progress"])
         .order("delivery_date").order("id").range(lo, hi)),
     // Recurring sowings the nightly job scheduled: they reach the Planting
     // Calendar only once Micheal says "Sowed" (or drops them with "Skipped").
@@ -75,8 +78,8 @@ export default async function AdminDashboardPage() {
       .lte("due_date", addDaysISO(today, 7)),
     admin.from("inbound_messages").select("*", { count: "exact", head: true }).eq("status", "unread"),
     admin.from("delivery_dates").select("date").gte("date", today).order("date", { ascending: true }).limit(1).single(),
-    admin.from("deliveries").select("total_value").gte("delivery_date", monthStart).lte("delivery_date", monthEnd),
-    admin.from("farm_expenses").select("amount").gte("date", monthStart).lte("date", monthEnd),
+    fetchAllRows<{ total_value: number | string | null }>((lo, hi) => admin.from("deliveries").select("id,total_value").gte("delivery_date", monthStart).lte("delivery_date", monthEnd).order("id").range(lo, hi)),
+    fetchAllRows<{ amount: number | string | null }>((lo, hi) => admin.from("farm_expenses").select("id,amount").gte("date", monthStart).lte("date", monthEnd).order("id").range(lo, hi)),
     // Off-schedule orders: any submitted order needing farm handoff whose linked
     // delivery_date has day_of_week='custom' (anything not Thu/Sat/Mon, or
     // an ad-hoc date the chef opened from the order page). Once sent to receiving
@@ -100,6 +103,9 @@ export default async function AdminDashboardPage() {
         "weekly_update_postponed_week",
         "weekly_update_send_after",
       ]),
+    loadDashboardWork(admin, today),
+    loadDashboardHarvests(admin, today),
+    loadReceiptMonth(admin, currentMonth).catch(() => null),
   ]);
 
   // Weekly Update reminder — the chef email is scheduled for Monday afternoon or later. Remind
@@ -147,48 +153,15 @@ export default async function AdminDashboardPage() {
     ? new Date(nextDeliveryDate + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })
     : null;
 
-  const monthRevenue = (monthDeliveries ?? []).reduce((s: number, d: any) => s + (d.total_value ?? 0), 0);
-  const monthExpenseTotal = (monthExpenses ?? []).reduce((s: number, e: any) => s + (e.amount ?? 0), 0);
-
-  // Receipts for the month (the tile) and what is ready to pick soon. Either
-  // read failing must not take the page down.
-  const [receiptMonth, readySoonLines] = await Promise.all([
-    loadReceiptMonth(admin, currentMonth).catch(() => null),
-    loadReadySoon(admin, today),
-  ]);
+  const monthRevenue = dashboardMoney(monthDeliveriesResult.data.map((d) => ({ amount: d.total_value })));
+  const monthExpenseTotal = dashboardMoney(monthExpensesResult.data);
   const receiptsAttached = receiptMonth ? receiptMonth.expenses.filter((e) => e.receipt_path).length : 0;
   const receiptsGoing = receiptMonth ? receiptsToSend(receiptMonth).length : 0;
   const receiptsMissing = receiptMonth ? receiptMonth.expenses.filter((e) => !e.receipt_path && e.receipt_send !== false).length : 0;
 
-  // Today's tasks for the widget. Tolerant: migration 062 may not be applied,
-  // in which case listTodayTasks returns [] and the widget shows empty-state.
-  let todayTasks: FarmTask[] = [];
-  let taskItemNames: Record<string, string> = {};
-  let taskCropNames: Record<string, string> = {};
-  try {
-    const { data: farmRow } = await admin.from("farms").select("id").limit(1).single();
-    if (farmRow?.id) {
-      todayTasks = await listTodayTasks(admin, farmRow.id);
-      const itemIds = Array.from(new Set(todayTasks.map((t) => t.item_id).filter(Boolean) as string[]));
-      const cropIds = Array.from(new Set(todayTasks.map((t) => t.microgreen_crop_id).filter(Boolean) as string[]));
-      if (itemIds.length > 0) {
-        const { data: items } = await admin.from("items").select("id, name").in("id", itemIds);
-        taskItemNames = Object.fromEntries((items ?? []).map((r: any) => [r.id, r.name]));
-      }
-      if (cropIds.length > 0) {
-        const { data: crops } = await admin
-          .from("microgreen_crops")
-          .select("id, name")
-          .in("id", cropIds);
-        taskCropNames = Object.fromEntries((crops ?? []).map((r: any) => [r.id, r.name]));
-      }
-    }
-  } catch {
-    // migration not applied — widget shows empty
-  }
-
-  const orderCountError = Boolean(submittedOrders.error);
-  const pendingOrders = pendingOrderDays(orderCountError ? [] : submittedOrders.data, today);
+  const orderCountError = Boolean(activeOrders.error);
+  const pendingOrders = pendingOrderDays(orderCountError ? [] : activeOrders.data, today);
+  const deliveryDays = orderCountError ? null : dashboardDeliveryDays(activeOrders.data);
   const pendingTotal = pendingOrders.today + pendingOrders.overdue + pendingOrders.upcoming;
   // "Needs you": only lines with something to do (src/lib/today.ts, tested).
   const needsYou = todayLines({
@@ -196,7 +169,7 @@ export default async function AdminDashboardPage() {
     pendingOrders,
     nextDeliveryDate: nextDate?.date ?? null,
     sowingsToConfirm: sowingsToConfirm ?? 0,
-    readySoon: readySoonLines.length,
+    readySoon: readySoonLines?.filter((row) => !row.planned).length ?? 0,
     chefReplies: chefReplies ?? 0,
     receipts: { going: receiptsGoing, missing: receiptsMissing, sent: Boolean(receiptMonth?.sent) },
   });
@@ -211,7 +184,9 @@ export default async function AdminDashboardPage() {
   if (nextDeliveryLabel) subtitleParts.push(`Next delivery ${nextDeliveryLabel}`);
   if (orderCountError) subtitleParts.push("Order counts unavailable");
   else if (pendingTotal > 0) subtitleParts.push(`${pendingTotal} order${pendingTotal === 1 ? "" : "s"} awaiting farm handoff`);
-  if (subtitleParts.length === 0) subtitleParts.push("All caught up");
+  if (work === null || readySoonLines === null || receiptMonth === null) subtitleParts.push("Some dashboard data unavailable");
+  else if (work.due.length) subtitleParts.push(`${work.due.length} farm tasks due`);
+  if (subtitleParts.length === 0) subtitleParts.push("Check today’s farm work below");
 
   return (
     <main className="pb-24">
@@ -264,14 +239,14 @@ export default async function AdminDashboardPage() {
                   <Link href={`/admin/deliveries?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
                     <img src={`/assets/pressfarm/flowers/${revFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
                     <p className="text-xs text-farm-muted relative">{monthName} Revenue</p>
-                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{formatCurrencyWhole(monthRevenue)}</p>
-                    <p className="text-[10px] text-farm-muted mt-1 relative">{(monthDeliveries ?? []).length} deliveries</p>
+                    <p className="text-2xl font-bold text-farm-green mt-1 relative">{monthDeliveriesResult.error ? "—" : formatCurrencyWhole(monthRevenue)}</p>
+                    <p className="text-[10px] text-farm-muted mt-1 relative">{monthDeliveriesResult.error ? "Delivery totals unavailable" : `${monthDeliveriesResult.data.length} deliveries`}</p>
                   </Link>
                   <Link href={`/admin/expenses?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
                     <img src={`/assets/pressfarm/flowers/${expFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
                     <p className="text-xs text-farm-muted relative">{monthName} Expenses</p>
-                    <p className="text-2xl font-bold text-pf-master-orange mt-1 relative">{formatCurrencyWhole(monthExpenseTotal)}</p>
-                    <p className="text-[10px] text-farm-muted mt-1 relative">{(monthExpenses ?? []).length} entries</p>
+                    <p className="text-2xl font-bold text-pf-master-orange mt-1 relative">{monthExpensesResult.error ? "—" : formatCurrencyWhole(monthExpenseTotal)}</p>
+                    <p className="text-[10px] text-farm-muted mt-1 relative">{monthExpensesResult.error ? "Expense totals unavailable" : `${monthExpensesResult.data.length} entries`}</p>
                   </Link>
                   <Link href="/admin/orders?view=pending" className="card-interactive p-4 relative overflow-hidden">
                     <img src={`/assets/pressfarm/flowers/${pendFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
@@ -282,9 +257,9 @@ export default async function AdminDashboardPage() {
                   <Link href={`/admin/expenses/receipts?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
                     <img src={`/assets/pressfarm/flowers/${labFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
                     <p className="text-xs text-farm-muted relative">{monthName} Receipts</p>
-                    <p className="text-2xl font-bold text-pf-master-violet mt-1 relative">{receiptsAttached}</p>
+                    <p className="text-2xl font-bold text-pf-master-violet mt-1 relative">{receiptMonth ? receiptsAttached : "—"}</p>
                     <p className="text-[10px] text-farm-muted mt-1 relative">
-                      {receiptMonth?.sent ? "sent to purchasing" : `attached · ${receiptsGoing} going to purchasing`}
+                      {!receiptMonth ? "Receipt totals unavailable" : receiptMonth.sent ? "sent to purchasing" : `attached · ${receiptsGoing} going to purchasing`}
                     </p>
                   </Link>
                 </>
@@ -293,15 +268,9 @@ export default async function AdminDashboardPage() {
           </div>
         </section>
 
-        {/* Today's tasks widget — operational pulse. Always visible (empty
-            state when there's nothing due). Links to /admin/tasks. */}
-        <TodayWidget
-          tasks={todayTasks}
-          itemNames={taskItemNames}
-          cropNames={taskCropNames}
-        />
-
         {orderCountError && <p role="alert" className="text-sm text-amber-800">Some order counts could not load. <Link className="underline" href="/admin/orders?view=pending">Check pending orders.</Link></p>}
+        {(orderCountError || readySoonLines === null || receiptMonth === null) && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Some reminder data could not load. Refresh before relying on this list.</p>}
+        <WorkspaceGuide kind="manager" />
         <NeedsYou lines={needsYou} />
 
         {/* Off-schedule orders banner — flagged when a chef ordered for
@@ -380,6 +349,8 @@ export default async function AdminDashboardPage() {
             </div>
           </section>
         )}
+
+        <DashboardOperations today={today} work={work} days={deliveryDays} harvests={readySoonLines} />
 
         {/* Footer signature */}
         <footer className="pt-8 text-center">

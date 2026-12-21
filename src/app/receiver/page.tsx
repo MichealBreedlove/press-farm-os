@@ -1,3 +1,4 @@
+import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -76,7 +77,7 @@ export default async function ReceiverPage({ searchParams }: Props) {
   const { data: orders } = await (admin as any)
     .from("orders")
     .select(`
-      id, restaurant_id, delivery_date, status, freeform_notes,
+      id, restaurant_id, delivery_date, status, freeform_notes, event_date,
       order_items (
         id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, picked_at,
         unit_type, size_label, color_key, variety_key, received_at,
@@ -141,6 +142,7 @@ export default async function ReceiverPage({ searchParams }: Props) {
           </p>
         )}
 
+        <div className="mb-4"><WorkspaceGuide kind="receiver" /></div>
         <ReceiverClient
           selectedDate={selected}
           dates={(recentDates ?? []).map((d: any) => ({

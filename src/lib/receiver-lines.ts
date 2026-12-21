@@ -1,4 +1,5 @@
 import { isAddedExtra } from "@/lib/delivery-origin";
+import { isEventOnlyItem } from "@/lib/order-availability";
 
 /** One restaurant, one date. The dashboard and receiver summary read the same quantities. */
 interface Item {
@@ -171,4 +172,32 @@ export function buildReceiverLines(
     }
   }
   return lines;
+}
+
+
+/** Every kitchen order for the delivery day shares its physical delivery log. */
+export function buildKitchenReceiving(
+  orders: readonly { order_items?: readonly OrderItem[] | null; freeform_notes?: string | null; event_date?: string | null }[],
+  delivery: { delivery_items?: readonly DeliveryItem[] | null } | null | undefined,
+) {
+  const orderItems = orders.flatMap((order) => order.order_items ?? []);
+  const eventIds = new Set(orders.filter((order) => order.event_date).flatMap((order) => (order.order_items ?? []).map((line) => line.id)));
+  const notes = orders.map((order) => order.freeform_notes?.trim()).filter(Boolean);
+  const lines = buildReceiverLines(orderItems, delivery?.delivery_items ?? []).map((line) => ({
+    ...line,
+    status: delivery && line.status === "pending" ? "short" as const : line.status,
+    isEvent: (line.kind === "order_item" && eventIds.has(line.dbId)) || isEventOnlyItem(line.item),
+  }));
+  return { lines, freeformNotes: notes.length ? notes.join("\n\n") : null };
+}
+
+/** A surplus on an ordered line is still ready; show the extra amount separately. */
+export function receivingDifference(line: Pick<ReceivingLine, "ordered" | "delivered">) {
+  return quantity(line.delivered - line.ordered);
+}
+
+export function receivingProgress(lines: readonly Pick<ReceivingLine, "receivedAt">[]) {
+  const total = lines.length;
+  const checked = lines.filter((line) => Boolean(line.receivedAt)).length;
+  return { total, checked, remaining: total - checked, percent: total ? Math.round(checked / total * 100) : 0 };
 }

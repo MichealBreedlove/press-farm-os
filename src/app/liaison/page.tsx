@@ -1,3 +1,4 @@
+import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import Link from "next/link";
 import { ChevronRight, ClipboardList, ListChecks, Sprout } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -72,6 +73,7 @@ export default async function LiaisonHome() {
       />
 
       <div className="px-4 py-6 max-w-3xl mx-auto space-y-6">
+        <WorkspaceGuide kind="liaison" />
         <nav aria-label="Liaison pages" className="space-y-3">
           {doors.map(({ href, Icon, title, line, sub }) => (
             <Link key={href} href={href} className="card-interactive flex items-center gap-4 p-4 min-h-[88px]">

@@ -54,3 +54,27 @@ it("shows the same quantity on the dashboard and in the receiver email data for 
     "Delivered 16 / ordered 8 LG",
   ]);
 });
+
+
+it("shows every order, event set-asides, exact differences and sign-off progress by kitchen", () => {
+  const item = { id: "crop", name: "Kale Mix", unit_type: "lg" };
+  const orderLine = (id: string, n: number, received_at: string | null) => ({
+    id, availability_items: { items: item }, quantity_requested: n,
+    quantity_fulfilled: n, unit_type: "lg", received_at,
+  });
+  const orders = [
+    { restaurant_id: "press", freeform_notes: "Regular note", order_items: [orderLine("a", 5, "2026-12-20T12:00:00Z")] },
+    { restaurant_id: "press", event_date: "2026-12-20", freeform_notes: "Event note", order_items: [orderLine("b", 3, null)] },
+  ];
+  const deliveries = [{ id: "d", restaurant_id: "press", delivery_items: [{ id: "log", items: item, unit: "lg", quantity: 8 }] }];
+  const html = renderToStaticMarkup(createElement(ReceiverClient, { selectedDate: "2026-12-20", dates: [], restaurants: [{ id: "press", name: "PRESS" }], orders, deliveries }));
+  expect(html).toContain("Choose a kitchen to check in");
+  expect(html).toContain("Regular note");
+  expect(html).toContain("Event note");
+  expect(html).toContain("For Events");
+  expect(html).toContain('aria-valuenow="50"');
+  expect(html).toContain("To verify (1)");
+  expect(html).toContain("Verify: Kale Mix, 3 LG");
+  expect(html).toContain('aria-checked="true"');
+  expect(html).toContain('aria-checked="false"');
+});
