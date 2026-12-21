@@ -1,19 +1,18 @@
 import { addDays, daysBetween } from "@/lib/forecasting/dates";
 import { sizeFromTarget } from "@/lib/planting-calendar/supply";
-import { backtest, forecastDemand, type RequestLine, type Demand } from "./demand";
+import { planDemand, type RequestLine, type Demand } from "./demand";
 import { portion, rates, WEEKS, type Supply, type Catalog, type Micro } from "./supply";
 import type { ValueReport } from "./finance";
 
 export type PlanningData = {
   today: string; kitchens: Record<string, string>; items: Catalog[]; crops: Micro[]; windows: Supply[];
   forecast: Demand[]; bookings: RequestLine[]; skipped: number;
-  score: ReturnType<typeof backtest>; value: ValueReport | null;
+  score: ReturnType<typeof planDemand>["score"]; value: ValueReport | null;
 };
 export function predictions(lines: RequestLine[], today: string) {
   return {
-    forecast: forecastDemand(lines, today, WEEKS),
+    ...planDemand(lines, today, WEEKS),
     bookings: lines.filter(l => l.day >= today && l.day < addDays(today, WEEKS * 7)),
-    score: backtest(lines, today),
   };
 }
 
@@ -21,6 +20,7 @@ export type Balance = {
   id: string; item: Catalog; unit: string; week: number; start: string; end: string;
   demand: Demand[]; bookings: RequestLine[]; need: number; booked: number;
   supply: number | null; reasons: string[]; by: string; status: "Check" | "Short" | "Extra" | "Even";
+  measured?: Supply["measured"];
 };
 
 export const keyFor = (itemId: string, unit: string) => itemId + "/" + unit;
@@ -105,7 +105,10 @@ export function balances(data: PlanningData, week: number): Balance[] {
       if (item.seasonal_months?.length && !item.seasonal_months.includes(Number(by.slice(5, 7)))) reasons.add("Outside the usual harvest months.");
       if (demand.some(d => d.variant)) reasons.add("Confirm the requested size, color or variety. Supply is for the whole crop.");
       if (item.is_archived) reasons.add("Archived item. Check the replacement before planning.");
-      rows.push({ id, item, unit, week, start, end, demand, bookings, need, booked, by, supply: total, reasons: [...reasons], status: statusFor(need, total) });
+      // Multiple locations can grow the same item. Do not prefill a site-specific
+      // rate for a mixed plan or for a different pack.
+      const measured = sources.length === 1 && sources[0].measured?.unit === unit ? sources[0].measured : undefined;
+      rows.push({ id, item, unit, week, start, end, demand, bookings, need, booked, by, supply: total, measured, reasons: [...reasons], status: statusFor(need, total) });
     }
   }
   return rows.sort((a, b) => Number(b.booked > 0) - Number(a.booked > 0) ||
@@ -131,10 +134,17 @@ export function recipe(row: Balance, crops: Micro[]): Recipe {
   const transplant = item.sow_method === "transplant";
   const lead = transplant ? (item.indoor_start_weeks ? item.indoor_start_weeks * 7 : null) : 0;
   const days = maturity && lead != null && item.sow_method ? maturity + lead : null;
-  return { method: "row ft", rate: item.yield_unit?.toLowerCase() === unit ? item.yield_per_row_ft : null,
+  const rate = item.yield_unit?.toLowerCase() === unit ? item.yield_per_row_ft : null;
+  // A pack-wide availability estimate does not prove that a culinary selection
+  // (e.g. one colour or variety) can be grown at the same rate.
+  const sameSize = row.demand.every(d => !d.variant || /^size (baby|full)$/i.test(d.variant));
+  const history = row.measured && !mixed && !rate && sameSize && row.measured.size === (baby ? "baby" : "full")
+    ? row.measured : null;
+  return { method: "row ft", rate: history?.perFoot ?? rate,
     days, harvestDays: item.harvest_window_days,
-    note: mixed ? "Check the combined growing time for baby and full-size requests." :
-      transplant ? "Include time in trays and in the ground." : "Use the total days from direct sowing to first harvest." };
+    note: (history ? "Yield is the median of " + history.plantings + " finished plantings. Check the site and variety before sowing. " : "") +
+      (mixed ? "Check the combined growing time for baby and full-size requests." :
+        transplant ? "Include time in trays and in the ground." : "Use the total days from direct sowing to first harvest.") };
 }
 
 export function sowings(first: string, unit: string, target: number, weeks: number, r: Recipe) {

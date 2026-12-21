@@ -289,6 +289,7 @@ export function HarvestClient({
             </div>
 
             <HarvestGrid
+              captureDate={date}
               lang={lang}
               openOnly={openOnly}
               onOpenOnlyChange={setOpenOnly}

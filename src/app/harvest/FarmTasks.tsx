@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { WorkAlerts } from "@/components/shared/WorkAlerts";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Check, MapPin, RotateCcw, X } from "lucide-react";
@@ -111,6 +112,7 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
 
   return (
     <div className="space-y-7">
+      <WorkAlerts rows={[...openToday,...openUpcoming]} today={today} me={meId} lang={lang} />
       <div className="grid grid-cols-2 gap-2" role="group" aria-label={t.taskShowing}>
         {(["mine", "all"] as const).map((key) => (
           <button

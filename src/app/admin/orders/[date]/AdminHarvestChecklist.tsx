@@ -50,6 +50,6 @@ export function AdminHarvestChecklist({ date, restaurants, categories, container
 
   return <>
     {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
-    <HarvestGrid restaurants={restaurants} categories={display} containers={containers} sources={sources} nothingInHarvestLabel="Not in harvest on the calendar" onToggleRow={toggle} busyRowKey={busy} openOnly={openOnly} onOpenOnlyChange={setOpenOnly} />
+    <HarvestGrid captureDate={date} restaurants={restaurants} categories={display} containers={containers} sources={sources} nothingInHarvestLabel="Not in harvest on the calendar" onToggleRow={toggle} busyRowKey={busy} openOnly={openOnly} onOpenOnlyChange={setOpenOnly} />
   </>;
 }

@@ -44,6 +44,7 @@ function DemandRow({ row: r, names, onPlan, kitchen, trial, onTrial }: {
         {([["Ordered", qty(r.booked)], ["Plan for", qty(r.need)], [valid ? "Trial harvest" : "Est. harvest", r.supply == null ? "Unknown" : qty(r.supply)]] as const)
           .map(([k,v]) => <div key={k}><dt className="text-xs text-stone-600">{k}</dt><dd className="text-base font-bold text-farm-green-dark sm:text-xl">{v}</dd></div>)}
       </dl>
+      {r.measured && r.supply != null && !valid && <p className="mb-2 text-stone-700">Harvest estimate based on {r.measured.plantings} finished plantings at this site.</p>}
       {kitchens.map(k => {
         const rows = r.demand.filter(d => d.kitchen === k);
         return <div key={k} className={"mb-2 rounded-lg p-2 " + (k === kitchen ? "bg-farm-green-light" : "bg-stone-50")}>
@@ -85,12 +86,17 @@ function HarvestPanel({ data }: { data: PlanningData }) {
   return <section className="space-y-3">
     <h2 className="text-xl font-semibold">Harvest windows</h2>
     <p>All kitchens · next 12 weeks. Check dates and amounts in the field. Each tray can be packed only once.</p>
+    <details className="rounded-xl bg-white px-4">
+      <summary className="cursor-pointer py-3 font-semibold">How to build a yield history</summary>
+      <p className="pb-4">Enter the row length and confirm each harvest amount. When a catalog yield is missing, we can use the median recorded per foot from at least three finished plantings at the same site with the same crop, variety, harvest size and pack. A checked order without a measured amount cannot establish a yield.</p>
+    </details>
     <div className="grid gap-3 sm:grid-cols-2">
       {data.windows.map((w,i) => <article key={i} className="rounded-2xl border border-stone-200 bg-white p-4">
         <div className="text-xs font-semibold uppercase tracking-wide text-farm-green-dark">{w.source}</div>
         <h3 className="mt-1 text-lg font-semibold">{w.name}</h3>
         <p className="my-1">{w.start && w.end ? day(w.start) + " – " + day(w.end) : "Window unknown"}</p>
         <p className="text-stone-600">{w.note}</p>
+        {w.measured && <p className="mt-2 text-farm-green-dark">Median of {w.measured.plantings} finished plantings · {qty(w.measured.perFoot)} {w.measured.unit.toUpperCase()} per row foot</p>}
         <p className="mt-3 font-semibold">{Object.entries(w.yields).length ? "Estimated remaining · " +
           Object.entries(w.yields).map(([u,n]) => qty(n) + " " + unitName(u)).join(" or ") : "Yield unknown"}</p>
         {w.check && <p className="mt-2 text-amber-900">{w.check}</p>}
@@ -132,7 +138,10 @@ export default function Planning({ data }: { data: PlanningData }) {
   };
   return (
     <main className="mx-auto max-w-5xl space-y-4 px-4 pb-10 pt-3 text-sm text-stone-900 [overflow-wrap:anywhere] sm:px-6">
-      <Link href="/admin/dashboard" className="inline-flex min-h-11 items-center gap-2 font-semibold text-farm-green-dark"><ArrowLeft size={17} aria-hidden /> Today</Link>
+      <div className="flex flex-wrap justify-between gap-x-4 font-semibold text-farm-green-dark">
+        <Link href="/admin/dashboard" className="inline-flex min-h-11 items-center gap-2"><ArrowLeft size={17} aria-hidden /> Today</Link>
+        <Link href="/admin/operations" prefetch={false} className="inline-flex min-h-11 items-center underline">Farm operations</Link>
+      </div>
       <header className="rounded-3xl bg-pf-master-dark-green p-5 text-white sm:p-7">
         <p className="text-xs font-semibold uppercase tracking-widest text-amber-200">Press Farm · {day(today)} · Pacific</p>
         <h1 className="my-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Farm planning</h1>
@@ -166,15 +175,22 @@ export default function Planning({ data }: { data: PlanningData }) {
             </select>
           </label>
         </div>
-        {estimate && <details className="rounded-xl border border-amber-200 bg-amber-50 px-4 text-amber-950">
-          <summary className="cursor-pointer py-3 font-semibold">Estimates only · {score.errorPct == null ? "Too little history to measure error" :
-            Math.round(score.errorPct) + "% historical error"}{score.errorPct != null && score.errorPct > 50 && " · Check with chefs"}</summary>
-          <div className="space-y-2 pb-4">
-            <p>Each kitchen, pack and variety is estimated separately. We average eight weeks of requests including quiet weeks. We need two ordering weeks and at least one in the last three.</p>
-            <p>When available, five weeks around the same time last year contribute 25%, or supply the estimate alone. Regular bookings set the minimum. Event bookings are added once.</p>
-            <p>We checked {score.samples} forecasts over four past weeks without advance orders. Error is the sum of absolute misses divided by actual demand within each pack unit, averaged across units with volume. Only recurring predictions are scored. Lower is better. Error can exceed 100%.</p>
-          </div>
-        </details>}
+        {estimate && <section className="rounded-xl border border-amber-200 bg-amber-50 px-4 pt-3 text-amber-950">
+          <p className="font-semibold">Estimates only · {score.errorPct == null ? "Too little history to measure error" :
+            Math.round(score.errorPct) + "% historical error"} · Check with chefs</p>
+          {score.requested > 0 && <p className="mt-1">Over the last four weeks, we anticipated {score.matched} of {score.requested} weekly requests by kitchen, crop, pack and selection. Quantities can differ.</p>}
+          {score.withheld[week] > 0 && <p className="mt-1">Held back {score.withheld[week]} {score.withheld[week] === 1 ? "estimate" : "estimates"} this week due to limited repeat history. All confirmed orders are still included.</p>}
+          <details>
+            <summary className="cursor-pointer py-3 font-semibold">How reliable are these estimates?</summary>
+            <div className="space-y-2 pb-4">
+              <p>We use eight weeks of requests, including shortages and quiet weeks. We limit the largest week to the second largest. We need orders in four weeks with one in the last two. Event orders count once and never repeat automatically.</p>
+              <p>With repeat orders around this time last year, that season contributes 25% and two recent ordering weeks can qualify. Beyond four weeks we require both seasons.</p>
+              <p>We tested both methods on {score.samples} weekly cases without advance bookings. This includes missed requests and forecasts for quiet weeks. We compare the next week only. Error can exceed 100%.</p>
+              {score.baselinePct != null && <p>Previous method on those same cases · {Math.round(score.baselinePct)}% error. Lower is better. We divide absolute errors by requested volume for each pack unit, then average across units.</p>}
+              {score.silentUnits > 0 && <p>Pack units with no requests have no percentage score. They had {score.silentPredictions} false alarms with this method and {score.silentBaseline} with the previous one.</p>}
+            </div>
+          </details>
+        </section>}
       </>}
       {tab === "Demand" && <>
         <div className="flex flex-wrap items-baseline justify-between gap-2">

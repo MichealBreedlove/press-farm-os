@@ -32,7 +32,7 @@ export async function GET() {
   if (!auth.ok) return auth.response;
 
   const admin = createAdminClient();
-  const { data } = await admin.from("farm_settings").select("key, value");
+  const { data } = await admin.from("farm_settings").select("key, value").in("key", Array.from(SETTINGS_KEYS));
   const settings: Record<string, string | null> = {};
   for (const row of data ?? []) settings[row.key] = row.value;
   return NextResponse.json({ data: settings });
