@@ -49,10 +49,7 @@ export function AdminHarvestChecklist({ date, restaurants, categories, container
   }
 
   return <>
-    <div className="print:hidden flex items-center gap-2" role="group" aria-label="Show harvest items">
-      {([false, true] as const).map(value => <button key={String(value)} type="button" aria-pressed={openOnly === value} onClick={() => setOpenOnly(value)} className={`min-h-[44px] rounded-lg px-4 font-semibold border ${openOnly === value ? "bg-farm-green text-white border-farm-green" : "bg-white text-farm-dark border-farm-dark/15"}`}>{value ? "To do" : "All items"}</button>)}
-    </div>
     {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
-    <HarvestGrid restaurants={restaurants} categories={display} containers={containers} sources={sources} nothingInHarvestLabel="Not in harvest on the calendar" onToggleRow={toggle} busyRowKey={busy} openOnly={openOnly} />
+    <HarvestGrid restaurants={restaurants} categories={display} containers={containers} sources={sources} nothingInHarvestLabel="Not in harvest on the calendar" onToggleRow={toggle} busyRowKey={busy} openOnly={openOnly} onOpenOnlyChange={setOpenOnly} />
   </>;
 }

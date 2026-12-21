@@ -59,6 +59,14 @@ export function overlayHarvestPicks(row: HarvestGridRow, overrides: Record<strin
   return { ...row, lineStates, resolvedLineCount: lineStates.filter(line => line.picked || line.shorted).length };
 }
 
+/** Search only the displayed crop/variant/location; never alter the order allocations. */
+export function harvestMatchesSearch(row: HarvestGridRow, query: string, extra: string[] = []): boolean {
+  const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const words = fold(query).trim().split(/\s+/).filter(Boolean);
+  const haystack = fold([row.name, row.sizeLabel, row.varietyKey, row.colorKey, row.unit, ...extra].filter(Boolean).join(" "));
+  return words.every(word => haystack.includes(word));
+}
+
 /** Mark only open, non-shorted lines, while preserving actual shortages. */
 export function applyHarvestPick(row: HarvestGridRow, picked: boolean): HarvestGridRow {
   if (!row.lineStates) return { ...row, resolvedLineCount: picked ? row.lineIds.length : 0 };

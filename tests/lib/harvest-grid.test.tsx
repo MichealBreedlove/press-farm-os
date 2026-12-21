@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HarvestGrid } from "@/app/admin/orders/[date]/HarvestGrid";
-import { applyHarvestPick, harvestEditableIds, harvestRestaurantPortion, overlayHarvestPicks, isRowHarvested, isRowResolved, type HarvestGridRow } from "@/lib/harvest";
+import { harvestMatchesSearch, applyHarvestPick, harvestEditableIds, harvestRestaurantPortion, overlayHarvestPicks, isRowHarvested, isRowResolved, type HarvestGridRow } from "@/lib/harvest";
 
 const restaurants = [{ id: "press", name: "PRESS" }, { id: "us", name: "Understudy" }];
 const row: HarvestGridRow = {
@@ -99,5 +99,24 @@ describe("compact harvest checklist", () => {
     expect(isRowResolved(all)).toBe(true);
     expect(isRowHarvested(all)).toBe(true);
     expect(isRowHarvested(overlayHarvestPicks(all, { one: false }))).toBe(false);
+  });
+});
+
+describe("easy harvest navigation", () => {
+  it("finds crop variants, units and locations case-insensitively", () => {
+    expect(harvestMatchesSearch(row, "CHOCOLATE mint")).toBe(true);
+    expect(harvestMatchesSearch(row, "mint FIELD A", ["Field A"])).toBe(true);
+    expect(harvestMatchesSearch(row, "mint field z", ["Field A"])).toBe(false);
+    expect(harvestMatchesSearch({ ...row, name: "Cilantro" }, "mint")).toBe(false);
+    expect(harvestMatchesSearch({ ...row, name: "Limón" }, "limon")).toBe(true);
+  });
+  it("shows concise instructions, real filters and a visible result count", () => {
+    const html = render({ onToggleRow: () => {}, onOpenOnlyChange: () => {} });
+    expect(html).toContain("Large checkbox:");
+    expect(html).toContain("Kitchen checkbox:");
+    expect(html).toContain("Search crop or variety");
+    expect(html).toContain("All categories");
+    expect(html).toContain("Showing");
+    expect(html).toContain("TOTAL");
   });
 });
