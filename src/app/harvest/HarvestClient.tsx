@@ -141,12 +141,14 @@ export function HarvestClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ date, line_ids: ids, picked: next }),
       });
-      if (!res.ok) { router.refresh(); throw new Error(); }
+      if (!res.ok) throw new Error();
       const result = await res.json();
-      if (result.updated !== ids.length) { router.refresh(); throw new Error(); }
+      if (result.updated !== ids.length || result.picked !== next) throw new Error();
       setOverrides((o) => ({ ...o, ...Object.fromEntries(ids.map(id => [id, next])) }));
       router.refresh();
     } catch {
+      // A lost response may have committed the pick. Reload before retrying.
+      router.refresh();
       setToggleError(t.updateFailed);
     } finally {
       harvestLock.current = false;

@@ -270,12 +270,14 @@ function RestaurantSection({ block }: { block: RestaurantBlock }) {
       const json = await res.json();
       if (!res.ok) {
         setCloseError(json.error ?? "Close failed");
+        startRefresh(() => router.refresh());
         return;
       }
       setConfirmClose(false);
       startRefresh(() => router.refresh());
-    } catch (err: any) {
-      setCloseError(err?.message ?? "Network error");
+    } catch {
+      setCloseError("Could not confirm close-out. Refreshing; check the delivery before trying again.");
+      startRefresh(() => router.refresh());
     } finally {
       writeLock.current = false;
       setClosing(false);

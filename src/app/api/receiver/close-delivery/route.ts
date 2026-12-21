@@ -3,16 +3,13 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireRole } from "@/lib/api-auth";
-import { todayPacific } from "@/lib/utils";
+import { addDaysISO, todayPacific } from "@/lib/utils";
 
 /** Receiver dashboard date-picker window: ±7 days around farm-local today. */
 function withinReceiverWindow(deliveryDate: string | null | undefined): boolean {
   if (!deliveryDate) return false;
   const today = todayPacific();
-  const t = new Date(today + "T12:00:00").getTime();
-  const d = new Date(deliveryDate + "T12:00:00").getTime();
-  if (!Number.isFinite(d)) return false;
-  return Math.abs(d - t) <= 7 * 86400000;
+  return deliveryDate >= addDaysISO(today, -7) && deliveryDate <= addDaysISO(today, 7);
 }
 
 /**
@@ -37,8 +34,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const deliveryId = (body.delivery_id ?? "").trim();
-  const closedByName = (body.closed_by_name ?? "").trim();
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  const deliveryId = typeof body.delivery_id === "string" ? body.delivery_id.trim() : "";
+  const closedByName = typeof body.closed_by_name === "string" ? body.closed_by_name.trim() : "";
 
   if (!deliveryId) {
     return NextResponse.json({ error: "delivery_id required" }, { status: 400 });
