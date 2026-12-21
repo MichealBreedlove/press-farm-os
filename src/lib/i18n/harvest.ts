@@ -78,6 +78,22 @@ export interface HarvestStrings {
   taskEveryone: string;
   taskAnyone: string;
   taskShowing: string;
+  taskStartHere: string;
+  taskDueNow: string;
+  taskTeamFinished: string;
+  taskUrgentFirst: string;
+  taskOtherOverdue: string;
+  taskRemainingToday: string;
+  taskWhere: string;
+  taskWhereUnknown: string;
+  taskWho: string;
+  taskInstructions: string;
+  taskEarlyQuestion: string;
+  taskConfirmEarly: string;
+  taskSaved: string;
+  taskListChanged: string;
+  taskSaving: string;
+  taskReopened: string;
   taskStep: (n: number, of: number) => string;
 }
 
@@ -170,6 +186,22 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     taskEveryone: "Everyone's",
     taskAnyone: "Anyone",
     taskShowing: "Whose tasks",
+    taskStartHere: "Start here",
+    taskDueNow: "Due now",
+    taskTeamFinished: "Team finished (7 days)",
+    taskUrgentFirst: "Urgent · do first",
+    taskOtherOverdue: "Other overdue tasks",
+    taskRemainingToday: "Remaining tasks",
+    taskWhere: "Where",
+    taskWhereUnknown: "Location not listed — ask your lead",
+    taskWho: "Assigned to",
+    taskInstructions: "Instructions",
+    taskEarlyQuestion: "This task is scheduled for a later date. Has the work really been done?",
+    taskConfirmEarly: "Yes, mark finished",
+    taskSaved: "Task saved",
+    taskListChanged: "The task status changed. Refreshing the list; check the result before trying again.",
+    taskSaving: "Saving…",
+    taskReopened: "Task reopened",
     taskStep: (n, of) => `Step ${n} of ${of}`,
   },
   es: {
@@ -267,6 +299,22 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     taskEveryone: "De todos",
     taskAnyone: "Cualquiera",
     taskShowing: "Tareas de quién",
+    taskStartHere: "Empiece aquí",
+    taskDueNow: "Pendientes ahora",
+    taskTeamFinished: "Terminadas por el equipo (7 días)",
+    taskUrgentFirst: "Urgentes · haga primero",
+    taskOtherOverdue: "Otras tareas atrasadas",
+    taskRemainingToday: "Tareas restantes",
+    taskWhere: "Dónde",
+    taskWhereUnknown: "Lugar no indicado — pregunte al encargado",
+    taskWho: "Asignada a",
+    taskInstructions: "Instrucciones",
+    taskEarlyQuestion: "Esta tarea está programada para otra fecha. ¿De verdad ya se terminó?",
+    taskConfirmEarly: "Sí, marcar terminada",
+    taskSaved: "Tarea guardada",
+    taskListChanged: "El estado de la tarea cambió. Se está actualizando la lista; revise el resultado antes de intentarlo de nuevo.",
+    taskSaving: "Guardando…",
+    taskReopened: "Tarea reabierta",
     taskStep: (n, of) => `Paso ${n} de ${of}`,
   },
 };

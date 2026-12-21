@@ -3,7 +3,8 @@ import { CheckCircle2 } from "lucide-react";
 import type { BoardTask, TaskBoard } from "@/lib/tasks/board";
 import { TASK_TYPE_ICONS, TASK_TYPE_LABELS } from "@/lib/tasks/constants";
 import { localizeTaskDescription, localizeTaskTitle } from "@/lib/tasks/localize";
-import { formatDeliveryDate } from "@/lib/utils";
+import { groupWorkday } from "@/lib/tasks/workday";
+import { todayPacific, formatDeliveryDate } from "@/lib/utils";
 import { ANYONE_LABEL, summarizeWorkload } from "@/lib/tasks/assign";
 import { formatLocation } from "@/lib/tasks/location";
 import { TaskActionButton } from "./TaskActionButton";
@@ -33,11 +34,25 @@ export function TaskBoardView({
   canComplete?: boolean;
 }) {
   const workload = whoHasWhat ? summarizeWorkload(board.todo, board.upcoming) : [];
+  const queues = groupWorkday(board.todo, today);
   const byDate = new Map<string, BoardTask[]>();
   for (const t of board.upcoming) byDate.set(t.due_date, [...(byDate.get(t.due_date) ?? []), t]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
+      <nav aria-label="Task sections" className="grid grid-cols-3 gap-2 rounded-2xl bg-farm-dark p-2 text-white">
+        {[
+          { href: "#board-todo", count: board.todo.length, label: "Due now", es: "Pendientes" },
+          { href: "#board-upcoming", count: board.upcoming.length, label: "Coming up", es: "Próximas" },
+          { href: "#board-done", count: board.done.length, label: "Finished", es: "Terminadas" },
+        ].map((link) => (
+          <a key={link.href} href={link.href} className="min-h-[68px] rounded-xl p-2 text-center hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white">
+            <span className="block text-2xl font-bold tabular-nums">{link.count}</span>
+            <span className="block text-xs">{link.label}</span>
+            {bilingual && <span lang="es" className="block text-xs text-white/80">{link.es}</span>}
+          </a>
+        ))}
+      </nav>
       {whoHasWhat && workload.length > 0 && (
         <section aria-labelledby="board-who" className="card p-4">
           <h2 id="board-who" className="section-eyebrow text-farm-muted mb-2">Who has what</h2>
@@ -61,11 +76,18 @@ export function TaskBoardView({
         {board.todo.length === 0 ? (
           <p className="card p-4 text-sm text-farm-muted">Nothing waiting right now — everything due is finished.</p>
         ) : (
-          <ul className="space-y-3">
-            {board.todo.map((t) => (
-              <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} />
+          <div className="space-y-4">
+            {[
+              { rows: queues.urgent, title: "Urgent · do first", es: "Urgentes · haga primero" },
+              { rows: queues.overdue, title: "Other overdue tasks", es: "Otras tareas atrasadas" },
+              { rows: queues.due, title: "Remaining tasks", es: "Tareas restantes" },
+            ].filter((group) => group.rows.length > 0).map((group) => (
+              <div key={group.title}>
+                <h3 className="text-sm font-bold text-farm-dark mb-2">{group.title} · {group.rows.length}{bilingual && <span lang="es" className="block font-normal text-farm-muted">{group.es}</span>}</h3>
+                <ul className="space-y-3">{group.rows.map((t) => <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} />)}</ul>
+              </div>
             ))}
-          </ul>
+          </div>
         )}
       </section>
 
@@ -130,6 +152,8 @@ function TaskRow({
   const en = { title: localizeTaskTitle(task, "en"), description: localizeTaskDescription(task, "en") };
   const es = { title: localizeTaskTitle(task, "es"), description: localizeTaskDescription(task, "es") };
   const overdue = !done && task.due_date < today;
+  const location = formatLocation(task);
+  const locationEs = formatLocation(task, "es");
   const meta = [
     TASK_TYPE_LABELS[task.type],
     task.subject,
@@ -156,25 +180,22 @@ function TaskRow({
               {es.title}
             </p>
           )}
-          {!done && formatLocation(task) && (
-            <p className="text-sm font-medium text-farm-green mt-1">
-              {formatLocation(task)}
-              {bilingual && formatLocation(task, "es") !== formatLocation(task) && (
-                <span lang="es" className="text-pf-master-blue font-normal"> · {formatLocation(task, "es")}</span>
-              )}
-            </p>
+          {!done && (
+            <div className="mt-2 rounded-lg bg-farm-cream p-2.5 text-sm space-y-1">
+              <p><strong>Where{bilingual ? " / Dónde" : ""}:</strong> {location ?? "Location not listed — ask your lead"}
+                {bilingual && locationEs !== location && <span lang="es" className="block text-pf-master-blue">{locationEs}</span>}
+                {bilingual && !location && <span lang="es" className="block text-pf-master-blue">Lugar no indicado — pregunte al encargado</span>}
+              </p>
+              <p><strong>Assigned to{bilingual ? " / Asignada a" : ""}:</strong> {task.assignee_names.length > 0 ? task.assignee_names.join(", ") : bilingual ? "Anyone / Cualquiera" : ANYONE_LABEL}</p>
+              <p><strong>Due{bilingual ? " / Fecha" : ""}:</strong> {formatDeliveryDate(task.due_date)}</p>
+            </div>
           )}
           <p className="text-xs text-farm-muted mt-1">{meta.join(" · ")}</p>
 
           <div className="flex flex-wrap gap-1.5 mt-1.5">
-            {!done && (
-              <span className="badge-blue text-[11px] px-2 py-0.5 rounded">
-                {task.assignee_names.length > 0 ? task.assignee_names.join(", ") : ANYONE_LABEL}
-              </span>
-            )}
             {done ? (
               <span className="badge-green text-[11px] px-2 py-0.5 rounded">
-                Finished {task.completed_at ? formatDeliveryDate(task.completed_at.slice(0, 10)) : ""}
+                Finished {task.completed_at ? formatDeliveryDate(todayPacific(new Date(task.completed_at))) : ""}
                 {task.completed_by_name ? ` · ${task.completed_by_name}` : ""}
               </span>
             ) : overdue ? (
@@ -190,7 +211,7 @@ function TaskRow({
           </div>
 
           {!done && en.description && (
-            <p className="text-sm text-farm-dark/90 whitespace-pre-wrap leading-relaxed mt-2">{en.description}</p>
+            <div className="mt-3"><p className="font-semibold text-sm">Instructions{bilingual ? " / Instrucciones" : ""}</p><p className="text-base text-farm-dark/90 whitespace-pre-wrap leading-relaxed mt-1">{en.description}</p></div>
           )}
           {!done && bilingual && es.description && es.description !== en.description && (
             <p lang="es" className="text-sm text-pf-master-blue whitespace-pre-wrap leading-relaxed mt-1.5">
@@ -215,7 +236,7 @@ function TaskRow({
               ))}
             </ul>
           )}
-          {canComplete && <TaskActionButton taskId={task.id} action={done ? "reopen" : "complete"} />}
+          {canComplete && <TaskActionButton taskId={task.id} action={done ? "reopen" : "complete"} dueDate={task.due_date} today={today} bilingual={bilingual} />}
         </div>
       </div>
     </li>
