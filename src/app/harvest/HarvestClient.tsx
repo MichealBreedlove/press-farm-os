@@ -12,7 +12,7 @@ import { HarvestGrid } from "@/app/admin/orders/[date]/HarvestGrid";
 import {
   harvestRowKey,
   harvestEditableIds,
-  applyHarvestPick,
+  overlayHarvestPicks,
   type HarvestGridRow,
   type HarvestGridCategory,
   type HarvestGridContainer,
@@ -141,7 +141,7 @@ export function HarvestClient({
       if (!res.ok) { router.refresh(); throw new Error(); }
       const result = await res.json();
       if (result.updated !== ids.length) { router.refresh(); throw new Error(); }
-      setOverrides((o) => ({ ...o, [key]: next }));
+      setOverrides((o) => ({ ...o, ...Object.fromEntries(ids.map(id => [id, next])) }));
       router.refresh();
     } catch {
       setToggleError(t.updateFailed);
@@ -159,11 +159,7 @@ export function HarvestClient({
   // Apply optimistic overrides on top of the server-provided rows.
   const displayCategories: HarvestGridCategory[] = categories.map((c) => ({
     ...c,
-    rows: c.rows.map((row) => {
-      const ov = overrides[harvestRowKey(row)];
-      if (ov === undefined) return row;
-      return applyHarvestPick(row, ov);
-    }),
+    rows: c.rows.map(row => overlayHarvestPicks(row, overrides)),
   }));
 
 

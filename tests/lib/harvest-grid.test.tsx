@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HarvestGrid } from "@/app/admin/orders/[date]/HarvestGrid";
-import { applyHarvestPick, harvestEditableIds, isRowHarvested, isRowResolved, type HarvestGridRow } from "@/lib/harvest";
+import { applyHarvestPick, harvestEditableIds, harvestRestaurantPortion, overlayHarvestPicks, isRowHarvested, isRowResolved, type HarvestGridRow } from "@/lib/harvest";
 
 const restaurants = [{ id: "press", name: "PRESS" }, { id: "us", name: "Understudy" }];
 const row: HarvestGridRow = {
@@ -76,5 +76,28 @@ describe("harvest checkbox state", () => {
     expect(isRowResolved(shortage)).toBe(true);
     expect(isRowHarvested(shortage)).toBe(false);
     expect(render({ categories: [{ key: "herbs_leaves", rows: [shortage] }], onToggleRow: () => {} })).not.toContain('role="checkbox"');
+  });
+});
+
+describe("compact harvest checklist", () => {
+  it("lets the crop and each kitchen portion be checked independently", () => {
+    const allocated = { ...row, lineStates: [
+      { id: "one", restaurantId: "press", picked: false, shorted: false, editable: true },
+      { id: "two", restaurantId: "us", picked: false, shorted: false, editable: true },
+    ] };
+    const press = harvestRestaurantPortion(allocated, "press")!;
+    expect(harvestEditableIds(press)).toEqual(["one"]);
+    const first = overlayHarvestPicks(allocated, { one: true });
+    expect(isRowHarvested(harvestRestaurantPortion(first, "press")!)).toBe(true);
+    expect(isRowHarvested(harvestRestaurantPortion(first, "us")!)).toBe(false);
+    expect(isRowResolved(first)).toBe(false);
+    const html = render({ categories: [{ key: "herbs_leaves", rows: [first] }], onToggleRow: () => {} });
+    expect(html).toContain('aria-checked="mixed"');
+    expect(html).toContain("Mark not harvested: Mint, PRESS, 5 Large to-go");
+    expect(html).toContain("Mark harvested: Mint, Understudy, 3 Large to-go");
+    const all = overlayHarvestPicks(first, { two: true });
+    expect(isRowResolved(all)).toBe(true);
+    expect(isRowHarvested(all)).toBe(true);
+    expect(isRowHarvested(overlayHarvestPicks(all, { one: false }))).toBe(false);
   });
 });
