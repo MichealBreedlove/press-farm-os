@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import { formatQty, cn } from "@/lib/utils";
 import { laneStyle } from "@/lib/lanes";
 import { CATEGORY_LABELS, UNIT_LABELS } from "@/lib/constants";
@@ -8,11 +11,12 @@ import {
   isRowHarvested,
   harvestEditableIds,
   harvestRestaurantPortion,
+  harvestMatchesSearch,
   type HarvestGridRow,
   type HarvestGridCategory,
   type HarvestGridContainer,
 } from "@/lib/harvest";
-import { Check, MapPin } from "lucide-react";
+import { Check, MapPin, Search, ChevronDown } from "lucide-react";
 
 export type { HarvestGridRow, HarvestGridCategory, HarvestGridContainer };
 
@@ -40,7 +44,7 @@ const UNIT_NAMES: Record<"en" | "es", Record<string, string>> = {
 /** Same consolidated rows and mutations; a field-friendly screen and a separate paper pick sheet. */
 export function HarvestGrid({
   restaurants, categories, labels, onToggleRow, busyRowKey,
-  sources, nothingInHarvestLabel, lang = "en", openOnly = false,
+  sources, nothingInHarvestLabel, lang = "en", openOnly = false, onOpenOnlyChange,
 }: {
   restaurants: { id: string; name: string }[];
   categories: HarvestGridCategory[];
@@ -52,8 +56,12 @@ export function HarvestGrid({
   nothingInHarvestLabel?: string;
   lang?: "en" | "es";
   openOnly?: boolean;
+  onOpenOnlyChange?: (value: boolean) => void;
 }) {
   const t = COPY[lang];
+  const es = lang === "es";
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
   const rows = categories.flatMap(c => c.rows);
   const counts = new Map<string, number>();
   for (const row of rows) counts.set(row.unit, (counts.get(row.unit) ?? 0) + row.total);
@@ -65,45 +73,66 @@ export function HarvestGrid({
   const rowDetails = (row: HarvestGridRow, key: string) =>
     [row.sizeLabel ? formatSizeLabel(row.sizeLabel, key) : null, row.varietyKey, row.colorKey].filter(Boolean).join(" / ");
 
+  const filtered = categories.map(group => ({ ...group, rows: group.rows.filter(row =>
+    (category === "all" || category === group.key) &&
+    (!openOnly || !isRowResolved(row)) &&
+    harvestMatchesSearch(row, query, [unitName(row.unit), categoryName(group.key), ...(sources?.[row.itemId]?.where ?? [])])
+  ) })).filter(group => group.rows.length);
+  const shown = filtered.reduce((n, group) => n + group.rows.length, 0);
+  const resetFilters = () => { setQuery(""); setCategory("all"); onOpenOnlyChange?.(false); };
+
   return (
     <section className="space-y-5">
       <div className="print:hidden space-y-5">
-        <section className="rounded-2xl bg-farm-green text-white p-5 sm:p-6 shadow-sm" aria-label={t.overview}>
-          <div className="flex justify-between items-start gap-4">
+        <section className="rounded-xl bg-farm-green text-white p-4 shadow-sm" aria-label={t.overview}>
+          <div className="flex items-center justify-between gap-2" aria-live="polite">
             <div>
-              <h2 className="text-sm font-semibold text-white/85">{t.overview}</h2>
-              <p className="text-4xl font-bold tabular-nums mt-2">{done}<span className="text-xl font-medium text-white/70"> / {rows.length}</span></p>
-              <p className="text-sm text-white/85">{t.accounted}</p>
+              <p className="text-sm font-semibold">{t.overview}</p>
+              <p className="text-2xl font-bold tabular-nums">{done} / {rows.length} <span className="text-sm font-medium">{t.accounted}</span></p>
             </div>
-            <div className="rounded-xl bg-white/10 px-4 py-3 text-right">
-              <p className="text-3xl font-bold tabular-nums">{rows.length - done}</p>
-              <p className="text-sm text-white/85">{t.remaining}</p>
-            </div>
+            <div className="text-right"><p className="text-2xl font-bold tabular-nums">{rows.length - done}</p><p className="text-sm font-medium">{t.remaining}</p></div>
           </div>
-          <div className="mt-4 h-2.5 bg-white/20 rounded-full overflow-hidden" role="progressbar" aria-label={t.overview} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
-            <div className="h-full bg-white rounded-full transition-all" style={{ width: `${percent}%` }} />
+          <div className="mt-2 h-2 bg-white/20 rounded-full overflow-hidden" role="progressbar" aria-label={t.overview} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+            <div className="h-full bg-white rounded-full transition-all" style={{ width: `${percent}%` }}/>
           </div>
-          <p className="mt-3 text-xs text-white/85">{t.note}</p>
+          <p className="mt-2 text-xs text-white/90">{t.note}</p>
         </section>
-
+        {onToggleRow && <div className="rounded-xl border border-farm-green/20 bg-farm-green/5 px-3 py-3 text-sm text-farm-dark space-y-1">
+          <p><strong>{es ? "Casilla grande:" : "Large checkbox:"}</strong> {es ? "Marca toda la cantidad del cultivo." : "Check off the entire crop quantity."}</p>
+          <p><strong>{es ? "Casilla de cocina:" : "Kitchen checkbox:"}</strong> {es ? "Marca solo la porción de esa cocina." : "Check off only that kitchen's portion."}</p>
+          <p className="text-farm-muted text-xs">{es ? "Toca de nuevo para desmarcar. Usa Todos para recuperar un cultivo marcado." : "Tap again to undo. Switch to All items to find a completed crop."}</p>
+        </div>}
         {containers.length > 0 && (
-          <section className="card p-4 sm:p-5">
-            <h2 className="text-base font-semibold text-farm-dark mb-3">{t.units}</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {containers.map(({ unit, count }) => (
-                <div key={unit} className="rounded-xl bg-farm-cream/60 p-3 border border-farm-dark/5">
-                  <p className="text-2xl font-bold tabular-nums text-farm-green">{formatQty(count)}</p>
-                  <p className="text-sm text-farm-dark">{unitName(unit)}</p>
-                </div>
-              ))}
+          <details className="card px-3 py-2">
+            <summary className="min-h-[44px] flex items-center justify-between gap-2 font-semibold text-farm-dark cursor-pointer">{t.units}<ChevronDown size={18} aria-hidden="true"/></summary>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pb-2">
+              {containers.map(({ unit, count }) => <div key={unit} className="rounded-lg bg-farm-cream/60 p-2 border border-farm-dark/5"><p className="text-xl font-bold tabular-nums text-farm-green">{formatQty(count)}</p><p className="text-sm text-farm-dark">{unitName(unit)}</p></div>)}
             </div>
-          </section>
+          </details>
         )}
-
-        {openOnly && done === rows.length && <p className="card p-5 text-center font-medium text-farm-green">{t.nothing}</p>}
-        {categories.map(({ key, rows: group }) => {
-          const visible = openOnly ? group.filter(row => !isRowResolved(row)) : group;
-          if (!visible.length) return null;
+        <section className="rounded-xl border border-farm-dark/15 bg-white p-3 space-y-2" aria-label={es ? "Buscar cosechas" : "Find harvest items"}>
+          {onOpenOnlyChange && <div role="group" aria-label={es ? "Mostrar cultivos" : "Show harvest items"} className="grid grid-cols-2 gap-1 rounded-lg bg-farm-cream/60 p-1">
+            {([false, true] as const).map(value => <button key={String(value)} type="button" aria-pressed={openOnly === value} onClick={() => onOpenOnlyChange(value)} className={cn("min-h-[44px] rounded-md px-2 text-sm font-semibold", openOnly === value ? "bg-farm-green text-white" : "text-farm-dark")}>{value ? (es ? "Pendientes" : "To do") : (es ? "Todos" : "All items")}</button>)}
+          </div>}
+          <label className="flex items-center gap-2 min-h-[44px] rounded-lg border border-farm-dark/20 px-3 focus-within:ring-2 focus-within:ring-farm-green">
+            <Search size={18} className="shrink-0 text-farm-muted" aria-hidden="true"/>
+            <input type="search" value={query} onChange={event => setQuery(event.target.value)} className="w-full min-w-0 bg-transparent py-2 text-base text-farm-dark placeholder:text-farm-muted focus:outline-none" placeholder={es ? "Buscar cultivo o variedad" : "Search crop or variety"} aria-label={es ? "Buscar cultivo o variedad" : "Search crop or variety"}/>
+          </label>
+          <label className="flex items-center gap-2 text-sm font-semibold text-farm-dark">
+            {es ? "Categoría" : "Category"}
+            <select value={category} onChange={event => setCategory(event.target.value)} className="min-h-[44px] flex-1 min-w-0 rounded-lg border border-farm-dark/20 bg-white px-2 text-base">
+              <option value="all">{es ? "Todas las categorías" : "All categories"}</option>
+              {categories.map(group => <option key={group.key} value={group.key}>{categoryName(group.key)}</option>)}
+            </select>
+          </label>
+          <div className="flex items-center justify-between gap-2">
+            <p aria-live="polite" className="text-xs font-medium text-farm-muted">{es ? "Mostrando" : "Showing"} {shown} / {rows.length}</p>
+            {(query || category !== "all" || (openOnly && onOpenOnlyChange)) && <button type="button" onClick={resetFilters} className="min-h-[44px] px-2 text-sm font-semibold text-farm-green underline">{es ? "Limpiar filtros" : "Clear filters"}</button>}
+          </div>
+        </section>
+        {shown === 0 && <p className="card p-5 text-center font-medium text-farm-green">{openOnly && done === rows.length ? t.nothing : es ? "No hay cultivos que coincidan. Limpia los filtros." : "No matching crops. Clear the filters to see all items."}</p>}
+        {filtered.map(({ key, rows: visible }) => {
+          const group = categories.find(c => c.key === key)?.rows ?? visible;
           return (
             <section key={key} className="space-y-2">
               <div className="flex items-center justify-between gap-3 border-b border-farm-dark/15 pb-2">
@@ -121,7 +150,8 @@ export function HarvestGrid({
                   const source = sources?.[row.itemId];
                   const partial = !resolved && row.resolvedLineCount > 0;
                   const canToggle = Boolean(onToggleRow && editableIds.length);
-                  const status = saving ? t.saving : harvested ? t.harvested : resolved ? t.complete : partial ? t.partial : "";
+                  const hasShortage = row.lineStates?.some(line => line.shorted);
+                  const status = saving ? t.saving : harvested ? t.harvested : resolved ? t.complete : partial ? t.partial : t.notHarvested;
                   const header = <>
                     {canToggle && (
                       <span className={cn("w-7 h-7 rounded-md border-2 flex items-center justify-center shrink-0", harvested ? "bg-farm-green border-farm-green text-white" : partial ? "border-farm-green text-farm-green" : "border-farm-dark/40")} aria-hidden="true">{harvested ? <Check size={19}/> : partial ? <span className="w-3 h-0.5 bg-current rounded"/> : null}</span>
@@ -130,9 +160,11 @@ export function HarvestGrid({
                       <span className={cn("block text-base font-bold text-farm-dark break-words leading-tight", harvested && "line-through")}>{row.name}</span>
                       {details && <span className="block text-xs text-farm-muted break-words mt-0.5">{details}</span>}
                       {source && source.where.length > 0 && <span className="flex items-start gap-1 text-xs text-farm-green mt-0.5"><MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true"/>{source.where.join("; ")}</span>}
-                      {status && <span className="block text-xs font-medium text-farm-green mt-0.5">{status}</span>}
+                      <span className={cn("block text-xs font-medium mt-0.5", harvested ? "text-farm-green" : "text-farm-muted")}>{status}</span>
+                      {hasShortage && <span className="block text-xs font-semibold text-amber-900 mt-0.5">{es ? "Faltante registrado" : "Shortage recorded"}</span>}
                     </span>
                     <span className="shrink-0 text-right text-farm-green">
+                      <span className="block text-xs font-semibold">{"TOTAL"}</span>
                       <span className="block text-xl font-bold tabular-nums leading-tight" aria-label={t.total}>{formatQty(row.total)}</span>
                       <span className="block text-xs font-medium">{unitName(row.unit)}</span>
                     </span>
@@ -150,15 +182,17 @@ export function HarvestGrid({
                         {restaurants.filter(r => (row.qtyByRestaurant[r.id] ?? 0) > 0).map(r => {
                           const portion = harvestRestaurantPortion(row, r.id);
                           const portionChecked = portion ? isRowHarvested(portion) : false;
+                          const portionPartial = Boolean(portion && !isRowResolved(portion) && portion.resolvedLineCount > 0);
+                          const portionShorted = portion?.lineStates?.some(line => line.shorted);
                           const portionEditable = Boolean(onToggleRow && portion && harvestEditableIds(portion).length);
                           const contents = <>
-                            {portionEditable && <span aria-hidden="true" className={cn("w-4 h-4 rounded border flex items-center justify-center shrink-0", portionChecked ? "bg-farm-green border-farm-green text-white" : "border-farm-dark/40")}>{portionChecked && <Check size={12}/>}</span>}
-                            <span className="min-w-0 text-xs text-farm-dark break-words">{r.name}</span>
+                            {portionEditable && <span aria-hidden="true" className={cn("w-4 h-4 rounded border flex items-center justify-center shrink-0", portionChecked ? "bg-farm-green border-farm-green text-white" : "border-farm-dark/40")}>{portionChecked ? <Check size={12}/> : portionPartial ? <span className="w-2 h-0.5 bg-farm-green rounded"/> : null}</span>}
+                            <span className="min-w-0 text-xs text-farm-dark break-words">{r.name}{portionShorted && <span className="block text-[10px] text-amber-900 font-semibold">{es ? "Faltante" : "Shortage"}</span>}</span>
                             <span className="font-semibold text-sm tabular-nums ml-auto">{formatQty(row.qtyByRestaurant[r.id])}</span>
                           </>;
                           const classes = cn("min-h-[44px] flex items-center gap-1.5 border-l-2 pl-2 pr-1 text-left", laneStyle(r.name).border, portionChecked && "text-farm-green");
                           return portionEditable && portion ? (
-                            <button type="button" role="checkbox" key={r.id} aria-checked={portionChecked} disabled={!!busyRowKey} aria-label={`${portionChecked ? t.undo : t.mark}: ${row.name}, ${r.name}, ${formatQty(row.qtyByRestaurant[r.id])} ${unitName(row.unit)}`} onClick={() => onToggleRow?.(portion, !portionChecked)} className={cn(classes, "disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-farm-green")}>{contents}</button>
+                            <button type="button" role="checkbox" key={r.id} aria-checked={portionChecked ? true : portionPartial ? "mixed" : false} disabled={!!busyRowKey} aria-label={`${portionChecked ? t.undo : t.mark}: ${row.name}, ${r.name}, ${formatQty(row.qtyByRestaurant[r.id])} ${unitName(row.unit)}`} onClick={() => onToggleRow?.(portion, !portionChecked)} className={cn(classes, "disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-farm-green")}>{contents}</button>
                           ) : <div key={r.id} className={classes}>{contents}</div>;
                         })}
                       </div>
