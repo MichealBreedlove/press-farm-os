@@ -12,6 +12,7 @@ import { makeDemoOrders, demoSources, departments } from "./fixture";
 export function DemoClient() {
   const [orders, setOrders] = useState(makeDemoOrders);
   const [openOnly, setOpenOnly] = useState(false);
+  const [resetKey, setResetKey] = useState(0);
   const [lang, setLang] = useState<"en" | "es">("en");
   const agg = aggregateHarvest(orders);
   const t = HARVEST_STRINGS[lang];
@@ -36,7 +37,7 @@ export function DemoClient() {
         <section className="rounded-xl border border-amber-200 bg-amber-50 text-amber-950 p-4 space-y-2 print:hidden">
           <h2 className="text-lg font-bold">Practice only - no real orders</h2>
           <p className="text-sm">A deliberately large order for each of the four departments. The same harvest aggregation and checklist used in Phase 2 are shown below. Picked buttons update only this browser session; refresh or reset to start over.</p>
-          <button onClick={() => { setOrders(makeDemoOrders()); setOpenOnly(false); }} className="min-h-[44px] rounded-lg border border-amber-300 bg-white px-4 font-semibold">Reset simulation</button>
+          <button onClick={() => { setOrders(makeDemoOrders()); setOpenOnly(false); setResetKey(key => key + 1); }} className="min-h-[44px] rounded-lg border border-amber-300 bg-white px-4 font-semibold">Reset simulation</button>
         </section>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 print:hidden">
           {departments.map(department => {
@@ -50,12 +51,9 @@ export function DemoClient() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
           <p className="text-sm text-farm-muted"><strong>{agg.submittedOrderCount}</strong> departments &middot; <strong>{agg.totalLines}</strong> order lines &middot; <strong>{agg.itemCount}</strong> combined harvest tasks</p>
-          <div role="group" aria-label="Show harvest items" className="inline-flex rounded-xl border border-farm-dark/15 bg-white p-1">
-            {([false, true] as const).map(value => <button key={String(value)} aria-pressed={openOnly === value} onClick={() => setOpenOnly(value)} className={cn("min-h-[44px] px-3 rounded-lg font-semibold text-sm", openOnly === value ? "bg-farm-green text-white" : "text-farm-dark")}>{value ? (lang === "es" ? "Pendientes" : "To do") : (lang === "es" ? "Todos" : "All items")}</button>)}
-          </div>
         </div>
-        <HarvestGrid restaurants={agg.restaurantsInPlay} categories={agg.categories} containers={agg.containers}
-          sources={demoSources} lang={lang} openOnly={openOnly} onToggleRow={toggle}
+        <HarvestGrid key={resetKey} restaurants={agg.restaurantsInPlay} categories={agg.categories} containers={agg.containers}
+          sources={demoSources} lang={lang} openOnly={openOnly} onOpenOnlyChange={setOpenOnly} onToggleRow={toggle}
           labels={{ containersNeeded: t.containersNeeded, item: t.item, container: t.container, total: t.total, categoryLabels: t.categoryLabels }} />
         <section className="space-y-3 print:hidden">
           <h2 className="text-xl font-semibold">Original department orders</h2>

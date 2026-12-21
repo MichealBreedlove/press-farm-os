@@ -123,12 +123,14 @@ export function HarvestClient({
   // /admin/orders/[date]. Optimistic overlay so the row flips instantly;
   // router.refresh() then reconciles with the server state.
   const [busyRowKey, setBusyRowKey] = useState<string | null>(null);
+  const harvestLock = useRef(false);
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
   const [toggleError, setToggleError] = useState<string | null>(null);
 
   async function handleToggleRow(row: HarvestGridRow, next: boolean) {
     const ids = harvestEditableIds(row);
-    if (ids.length === 0 || busyRowKey) return;
+    if (ids.length === 0 || harvestLock.current) return;
+    harvestLock.current = true;
     const key = harvestRowKey(row);
     setBusyRowKey(key);
     setToggleError(null);
@@ -146,6 +148,7 @@ export function HarvestClient({
     } catch {
       setToggleError(t.updateFailed);
     } finally {
+      harvestLock.current = false;
       setBusyRowKey(null);
     }
   }
@@ -276,26 +279,14 @@ export function HarvestClient({
         ) : (
           <>
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm text-farm-muted">
-                  <span className="font-bold text-farm-dark">{orderable.length}</span> {t.restaurantsOrdering}
-                </p>
-                <div className="inline-flex rounded-xl border border-farm-dark/15 bg-white p-1" role="group" aria-label={lang === "es" ? "Mostrar cultivos" : "Show harvest items"}>
-                  {([false, true] as const).map(value => (
-                    <button key={String(value)} type="button" aria-pressed={openOnly === value} onClick={() => setOpenOnly(value)}
-                      className={cn("min-h-[44px] px-3 rounded-lg text-sm font-semibold", openOnly === value ? "bg-farm-green text-white" : "text-farm-dark")}>
-                      {value ? (lang === "es" ? "Pendientes" : "To do") : (lang === "es" ? "Todos" : "All items")}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <p className="text-sm text-farm-muted">{lang === "es" ? "Coseche la cantidad total y separe la porción de cada cocina. Marque el producto cuando termine." : "Gather the total quantity, divide it by kitchen, then mark the item picked."}</p>
+              <p className="text-sm text-farm-muted"><span className="font-bold text-farm-dark">{orderable.length}</span> {t.restaurantsOrdering}</p>
               {toggleError && <p role="alert" className="text-sm font-medium text-red-700">{toggleError}</p>}
             </div>
 
             <HarvestGrid
               lang={lang}
               openOnly={openOnly}
+              onOpenOnlyChange={setOpenOnly}
               restaurants={restaurants}
               categories={displayCategories}
               containers={localizedContainers}
