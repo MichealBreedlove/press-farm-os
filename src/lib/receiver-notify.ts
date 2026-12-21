@@ -12,7 +12,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { safeResendSend } from "@/lib/resend/client";
 import { FROM_ADDRESSES } from "@/lib/constants";
 import { formatDeliveryDate } from "@/lib/utils";
-import { buildReceiverLines, type ReceivingLine } from "@/lib/receiver-lines";
+import { buildKitchenReceiving, type ReceivingLine } from "@/lib/receiver-lines";
 import ReceiverDaily from "@/emails/receiver-daily";
 
 export type ReceiverLineStatus = ReceivingLine["status"];
@@ -56,13 +56,13 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
   const { data: orders } = await (admin as any)
     .from("orders")
     .select(`
-      id, restaurant_id, freeform_notes,
+      id, restaurant_id, freeform_notes, event_date,
       order_items (
         id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, picked_at,
         unit_type, size_label, color_key, variety_key,
         availability_items (
           id, item_id,
-          items ( id, name, unit_type, is_event_item )
+          items ( id, name, unit_type, is_event_item, show_in_regular_menu )
         )
       )
     `)
@@ -74,16 +74,17 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
       id, restaurant_id,
       delivery_items (
         id, item_id, quantity, unit, size_label, is_bonus,
-        items ( id, name, unit_type, is_event_item )
+        items ( id, name, unit_type, is_event_item, show_in_regular_menu )
       )
     `)
     .eq("delivery_date", delivery_date);
 
   return (restaurants ?? []).map((r: any) => {
-    const order = (orders ?? []).find((o: any) => o.restaurant_id === r.id);
+    const kitchenOrders = (orders ?? []).filter((o: any) => o.restaurant_id === r.id);
     const delivery = (deliveries ?? []).find((d: any) => d.restaurant_id === r.id);
 
-    const lines = buildReceiverLines(order?.order_items ?? [], delivery?.delivery_items ?? [])
+    const kitchen = buildKitchenReceiving(kitchenOrders, delivery);
+    const lines = kitchen.lines
       .map((line): ReceiverLine => ({
         itemName: line.item.name,
         unit: line.unit,
@@ -94,12 +95,12 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
         delivered: line.delivered,
         status: line.status,
         shortageReason: line.shortageReason ?? undefined,
-        isEvent: Boolean(line.item.is_event_item),
+        isEvent: line.isEvent,
       }));
 
     return {
       restaurantName: r.name,
-      freeformNotes: order?.freeform_notes ?? undefined,
+      freeformNotes: kitchen.freeformNotes ?? undefined,
       lines,
     };
   }).filter((b: ReceiverBlock) => b.lines.length > 0);

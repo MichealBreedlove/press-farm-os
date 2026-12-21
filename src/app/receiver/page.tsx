@@ -76,7 +76,7 @@ export default async function ReceiverPage({ searchParams }: Props) {
   const { data: orders } = await (admin as any)
     .from("orders")
     .select(`
-      id, restaurant_id, delivery_date, status, freeform_notes,
+      id, restaurant_id, delivery_date, status, freeform_notes, event_date,
       order_items (
         id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, picked_at,
         unit_type, size_label, color_key, variety_key, received_at,
