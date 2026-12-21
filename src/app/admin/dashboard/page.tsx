@@ -352,6 +352,13 @@ export default async function AdminDashboardPage() {
 
         <DashboardOperations today={today} work={work} days={deliveryDays} harvests={readySoonLines} />
 
+        <Link href="/admin/planning" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
+          <span><strong className="block text-farm-green-dark">Farm planning</strong>
+            <span className="text-sm text-stone-600">Compare kitchen demand, harvest windows, sow dates and farm value</span>
+          </span>
+          <span aria-hidden="true" className="text-xl text-farm-green">→</span>
+        </Link>
+
         {/* Footer signature */}
         <footer className="pt-8 text-center">
           <div className="flex items-center justify-center gap-2 max-w-xs mx-auto">

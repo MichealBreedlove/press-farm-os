@@ -1,0 +1,88 @@
+import { useState } from "react";
+import Link from "next/link";
+import { addDays } from "@/lib/forecasting/dates";
+import { recipe, sowings, type Balance, type PlanningData } from "@/lib/planning/plan";
+import { WEEKS } from "@/lib/planning/supply";
+import { day, control, qty, unitName, weekLabel } from "./format";
+
+function Schedule({ data, row }: { data: PlanningData; row: Balance }) {
+  const base = recipe(row, data.crops);
+  const [target, setTarget] = useState(row.supply == null ? "" : String(Math.ceil(Math.max(0, row.need - row.supply) * 100) / 100));
+  const [rate, setRate] = useState(base.rate ? String(base.rate) : "");
+  const [days, setDays] = useState(base.days ? String(base.days) : "");
+  const [span, setSpan] = useState(base.harvestDays ? String(base.harvestDays) : "");
+  const [weeks, setWeeks] = useState(1);
+  const [first, setFirst] = useState(row.by);
+  const unit = unitName(row.unit);
+  const trays = base.method === "trays";
+  const event = row.demand.some(d => d.eventQty > 0);
+  const runs = first && first >= data.today && first <= addDays(data.today, 365)
+    ? sowings(first, row.unit, Number(target), weeks, { ...base, days: Number(days), rate: Number(rate), harvestDays: Number(span) })
+    : [];
+  return (
+    <section className="mt-4 space-y-4 border-t border-stone-200 pt-4">
+      <h3 className="text-lg font-semibold">{row.item.name} · {unit}</h3>
+      <p>Week of {day(row.start)} · {qty(row.need)} needed across all kitchens · {row.supply == null ? "Harvest amount unknown" : qty(row.supply) + " expected from the farm"}</p>
+      <p className="rounded-xl bg-amber-50 p-3 text-amber-950">
+        {row.supply == null ? "Check what is already growing, then enter only the additional amount needed. " : "Review the weekly gap before using it as a target. "}
+        {event && "This includes an event. Repeat only if you expect the same need again. "}
+        {base.note}
+      </p>
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <label className="min-w-0">Additional {unit} per week
+          <input type="number" min="0" step="any" inputMode="decimal" className={control} placeholder="Enter extra needed" value={target} onChange={e => setTarget(e.target.value)} />
+        </label>
+        <label className="min-w-0">Yield per {trays ? "tray" : "row foot"} ({unit})
+          <input type="number" min="0" step="any" inputMode="decimal" className={control} placeholder="Enter your yield" value={rate} onChange={e => setRate(e.target.value)} />
+        </label>
+        <label className="min-w-0">Days from sowing to harvest
+          <input type="number" min="1" max="1095" inputMode="numeric" className={control} placeholder="Enter days" value={days} onChange={e => setDays(e.target.value)} />
+        </label>
+        {!trays && <label className="min-w-0">Days you can pick each sowing
+          <input type="number" min="1" max="730" inputMode="numeric" className={control} placeholder="Enter harvest length" value={span} onChange={e => setSpan(e.target.value)} />
+        </label>}
+        <label className="min-w-0">First harvest needed
+          <input type="date" min={data.today} max={addDays(data.today,365)} className={control} value={first} onChange={e => setFirst(e.target.value)} />
+        </label>
+        <label className="min-w-0">Repeat this target for
+          <select className={control} value={weeks} onChange={e => setWeeks(Number(e.target.value))}>
+            {Array.from({ length: WEEKS }, (_, i) => <option key={i} value={i+1}>{i+1} {i === 0 ? "week" : "weeks"}</option>)}
+          </select>
+        </label>
+      </div>
+      <div aria-live="polite" className="rounded-xl bg-stone-50 p-4">
+        {!runs.length ? <p>{target === "0" ? "No additional planting indicated for this amount." : "Enter positive quantities, whole days and a harvest date in the next year to see sow dates."}</p> : <>
+          <h3 className="font-bold text-farm-green-dark">Estimated schedule · {runs.length} {runs.length === 1 ? "sowing" : "sowings"}</h3>
+          {runs[0].sow < data.today && <p className="mt-2 font-semibold text-amber-900">Too late to sow for the first date. Check standing crops or discuss a substitute with the kitchen.</p>}
+          <ol className="mt-2 divide-y divide-stone-200">{runs.map(r => (
+            <li key={r.sow} className="flex flex-wrap justify-between gap-1 py-3">
+              <div><b>{r.sow < data.today ? "Missed " : "Sow "}<time dateTime={r.sow}>{day(r.sow)}, {r.sow.slice(0,4)}</time></b><p>For harvest {day(r.harvest)}</p></div>
+              <b>{r.amount} {trays && r.amount === 1 ? "tray" : base.method}</b>
+            </li>
+          ))}</ol>
+          <p className="text-stone-600">Rounded up per sowing. Check field space, season and other pack sizes before adding a planting.</p>
+        </>}
+      </div>
+      <Link href={trays ? "/admin/microgreens" : "/admin/crop-plan"} className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline">Review {trays ? "microgreens" : "the planting calendar"} →</Link>
+    </section>
+  );
+}
+
+export default function SowPanel({ data, options, initial }: { data: PlanningData; options: Balance[]; initial: string }) {
+  const [selection, setSelection] = useState(initial);
+  const row = options.find(r => r.id === selection) ?? options[0];
+  return (
+    <div className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-6">
+      <h2 className="text-xl font-semibold">Plan a sowing</h2>
+      <p className="my-2 text-stone-600">Try a weekly target for {weekLabel(data.today, row?.week ?? 0)}. Changes here reset when you leave this panel. Nothing is planted or assigned.</p>
+      {row ? <>
+        <label>Crop and pack size
+          <select className={control} value={row.id} onChange={e => setSelection(e.target.value)}>
+            {options.map(r => <option key={r.id} value={r.id}>{r.item.name} · {unitName(r.unit)}</option>)}
+          </select>
+        </label>
+        <Schedule key={row.id} data={data} row={row} />
+      </> : <p>No demand for this selection. Choose another week or include estimates.</p>}
+    </div>
+  );
+}
