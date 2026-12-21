@@ -1,0 +1,151 @@
+import { addDays, daysBetween } from "@/lib/forecasting/dates";
+import { sizeFromTarget } from "@/lib/planting-calendar/supply";
+import { backtest, forecastDemand, type RequestLine, type Demand } from "./demand";
+import { portion, rates, WEEKS, type Supply, type Catalog, type Micro } from "./supply";
+import type { ValueReport } from "./finance";
+
+export type PlanningData = {
+  today: string; kitchens: Record<string, string>; items: Catalog[]; crops: Micro[]; windows: Supply[];
+  forecast: Demand[]; bookings: RequestLine[]; skipped: number;
+  score: ReturnType<typeof backtest>; value: ValueReport | null;
+};
+export function predictions(lines: RequestLine[], today: string) {
+  return {
+    forecast: forecastDemand(lines, today, WEEKS),
+    bookings: lines.filter(l => l.day >= today && l.day < addDays(today, WEEKS * 7)),
+    score: backtest(lines, today),
+  };
+}
+
+export type Balance = {
+  id: string; item: Catalog; unit: string; week: number; start: string; end: string;
+  demand: Demand[]; bookings: RequestLine[]; need: number; booked: number;
+  supply: number | null; reasons: string[]; by: string; status: "Check" | "Short" | "Extra" | "Even";
+};
+
+export const keyFor = (itemId: string, unit: string) => itemId + "/" + unit;
+export function statusFor(need: number, supply: number | null): Balance["status"] {
+  if (supply == null) return "Check";
+  return Math.abs(need - supply) < 1e-8 ? "Even" : need > supply ? "Short" : "Extra";
+}
+
+/** Always reconcile the farm once, across kitchens. A UI filter must never release stock. */
+export function balances(data: PlanningData, week: number): Balance[] {
+  const { today, windows } = data;
+  const start = addDays(today, week * 7), end = addDays(start, 6);
+  const entries = new Map<string, Demand[]>();
+  const slots = new Map<string, Set<string>>();
+  function register(item: string, unit: string) {
+    if (!slots.has(item)) slots.set(item, new Set());
+    slots.get(item)!.add(unit);
+  }
+  for (const d of data.forecast) {
+    if (d.week !== week) continue;
+    register(d.itemId, d.unit);
+    const key = keyFor(d.itemId, d.unit);
+    if (!entries.has(key)) entries.set(key, []);
+    entries.get(key)!.push(d);
+  }
+  // Single-pack surplus with no forecast belongs here too. Alternative packs
+  // without demand stay together on the harvest panel.
+  for (const w of windows) {
+    const units = Object.keys(w.yields);
+    if (w.itemId && units.length === 1 && portion(w, today, start, end) > 0) register(w.itemId, units[0]);
+  }
+
+  const rows: Balance[] = [];
+  for (const item of data.items) {
+    const units = slots.get(item.id);
+    if (!units) continue;
+    const sources = windows.filter(w => w.itemId === item.id && (!w.start || w.start <= end) && (!w.end || w.end >= start));
+    for (const unit of units) {
+      const id = keyFor(item.id, unit);
+      const demand = entries.get(id) ?? [];
+      const bookings = data.bookings.filter(b => b.itemId === item.id && b.unit === unit && b.day >= start && b.day <= end)
+        .sort((a, b) => a.day.localeCompare(b.day));
+      const by = bookings[0]?.day ?? start;
+      const need = demand.reduce((s, d) => s + d.estimate, 0);
+      const booked = demand.reduce((s, d) => s + d.booked, 0);
+      const reasons = new Set<string>();
+      let total: number | null = null;
+      let unknown = false;
+      for (const w of sources) {
+        if (w.check) { reasons.add(w.check); unknown = true; continue; }
+        if (w.yields[unit] == null) continue;
+        const share = portion(w, today, start, end);
+        if (share === 0) continue;
+        if (Object.keys(w.yields).filter(u => units.has(u)).length > 1) {
+          reasons.add("Divide the same trays between pack sizes before comparing.");
+          unknown = true;
+          continue;
+        }
+        total = (total ?? 0) + w.yields[unit] * share;
+      }
+      if (total == null && !unknown) reasons.add(sources.length ? "Check the pack size or harvest date." : "No matching harvest recorded for this week.");
+      if (unknown) total = null;
+      if (total != null && bookings.length) {
+        let required = 0;
+        for (const b of bookings) {
+          required += b.qty;
+          const ready = sources.reduce((n, w) => n + (w.yields[unit] ?? 0) * portion(w, today, start, b.day), 0);
+          if (required > ready + 1e-8) {
+            reasons.add("Check timing. The harvest may fall after a booked delivery.");
+            break;
+          }
+        }
+      }
+      if (item.seasonal_months?.length && !item.seasonal_months.includes(Number(by.slice(5, 7)))) reasons.add("Outside the usual harvest months.");
+      if (demand.some(d => d.variant)) reasons.add("Confirm the requested size, color or variety. Supply is for the whole crop.");
+      if (item.is_archived) reasons.add("Archived item. Check the replacement before planning.");
+      rows.push({ id, item, unit, week, start, end, demand, bookings, need, booked, by, supply: total, reasons: [...reasons], status: statusFor(need, total) });
+    }
+  }
+  return rows.sort((a, b) => Number(b.booked > 0) - Number(a.booked > 0) ||
+    Number(b.status === "Short") - Number(a.status === "Short") || a.by.localeCompare(b.by) ||
+    a.item.name.localeCompare(b.item.name) || a.unit.localeCompare(b.unit));
+}
+
+export type Recipe = {
+  method: "trays" | "row ft"; rate: number | null; days: number | null;
+  harvestDays: number | null; note: string;
+};
+export function recipe(row: Balance, crops: Micro[]): Recipe {
+  const { item, unit } = row;
+  const linked = crops.filter(c => c.item_id === item.id && c.is_active);
+  if (linked.length || item.category === "micros_leaves") {
+    const crop = linked.length === 1 ? linked[0] : null;
+    return { method: "trays", rate: crop ? rates(crop)[unit] ?? null : null, days: crop?.ideal_harvest_day ?? null,
+      harvestDays: 7, note: crop ? "One batch per week. Check the existing tray plan before sowing." : "No unique active tray recipe. Enter a yield and growing time." };
+  }
+  const baby = row.demand.some(d => /\bsize baby\b/i.test(d.variant));
+  const mixed = baby && row.demand.some(d => !/\bsize baby\b/i.test(d.variant));
+  const maturity = mixed ? null : baby ? item.days_to_maturity_baby : item.days_to_maturity;
+  const transplant = item.sow_method === "transplant";
+  const lead = transplant ? (item.indoor_start_weeks ? item.indoor_start_weeks * 7 : null) : 0;
+  const days = maturity && lead != null && item.sow_method ? maturity + lead : null;
+  return { method: "row ft", rate: item.yield_unit?.toLowerCase() === unit ? item.yield_per_row_ft : null,
+    days, harvestDays: item.harvest_window_days,
+    note: mixed ? "Check the combined growing time for baby and full-size requests." :
+      transplant ? "Include time in trays and in the ground." : "Use the total days from direct sowing to first harvest." };
+}
+
+export function sowings(first: string, unit: string, target: number, weeks: number, r: Recipe) {
+  const { days, rate, harvestDays, method } = r;
+  if (!days || days <= 0 || days > 1095 || !Number.isInteger(days) || !rate || rate <= 0 ||
+    !harvestDays || harvestDays <= 0 || harvestDays > 730 || !Number.isInteger(harvestDays) ||
+    !Number.isInteger(weeks) || weeks < 1 || weeks > WEEKS || !Number.isFinite(target) || target <= 0 ||
+    !Number.isFinite(rate) || !Number.isSafeInteger(Math.ceil(target * weeks / rate))) return [];
+  const cycle = method === "trays" ? 7 : harvestDays;
+  const runs = [];
+  for (let offset = 0; offset < weeks * 7; offset += cycle) {
+    const harvest = addDays(first, offset);
+    const plan = sizeFromTarget({ yield_per_row_ft: rate, yield_unit: unit, harvest_window_days: cycle },
+      { perWeek: target, weeks: (weeks * 7 - offset) / 7 });
+    if (plan) runs.push({ sow: addDays(harvest, -days), harvest, amount: plan.feetPerSowing });
+  }
+  return runs;
+}
+
+export function weekOf(today: string, day: string) {
+  return Math.floor(daysBetween(today, day) / 7);
+}
