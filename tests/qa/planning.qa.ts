@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 for (const width of [320, 390, 1200]) {
   test("planned harvest stays shared and read-only at " + width, async ({ page }) => {
+    page.setDefaultTimeout(8000);
     await page.setViewportSize({ width, height: 850 });
     const writes: string[] = [];
     page.on("request", r => { if (r.method() !== "GET") writes.push(r.method()); });
@@ -13,8 +14,13 @@ for (const width of [320, 390, 1200]) {
     await expect(row).toContainText("Understudy");
     await expect(row).toContainText("Events");
     await expect(row).toContainText("Color purple");
-    await page.getByLabel("Kitchen", { exact: true }).selectOption("understudy");
+    await page.getByRole("combobox", { name: "Kitchen", exact: true }).selectOption("understudy");
     await expect(page.getByRole("article")).toHaveCount(1);
+    await expect(row).toContainText("2 short");
+    await row.getByText("Try a harvest amount").click();
+    await page.getByLabel(/Available Small To Go/).fill("3");
+    await expect(page.getByRole("article")).toContainText("8 short");
+    await page.getByRole("button", { name: "Reset amount" }).click();
     await expect(row).toContainText("2 short");
     await fits();
     await row.getByRole("button", { name: "Plan a sowing" }).click();

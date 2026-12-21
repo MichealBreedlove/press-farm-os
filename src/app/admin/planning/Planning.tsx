@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, Sprout, Scale, CalendarDays, ChartNoAxesColumn } from "lucide-react";
-import { balances, weekOf, type Balance, type PlanningData } from "@/lib/planning/plan";
+import { balances, trySupply, weekOf, type Balance, type PlanningData } from "@/lib/planning/plan";
 import { WEEKS } from "@/lib/planning/supply";
 import { day, qty, control, unitName, weekLabel } from "./format";
 import ValuePanel from "./ValuePanel";
@@ -25,9 +25,11 @@ function result(r: Balance) {
   return qty(Math.abs(r.supply - r.need)) + (r.status === "Short" ? " short" : " unallocated");
 }
 
-function DemandRow({ row: r, names, onPlan, kitchen }: {
+function DemandRow({ row: r, names, onPlan, kitchen, trial, onTrial }: {
   row: Balance; names: Record<string, string>; onPlan: () => void; kitchen: string;
+  trial: string; onTrial: (amount: string) => void;
 }) {
+  const valid = trial !== "" && trySupply(r, trial) !== r;
   const kitchens = [...new Set(r.demand.map(d => d.kitchen))];
   return (
     <article className="min-w-0 rounded-2xl border border-stone-200 bg-white p-4 sm:p-5">
@@ -39,7 +41,7 @@ function DemandRow({ row: r, names, onPlan, kitchen }: {
         <strong className={"rounded-lg px-2.5 py-1.5 " + tone[r.status]}>{result(r)}</strong>
       </div>
       <dl className="my-3 grid grid-cols-3 gap-2 border-y border-stone-100 py-3 tabular-nums">
-        {([["Ordered", qty(r.booked)], ["Plan for", qty(r.need)], ["Est. harvest", r.supply == null ? "Unknown" : qty(r.supply)]] as const)
+        {([["Ordered", qty(r.booked)], ["Plan for", qty(r.need)], [valid ? "Trial harvest" : "Est. harvest", r.supply == null ? "Unknown" : qty(r.supply)]] as const)
           .map(([k,v]) => <div key={k}><dt className="text-xs text-stone-600">{k}</dt><dd className="text-base font-bold text-farm-green-dark sm:text-xl">{v}</dd></div>)}
       </dl>
       {kitchens.map(k => {
@@ -58,6 +60,19 @@ function DemandRow({ row: r, names, onPlan, kitchen }: {
       })}
       {!kitchens.length && <p>No matching demand in this view.</p>}
       {r.reasons.map(reason => <p key={reason} className="mt-1 text-amber-950">{reason}</p>)}
+      <details className="mt-2 rounded-lg bg-farm-cream px-3">
+        <summary className="min-h-11 cursor-pointer py-3 font-semibold text-farm-green-dark">{valid ? "Edit trial harvest" : "Try a harvest amount"}</summary>
+        <div className="pb-3">
+          <label>Available {unitName(r.unit)} this week
+            <input type="text" inputMode="decimal" autoComplete="off" value={trial} placeholder="Enter total across kitchens"
+              aria-invalid={!!trial && !valid} onChange={e => onTrial(e.target.value)} className={control} />
+          </label>
+          <p className="mt-2" role="status">{trial && !valid ? "Enter zero or more, with up to three decimal places." :
+            valid ? "Trial result · " + result(r) : "Check the field first. Enter zero only if none is available."}</p>
+          <p className="mt-1 text-stone-600">Replaces this week’s estimate until you reset or leave the page. Count each tray in one pack size only. Check delivery dates separately.</p>
+          {trial && <button type="button" className="min-h-11 font-semibold underline" onClick={() => onTrial("")}>Reset amount</button>}
+        </div>
+      </details>
       <div className="mt-2 flex flex-wrap justify-between gap-x-4">
         {r.need > 0 && !r.item.is_archived && <button type="button" onClick={onPlan} className="min-h-11 font-semibold text-farm-green-dark underline underline-offset-4">Plan a sowing</button>}
         {r.booked > 0 && <Link href="/admin/orders" className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline underline-offset-4">View orders</Link>}
@@ -102,9 +117,11 @@ export default function Planning({ data }: { data: PlanningData }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [selection, setSelection] = useState("");
+  const [trials, setTrials] = useState<Record<string, string>>({});
+  const trialKey = (id: string) => week + "/" + id;
   const compare = tab === "Demand" || tab === "Sowing";
   const rows = balances(estimate ? data : { ...data, forecast: data.forecast.filter(d => d.booked > 0)
-    .map(d => ({ ...d, estimate: d.booked })) }, week);
+    .map(d => ({ ...d, estimate: d.booked })) }, week).map(r => trySupply(r, trials[trialKey(r.id)]));
   const visible = rows.filter(r => (!kitchen || r.demand.some(d => d.kitchen === kitchen)) &&
     (r.item.name + " " + r.demand.map(d => d.variant).join(" ")).toLowerCase().includes(search.trim().toLowerCase()));
   const filtered = visible.filter(r => !status || r.status === status);
@@ -132,6 +149,10 @@ export default function Planning({ data }: { data: PlanningData }) {
         </button>)}
       </nav>
       {compare && <>
+        {Object.values(trials).some(Boolean) && <div className="flex flex-wrap items-center justify-between gap-x-4 rounded-xl bg-blue-50 px-3 py-1 text-blue-950">
+          <span>Trial harvest amounts in use · no changes saved</span>
+          <button type="button" className="min-h-11 font-semibold underline" onClick={() => setTrials({})}>Reset all trials</button>
+        </div>}
         {data.skipped > 0 && <p role="alert" className="rounded-xl bg-amber-100 p-3">{data.skipped} incomplete order lines excluded. Verify the original orders.</p>}
         <div className="grid items-end gap-3 sm:grid-cols-2">
           <label className="min-w-0 font-semibold">Delivery week
@@ -182,7 +203,11 @@ export default function Planning({ data }: { data: PlanningData }) {
         {!days && !estimate && <button className="min-h-11 rounded-xl bg-farm-green-light px-4 py-3 font-semibold text-farm-green-dark" onClick={() => {setEstimate(true); setStatus("");}}>No orders this week · Show estimates</button>}
         {filtered.length === 0 && <p role="status" className="rounded-xl bg-white p-4">No matches. Try another week, kitchen or filter.</p>}
         <div className="grid items-start gap-3 md:grid-cols-2">
-          {filtered.map(r => <DemandRow key={r.id} row={r} names={names} kitchen={kitchen} onPlan={() => go("Sowing",r.id)} />)}
+          {filtered.map(r => <DemandRow key={trialKey(r.id)} row={r} names={names} kitchen={kitchen} onPlan={() => go("Sowing",r.id)}
+            trial={trials[trialKey(r.id)] ?? ""} onTrial={amount => {
+              setStatus("");
+              setTrials(old => ({ ...old, [trialKey(r.id)]: amount }));
+            }} />)}
         </div>
         <details className="rounded-2xl bg-white px-4">
           <summary className="flex min-h-12 cursor-pointer items-center justify-between font-semibold">How harvest estimates work <ChevronDown size={16} aria-hidden /></summary>
@@ -190,7 +215,7 @@ export default function Planning({ data }: { data: PlanningData }) {
         </details>
       </>}
       {tab === "Harvest" && <HarvestPanel data={data} />}
-      {tab === "Sowing" && <SowPanel key={[week,estimate,selection].join("-")} initial={selection} data={data} options={rows.filter(r => r.need > 0 && !r.item.is_archived)} />}
+      {tab === "Sowing" && <SowPanel key={[week,estimate,selection,Object.values(trials).some(Boolean)].join("-")} initial={selection} data={data} options={rows.filter(r => r.need > 0 && !r.item.is_archived)} />}
       {tab === "Value" && (data.value ? <ValuePanel report={data.value} names={Object.fromEntries(data.items.map(i => [i.id,i.name]))} />
         : <p role="alert">Financial records could not load. Refresh before using the totals.</p>)}
     </main>

@@ -29,6 +29,14 @@ export function statusFor(need: number, supply: number | null): Balance["status"
   return Math.abs(need - supply) < 1e-8 ? "Even" : need > supply ? "Short" : "Extra";
 }
 
+// A manager can count a pack in the field even without a configured yield.
+// Keep this trial in the open screen and replace the week's estimate, never add to it.
+export function trySupply(row: Balance, amount: string | undefined): Balance {
+  if (!amount || !/^(?:\d{1,7}(?:\.\d{0,3})?|\.\d{1,3})$/.test(amount)) return row;
+  const supply = Number(amount);
+  return { ...row, supply, status: statusFor(row.need, supply) };
+}
+
 /** Always reconcile the farm once, across kitchens. A UI filter must never release stock. */
 export function balances(data: PlanningData, week: number): Balance[] {
   const { today, windows } = data;

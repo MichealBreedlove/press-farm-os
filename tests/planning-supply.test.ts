@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balances, recipe, sowings } from "@/lib/planning/plan";
+import { balances, recipe, sowings, trySupply } from "@/lib/planning/plan";
 import { harvests, portion, type Field, type Micro } from "@/lib/planning/supply";
 import { basil, example, today } from "./qa/planning-fixture";
 
@@ -54,6 +54,15 @@ describe("field and tray supply", () => {
   });
   it("shows unallocated supply without assuming it is a free substitute", () => {
     expect(balances({ ...example(), forecast:[], bookings:[] },0)).toMatchObject([{ supply:9, need:0, status:"Extra" }]);
+  });
+  it("keeps an explicit trial of zero separate from an unknown yield or a stored estimate", () => {
+    const row = balances(example(),0).find(r => r.unit === "lg")!;
+    expect(row.supply).toBeNull();
+    expect(trySupply(row,"0")).toMatchObject({status:"Short",supply:0});
+    expect(trySupply(row,"5")).toMatchObject({status:"Even",supply:5});
+    expect(trySupply(row,"5.25")).toMatchObject({status:"Extra",supply:5.25});
+    for (const bad of ["-3","1e20","0.1234","","NaN"]) expect(trySupply(row,bad)).toBe(row);
+    expect(row.supply).toBeNull();
   });
 });
 
