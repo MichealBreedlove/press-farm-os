@@ -19,6 +19,8 @@ export interface HarvestGridRow {
   lineIds: string[];
   /** Contributing lines already resolved — picked_at set OR shorted. */
   resolvedLineCount: number;
+  /** Exact line state, so shortages and completed deliveries are never toggled accidentally. */
+  lineStates?: { id: string; restaurantId?: string; picked: boolean; shorted: boolean; editable: boolean }[];
 }
 
 /** Stable identity for a grid row — item × container × size × color × variety. */
@@ -29,6 +31,47 @@ export function harvestRowKey(row: Pick<HarvestGridRow, "itemId" | "unit" | "siz
 /** A row is "harvested" when every contributing line is picked or shorted. */
 export function isRowResolved(row: Pick<HarvestGridRow, "lineIds" | "resolvedLineCount">): boolean {
   return row.lineIds.length > 0 && row.resolvedLineCount >= row.lineIds.length;
+}
+
+export function harvestEditableIds(row: HarvestGridRow): string[] {
+  return row.lineStates ? row.lineStates.filter(line => line.editable && !line.shorted).map(line => line.id) : row.lineIds;
+}
+
+export function isRowHarvested(row: HarvestGridRow): boolean {
+  if (!row.lineStates) return isRowResolved(row);
+  const open = row.lineStates.filter(line => line.editable && !line.shorted);
+  const pickable = open.length ? open : row.lineStates.filter(line => !line.shorted);
+  return pickable.length > 0 && pickable.every(line => line.picked);
+}
+
+/** A kitchen portion is independently checkable; other kitchens are untouched. */
+export function harvestRestaurantPortion(row: HarvestGridRow, restaurantId: string): HarvestGridRow | null {
+  const lineStates = row.lineStates?.filter(line => line.restaurantId === restaurantId);
+  if (!lineStates?.length) return null;
+  return { ...row, lineStates, lineIds: lineStates.map(line => line.id),
+    resolvedLineCount: lineStates.filter(line => line.picked || line.shorted).length };
+}
+
+/** Apply successful line-level updates without hiding unrelated portions or shortages. */
+export function overlayHarvestPicks(row: HarvestGridRow, overrides: Record<string, boolean>): HarvestGridRow {
+  if (!row.lineStates) return row;
+  const lineStates = row.lineStates.map(line => ({ ...line, picked: overrides[line.id] ?? line.picked }));
+  return { ...row, lineStates, resolvedLineCount: lineStates.filter(line => line.picked || line.shorted).length };
+}
+
+/** Search only the displayed crop/variant/location; never alter the order allocations. */
+export function harvestMatchesSearch(row: HarvestGridRow, query: string, extra: string[] = []): boolean {
+  const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const words = fold(query).trim().split(/\s+/).filter(Boolean);
+  const haystack = fold([row.name, row.sizeLabel, row.varietyKey, row.colorKey, row.unit, ...extra].filter(Boolean).join(" "));
+  return words.every(word => haystack.includes(word));
+}
+
+/** Mark only open, non-shorted lines, while preserving actual shortages. */
+export function applyHarvestPick(row: HarvestGridRow, picked: boolean): HarvestGridRow {
+  if (!row.lineStates) return { ...row, resolvedLineCount: picked ? row.lineIds.length : 0 };
+  const lineStates = row.lineStates.map(line => line.editable && !line.shorted ? { ...line, picked } : line);
+  return { ...row, lineStates, resolvedLineCount: lineStates.filter(line => line.picked || line.shorted).length };
 }
 
 export interface HarvestGridCategory {
@@ -186,6 +229,7 @@ export function aggregateHarvest(orders: HarvestOrder[]): HarvestAggregate {
           total: 0,
           lineIds: [],
           resolvedLineCount: 0,
+          lineStates: [],
         };
         itemMap.set(key, row);
       }
@@ -193,6 +237,7 @@ export function aggregateHarvest(orders: HarvestOrder[]): HarvestAggregate {
       row.total += qty;
       if (oi.id) {
         row.lineIds.push(oi.id);
+        row.lineStates!.push({ id: oi.id, restaurantId, picked: Boolean(oi.picked_at), shorted: Boolean(oi.is_shorted), editable: order.status === "submitted" || order.status === "in_progress" });
         if (oi.picked_at || oi.is_shorted) row.resolvedLineCount += 1;
       }
     }

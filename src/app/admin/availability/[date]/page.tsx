@@ -106,6 +106,10 @@ export default async function AdminAvailabilityEditorPage({
     console.error("Error fetching availability:", availError);
   }
 
+  if (itemsError || restaurantsError || availError) {
+    throw new Error("Could not load complete availability. Refresh before publishing.");
+  }
+
   // Persistent availability: pre-fill each restaurant that has zero rows for
   // this date from ITS most recent prior date. Admin still needs to hit Save
   // to persist, but the form shows what they had last time.
@@ -128,11 +132,12 @@ export default async function AdminAvailabilityEditorPage({
       // be stale (see findRolloverSourceDate).
       const priorDate = await findRolloverSourceDate(supabase, r.id, date);
       if (!priorDate) return null;
-      const { data: priorRows } = await supabase
+      const { data: priorRows, error: priorError } = await fetchAllRows((from, to) => supabase
         .from("availability_items")
         .select("id, item_id, restaurant_id, delivery_date, status, limited_qty, cycle_notes, available_sizes, available_colors, available_varieties, available_units, created_at, updated_at")
         .eq("delivery_date", priorDate)
-        .eq("restaurant_id", r.id);
+        .eq("restaurant_id", r.id).order("id").range(from, to));
+      if (priorError) throw new Error("Could not load full previous kitchen availability");
       return { priorDate, rows: (priorRows ?? []) as any[] };
     }),
   );

@@ -10,7 +10,7 @@ import { DeleteOrderButton } from "./DeleteOrderButton";
 import { InlineShortageRow } from "./InlineShortageRow";
 import { AddExtraRow } from "./AddExtraRow";
 import { ExtrasList } from "./ExtrasList";
-import { HarvestGrid } from "./HarvestGrid";
+import { AdminHarvestChecklist } from "./AdminHarvestChecklist";
 import { aggregateHarvest } from "@/lib/harvest";
 import { PrintButton } from "./PrintButton";
 import { SendToReceiverBar } from "./SendToReceiverBar";
@@ -196,7 +196,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
       <div className="print:hidden">
         <EditorialHero
           eyebrow={formatDeliveryDate(date)}
-          title="Order Detail"
+          title="Harvest & Packing"
           subtitle={`${orders.length} restaurant${orders.length !== 1 ? "s" : ""} ordering for this date`}
           flower="squash-blossom"
           backHref="/admin/orders"
@@ -220,18 +220,31 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
             column per restaurant. This is the print artifact; the
             interactive per-restaurant workflow below is hidden on print. */}
         {harvestItemCount > 0 && (
-          <HarvestGrid
+          <>
+          <div className="print:hidden">
+            <h2 className="text-xl font-semibold text-farm-dark">Harvest checklist</h2>
+            <p className="text-sm text-farm-muted">Check each crop when harvested. Uncheck it if needed. Kitchen allocations stay separate; record shortages and extras below.</p>
+          </div>
+          <AdminHarvestChecklist
+            date={date}
+            lineOrders={Object.fromEntries(orders.flatMap((o: any) => (o.order_items ?? []).map((line: any) => [line.id, o.id])))}
             restaurants={restaurantsInPlay}
             categories={harvestCategories}
             containers={harvestContainers}
             sources={pickSources}
-            nothingInHarvestLabel="Not in harvest on the calendar"
           />
+          </>
         )}
 
         {/* Interactive per-restaurant workflow — screen only. Printing the
             page produces just the harvest grid above. */}
         <div className="print:hidden space-y-6">
+        {orders.length > 0 && (
+          <div>
+            <h2 className="text-xl font-semibold text-farm-dark">Pack & record delivery</h2>
+            <p className="text-sm text-farm-muted">Pack each kitchen separately. Record shortages or extras, then send to receiving when ready.</p>
+          </div>
+        )}
         {/* Empty-receiver banner — shown only when there are orders to pick
             (otherwise it'd be noise on a "no orders yet" date). Surfaces
             the gap BEFORE pick-and-pack starts so admin can invite a

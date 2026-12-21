@@ -94,13 +94,16 @@ export async function POST(request: Request) {
   const { data: ownRows, error: ownError } = await readDateRows(delivery_date);
   if (ownError) {
     console.error("Baseline read error:", ownError);
+    return NextResponse.json({ error: "Previous menu could not be loaded; no changes saved" }, { status: 503 });
   } else {
     let baseline = (ownRows ?? []) as any[];
     if (baseline.length === 0) {
-      const sourceDate = await findRolloverSourceDate(adminClient, restaurant_id, delivery_date);
+      let sourceDate: string | null;
+      try { sourceDate = await findRolloverSourceDate(adminClient, restaurant_id, delivery_date); }
+      catch { return NextResponse.json({ error: "Previous menu could not be verified; no changes saved" }, { status: 503 }); }
       if (sourceDate) {
         const { data: sourceRows, error: sourceError } = await readDateRows(sourceDate);
-        if (sourceError) console.error("Baseline source read error:", sourceError);
+        if (sourceError) return NextResponse.json({ error: "Previous menu could not be loaded; no changes saved" }, { status: 503 });
         else baseline = (sourceRows ?? []) as any[];
       }
     }
@@ -156,6 +159,7 @@ export async function POST(request: Request) {
   // publish is kept (2026-10-08). Best-effort: the publish itself already
   // landed.
   const carriedForward: string[] = [];
+  const issues: string[] = [];
   const { data: laterRows, error: laterError } = await fetchAllRows(
     (from, to) =>
       adminClient
@@ -168,6 +172,7 @@ export async function POST(request: Request) {
   );
   if (laterError) {
     console.error("Carry-forward read error:", laterError);
+    issues.push("later menus could not be verified; review later dates");
   } else {
     const plan = planCarryForward(laterRows as any[], delivery_date, todayPacific());
     const changedSet = new Set(changedItemIds ?? []);
@@ -186,7 +191,8 @@ export async function POST(request: Request) {
         });
       if (cfError) {
         console.error(`Carry-forward to ${date} error:`, cfError);
-        break;
+        issues.push(`carry-forward failed for ${date}`);
+        continue;
       }
       carriedForward.push(date);
     }
@@ -202,12 +208,13 @@ export async function POST(request: Request) {
   // is set. Additive only — we never clear a flag, because the per-date row
   // status already hides an item when it's unavailable, and the flag is global
   // across all dates (clearing it would yank the item off every other date).
-  const { data: restaurantRow } = await adminClient
+  const { data: restaurantRow, error: restaurantError } = await adminClient
     .from("restaurants")
     .select("slug, name")
     .eq("id", restaurant_id)
     .single();
 
+  if (restaurantError || !restaurantRow) issues.push("restaurant menu flags could not be verified");
   const slug = String(restaurantRow?.slug ?? "").toLowerCase();
   const rName = String(restaurantRow?.name ?? "").toLowerCase();
 
@@ -237,6 +244,7 @@ export async function POST(request: Request) {
       if (flagError) {
         // Non-fatal — availability saved; the flag sync is best-effort.
         console.error("Sync menu flag error:", flagError);
+        issues.push("menu flags could not be synced");
       }
     }
   }
@@ -249,8 +257,10 @@ export async function POST(request: Request) {
 
   if (dateError) {
     console.error("Update delivery_dates error:", dateError);
+    issues.push("ordering could not be opened");
     // Non-fatal — availability was saved, just log it
   }
 
+  if (issues.length) return NextResponse.json({ success: false, partial: true, carried_forward: carriedForward, error: `Current menu saved; ${issues.join("; ")}. Review affected dates before republishing.` }, { status: 409 });
   return NextResponse.json({ success: true, carried_forward: carriedForward });
 }

@@ -6,7 +6,7 @@ import { buildOrderEmailItems } from "@/lib/order/email-lines";
 import { recordOrderAudit } from "@/lib/order-audit";
 import { resolveOrderUnitPrice } from "@/lib/pricing";
 import { capText, validateLineOptions } from "@/lib/order-line-validation";
-import { planOrderItemMerge, resolveStaleAvailabilityIds, type MergeUpdate } from "@/lib/orders";
+import { resolveStaleAvailabilityIds } from "@/lib/orders";
 import { minOrderableDatePacific, ORDER_CUTOFF_LABEL, FARM_TIMEZONE } from "@/lib/utils";
 
 /**
@@ -85,6 +85,7 @@ export async function POST(request: Request) {
      *  into the existing order (matching availId+unit+size+color+variety sums
      *  qty; unmatched lines are appended). */
     editing_order_id?: string | null;
+    editing_order_revision?: string | null;
     /** Per-review-session idempotency token. The client mints one token when
      *  the chef enters review and reuses it across retries (e.g. a lost
      *  response on a flaky connection). A repeat POST carrying the same token
@@ -99,7 +100,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { restaurant_id, delivery_date, items, editing_order_id, idempotency_key } = body;
+  const { restaurant_id, delivery_date, items, editing_order_id, editing_order_revision, idempotency_key } = body;
   const freeform_notes = capText(body.freeform_notes, 2000) ?? undefined;
 
   if (!restaurant_id || !delivery_date || !Array.isArray(items)) {
@@ -151,18 +152,30 @@ export async function POST(request: Request) {
   // the date or advanced the order in the meantime — the original write landed
   // while everything was open. (The submit RPC orders these same checks the
   // same way.)
-  const { data: existingOrder } = await (supabase.from("orders") as any)
-    .select("id, status, chef_id, last_submission_token")
+  const { data: existingOrder, error: orderReadError } = await (supabase.from("orders") as any)
+    .select("id, status, chef_id, last_submission_token, last_edited_by")
     .eq("restaurant_id", restaurant_id)
     .eq("delivery_date", delivery_date)
+    .is("event_date", null)
     .maybeSingle();
+  if (orderReadError) return NextResponse.json({ error: "Could not verify the existing order. Nothing was saved." }, { status: 503 });
+  if (typeof idempotency_key !== "string" || !idempotency_key || idempotency_key.length > 200) {
+    return NextResponse.json({ error: "Refresh the order form before submitting." }, { status: 400 });
+  }
 
   // Idempotency: a retry of a submission that already committed (e.g. the
   // response was lost on a flaky connection). The same token on the existing
   // order means this exact submission already landed — return success without
   // re-merging (which doubles quantities) or re-notifying.
-  if (existingOrder && idempotency_key && existingOrder.last_submission_token === idempotency_key) {
-    return NextResponse.json({ data: { orderId: existingOrder.id }, error: null }, { status: 200 });
+  if (existingOrder) {
+    const { data: receipt, error: receiptError } = await (supabase as any).from("order_submission_receipts")
+      .select("order_id").eq("order_id", existingOrder.id).eq("submission_token", idempotency_key).eq("submitted_by", user.id).maybeSingle();
+    if (receiptError) return NextResponse.json({ error: "Could not verify the submission. Nothing was changed." }, { status: 503 });
+    if (receipt || (existingOrder.last_submission_token === idempotency_key && existingOrder.last_edited_by === user.id))
+      return NextResponse.json({ data: { orderId: existingOrder.id }, error: null }, { status: 200 });
+  }
+  if (editing_order_id && (!editing_order_revision || editing_order_id !== existingOrder?.id)) {
+    return NextResponse.json({ error: "The order changed. Reopen it before editing; your kitchen's existing order is safe." }, { status: 409 });
   }
 
   // Verify delivery date is still open
@@ -208,26 +221,11 @@ export async function POST(request: Request) {
   // Merge mode = chef submits a fresh order for a date that already has one,
   // and they're NOT in the explicit edit flow. Append new lines (summing qty
   // when availId+unit+size+color match) instead of wiping the existing items.
-  const isMerge = !!existingOrder && !editing_order_id;
+  const isMerge = !editing_order_id;
 
   // Upsert order (one per restaurant per delivery date — unique constraint handles conflict).
   // Merge mode preserves existing freeform_notes and appends the new note (if any),
   // so a chef who adds a follow-up order doesn't wipe the original instructions.
-  let mergedNotes: string | null = freeform_notes ?? null;
-  if (isMerge) {
-    const { data: cur } = await (supabase.from("orders") as any)
-      .select("freeform_notes")
-      .eq("id", existingOrder!.id)
-      .single();
-    const prior = (cur?.freeform_notes ?? "").trim();
-    const next = (freeform_notes ?? "").trim();
-    if (prior && next) {
-      mergedNotes = `${prior}\n\n— Added later —\n${next}`;
-    } else {
-      mergedNotes = prior || next || null;
-    }
-  }
-
   const isNewOrder = !existingOrder;
 
   // Fetch canonical availability rows scoped to THIS restaurant + date + not
@@ -405,56 +403,24 @@ export async function POST(request: Request) {
 
   // Track items used for the email summary. In merge mode this is just the
   // new lines (the chef only needs to see what they just submitted).
-  let orderItems = incomingLines;
+  const orderItems = incomingLines;
 
-  // Merge-only counts surfaced in the audit detail (cheap to compute here).
-  let mergeAdded = 0;
-  let mergeBumped = 0;
-
-  // Plan the writes, then apply them ATOMICALLY via the submit_order_with_items
-  // RPC (migration 066). Previously the order upsert and the item writes were
-  // separate statements — a failure between them left the order updated with
-  // stale/empty items, and an admin "Finish & Send" racing this request could
-  // be overwritten. The function re-checks the chef-editable statuses inside
-  // the transaction and raises ORDER_LOCKED if the order moved on.
-  let linesToInsert: typeof incomingLines = incomingLines;
-  let linesToUpdate: MergeUpdate[] = [];
-
-  if (isMerge) {
-    // Merge: sum qty into matching existing lines (same availId+unit+size+
-    // color+variety); anything unmatched is appended. Existing untouched
-    // lines stay put.
-    // (planOrderItemMerge is the unit-tested core — see src/lib/orders.ts.)
-    const { data: existingItems } = await (supabase.from("order_items") as any)
-      .select("id, availability_item_id, unit_type, size_label, color_key, variety_key, menu_section, quantity_requested, notes")
-      .eq("order_id", existingOrder!.id);
-
-    const { toInsert, toUpdate } = planOrderItemMerge(existingItems ?? [], incomingLines);
-    linesToInsert = toInsert;
-    linesToUpdate = toUpdate;
-    mergeAdded = toInsert.length;
-    mergeBumped = toUpdate.length;
-  }
-
-  const { data: orderId, error: submitError } = await (supabase as any).rpc(
-    "submit_order_with_items",
+  // Send contributions, not stale absolute totals. The new RPC serializes
+  // submissions for the same kitchen/date, then merges under the lock.
+  const { data: submitted, error: submitError } = await (supabase as any).rpc(
+    "submit_kitchen_order_v2",
     {
       p_restaurant_id: restaurant_id,
       p_delivery_date: delivery_date,
-      p_freeform_notes: mergedNotes,
-      // chef_id: creator on a new order; the function preserves the stored
-      // value on conflict, so re-supplying the existing chef_id is just to
-      // satisfy NOT NULL on the candidate insert tuple.
-      p_chef_id: isNewOrder ? user.id : (existingOrder.chef_id ?? user.id),
-      p_last_edited_by: user.id,
-      p_replace: !isMerge,
-      p_lines: linesToInsert,
-      p_update_lines: linesToUpdate,
-      p_idempotency_key: idempotency_key ?? null,
+      p_freeform_notes: freeform_notes ?? null,
+      p_lines: incomingLines,
+      p_submission_token: idempotency_key,
+      p_edit_order_id: editing_order_id ?? null,
+      p_expected_revision: editing_order_revision ?? null,
     },
   );
 
-  if (submitError || !orderId) {
+  if (submitError || !submitted?.order_id) {
     const msg = String(submitError?.message ?? "");
     if (msg.includes("ORDER_LOCKED")) {
       return NextResponse.json(
@@ -470,10 +436,13 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     }
+    if (msg.includes("ORDER_CHANGED")) return NextResponse.json({ error: "Another chef changed this order. Reopen the latest order before editing; their additions have been preserved." }, { status: 409 });
+    if (msg.includes("AVAILABILITY_CHANGED")) return NextResponse.json({ error: "Availability changed. Refresh your order and try again." }, { status: 409 });
     console.error("Order submit RPC error:", submitError);
     return NextResponse.json({ error: "Failed to save order" }, { status: 500 });
   }
-  const order = { id: orderId as string };
+  const order = { id: submitted.order_id as string };
+  if (submitted.replayed) return NextResponse.json({ data: { orderId: order.id }, error: null }, { status: 200 });
 
   // Actor name snapshot — fetched once, reused for the audit row AND the email
   // summaries below so we don't double-query profiles.
@@ -491,10 +460,6 @@ export async function POST(request: Request) {
     delivery_date,
     item_count: incomingLines.length,
   };
-  if (isMerge) {
-    auditDetail.added = mergeAdded;
-    auditDetail.bumped = mergeBumped;
-  }
   await recordOrderAudit(supabase, {
     orderId: order.id,
     restaurantId: restaurant_id,

@@ -44,7 +44,8 @@ export async function POST(request: Request) {
   ) {
     return NextResponse.json({ error: "line_ids must be 1–500 ids" }, { status: 400 });
   }
-  const picked = Boolean(body.picked);
+  if (typeof body.picked !== "boolean") return NextResponse.json({ error: "picked must be a boolean" }, { status: 400 });
+  const picked = body.picked;
 
   const admin = createAdminClient();
 
@@ -52,22 +53,25 @@ export async function POST(request: Request) {
   // delivery date; only those get flipped.
   const { data: validRows, error: lookupErr } = await (admin as any)
     .from("order_items")
-    .select("id, order:orders!inner(delivery_date)")
+    .select("id, order:orders!inner(delivery_date,status)")
     .in("id", lineIds)
-    .eq("order.delivery_date", date);
+    .eq("order.delivery_date", date)
+    .in("order.status", ["submitted", "in_progress"])
+    .or("is_shorted.is.null,is_shorted.eq.false");
   if (lookupErr) {
     console.error("[harvest/picked] lookup failed:", lookupErr);
     return NextResponse.json({ error: "Could not load the order line" }, { status: 500 });
   }
   const validIds = (validRows ?? []).map((r: any) => r.id);
-  if (validIds.length === 0) {
-    return NextResponse.json({ error: "No matching lines for this date" }, { status: 404 });
+  if (validIds.length !== new Set(lineIds).size) {
+    return NextResponse.json({ error: "Some lines are no longer editable. Refresh the harvest list." }, { status: 409 });
   }
 
   const { data: updated, error } = await (admin as any)
     .from("order_items")
     .update({ picked_at: picked ? new Date().toISOString() : null })
     .in("id", validIds)
+    .or("is_shorted.is.null,is_shorted.eq.false")
     .select("id");
   if (error) {
     console.error("[harvest/picked] update failed:", error);

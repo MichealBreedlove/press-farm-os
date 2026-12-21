@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 import { HarvestGrid } from "@/app/admin/orders/[date]/HarvestGrid";
 import {
   harvestRowKey,
-  isRowResolved,
+  harvestEditableIds,
+  overlayHarvestPicks,
   type HarvestGridRow,
   type HarvestGridCategory,
   type HarvestGridContainer,
@@ -87,6 +88,7 @@ export function HarvestClient({
   meId,
 }: Props) {
   const [tab, setTab] = useState<PortalTab>(initialTab);
+  const [openOnly, setOpenOnly] = useState(false);
   // Badge = what THIS person has to do now (theirs + anyone's).
   const myOpenCount = todayTasks.filter((x) => isForPerson(x.assignee_ids, meId)).length;
   function pickTab(next: PortalTab) {
@@ -121,11 +123,14 @@ export function HarvestClient({
   // /admin/orders/[date]. Optimistic overlay so the row flips instantly;
   // router.refresh() then reconciles with the server state.
   const [busyRowKey, setBusyRowKey] = useState<string | null>(null);
+  const harvestLock = useRef(false);
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
   const [toggleError, setToggleError] = useState<string | null>(null);
 
   async function handleToggleRow(row: HarvestGridRow, next: boolean) {
-    if (row.lineIds.length === 0 || busyRowKey) return;
+    const ids = harvestEditableIds(row);
+    if (ids.length === 0 || harvestLock.current) return;
+    harvestLock.current = true;
     const key = harvestRowKey(row);
     setBusyRowKey(key);
     setToggleError(null);
@@ -133,14 +138,17 @@ export function HarvestClient({
       const res = await fetch("/api/harvest/picked", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date, line_ids: row.lineIds, picked: next }),
+        body: JSON.stringify({ date, line_ids: ids, picked: next }),
       });
-      if (!res.ok) throw new Error();
-      setOverrides((o) => ({ ...o, [key]: next }));
+      if (!res.ok) { router.refresh(); throw new Error(); }
+      const result = await res.json();
+      if (result.updated !== ids.length) { router.refresh(); throw new Error(); }
+      setOverrides((o) => ({ ...o, ...Object.fromEntries(ids.map(id => [id, next])) }));
       router.refresh();
     } catch {
       setToggleError(t.updateFailed);
     } finally {
+      harvestLock.current = false;
       setBusyRowKey(null);
     }
   }
@@ -154,15 +162,9 @@ export function HarvestClient({
   // Apply optimistic overrides on top of the server-provided rows.
   const displayCategories: HarvestGridCategory[] = categories.map((c) => ({
     ...c,
-    rows: c.rows.map((row) => {
-      const ov = overrides[harvestRowKey(row)];
-      if (ov === undefined) return row;
-      return { ...row, resolvedLineCount: ov ? row.lineIds.length : 0 };
-    }),
+    rows: c.rows.map(row => overlayHarvestPicks(row, overrides)),
   }));
 
-  const allRows = displayCategories.flatMap((c) => c.rows);
-  const doneRows = allRows.filter(isRowResolved).length;
 
   // Re-label containers + categories for the active language. The server
   // sends English labels (shared with the admin page); Spanish re-derives
@@ -276,22 +278,15 @@ export function HarvestClient({
           </div>
         ) : (
           <>
-            <div className="space-y-1">
-              <p className="text-sm text-farm-muted">
-                <span className="font-bold text-farm-dark">{itemCount}</span> {t.itemsToPick}
-                {" · "}
-                <span className="font-bold text-farm-dark">{orderable.length}</span> {t.restaurantsOrdering}
-              </p>
-              <p className={cn("text-sm font-semibold", doneRows === allRows.length && allRows.length > 0 ? "text-farm-green" : "text-farm-dark")}>
-                {doneRows === allRows.length && allRows.length > 0
-                  ? t.allHarvested
-                  : `${doneRows}/${allRows.length} ${t.harvestedCount}`}
-              </p>
-              <p className="text-xs text-farm-muted">{t.tapToMark}</p>
-              {toggleError && <p className="text-xs text-red-700">{toggleError}</p>}
+            <div className="space-y-3">
+              <p className="text-sm text-farm-muted"><span className="font-bold text-farm-dark">{orderable.length}</span> {t.restaurantsOrdering}</p>
+              {toggleError && <p role="alert" className="text-sm font-medium text-red-700">{toggleError}</p>}
             </div>
 
             <HarvestGrid
+              lang={lang}
+              openOnly={openOnly}
+              onOpenOnlyChange={setOpenOnly}
               restaurants={restaurants}
               categories={displayCategories}
               containers={localizedContainers}

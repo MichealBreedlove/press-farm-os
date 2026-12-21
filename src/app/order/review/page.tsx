@@ -101,6 +101,7 @@ export default function OrderReviewPage() {
           // (sums qty for matching lines, appends new ones) instead of
           // wiping the prior order.
           editing_order_id: editingOrderId ?? null,
+          editing_order_revision: orderData.editingOrderRevision ?? null,
           // Same token across retries of THIS submission — makes a lost-
           // response retry a no-op instead of doubling the order.
           idempotency_key: idempotencyKey ?? null,

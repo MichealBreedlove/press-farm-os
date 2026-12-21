@@ -5,7 +5,7 @@ import { formatDeliveryDate, todayPacific, minOrderableDatePacific, ORDER_CUTOFF
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { GreenhouseReadyBanner } from "@/components/shared/GreenhouseReadyBanner";
-import { fetchAvailabilityWithRollover, materializeRollover } from "@/lib/availability";
+import { fetchAvailabilityWithRollover, materializeRollover, visibleChefAvailability } from "@/lib/availability";
 import { getReadyMicrogreens } from "@/lib/microgreens/getReadyToHarvest";
 import { PlanterBedsBanner } from "@/components/shared/PlanterBedsBanner";
 import { getPlanterBedsForOrder } from "@/lib/planter-beds/server";
@@ -84,7 +84,7 @@ export default async function EventOrderPage({
       deliveryDate: selectedDeliveryDate,
       restaurantId: restaurant.id,
       withItem: true,
-      hideUnavailable: true,
+      hideUnavailable: false, // carry the complete Events baseline
     });
 
     // Render the rows materializeRollover returns (target-date ids). A
@@ -94,9 +94,7 @@ export default async function EventOrderPage({
       rawItems = await materializeRollover(createAdminClient(), rawItems!, selectedDeliveryDate);
     }
 
-    availabilityItems = (rawItems ?? []).filter(
-      (ai: any) => ai.item && !ai.item.is_archived,
-    );
+    availabilityItems = visibleChefAvailability(rawItems ?? []);
   }
 
   // Microgreens ready to cut in the greenhouse right now — surfaced so the
