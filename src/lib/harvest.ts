@@ -20,7 +20,7 @@ export interface HarvestGridRow {
   /** Contributing lines already resolved — picked_at set OR shorted. */
   resolvedLineCount: number;
   /** Exact line state, so shortages and completed deliveries are never toggled accidentally. */
-  lineStates?: { id: string; picked: boolean; shorted: boolean; editable: boolean }[];
+  lineStates?: { id: string; restaurantId?: string; picked: boolean; shorted: boolean; editable: boolean }[];
 }
 
 /** Stable identity for a grid row — item × container × size × color × variety. */
@@ -42,6 +42,21 @@ export function isRowHarvested(row: HarvestGridRow): boolean {
   const open = row.lineStates.filter(line => line.editable && !line.shorted);
   const pickable = open.length ? open : row.lineStates.filter(line => !line.shorted);
   return pickable.length > 0 && pickable.every(line => line.picked);
+}
+
+/** A kitchen portion is independently checkable; other kitchens are untouched. */
+export function harvestRestaurantPortion(row: HarvestGridRow, restaurantId: string): HarvestGridRow | null {
+  const lineStates = row.lineStates?.filter(line => line.restaurantId === restaurantId);
+  if (!lineStates?.length) return null;
+  return { ...row, lineStates, lineIds: lineStates.map(line => line.id),
+    resolvedLineCount: lineStates.filter(line => line.picked || line.shorted).length };
+}
+
+/** Apply successful line-level updates without hiding unrelated portions or shortages. */
+export function overlayHarvestPicks(row: HarvestGridRow, overrides: Record<string, boolean>): HarvestGridRow {
+  if (!row.lineStates) return row;
+  const lineStates = row.lineStates.map(line => ({ ...line, picked: overrides[line.id] ?? line.picked }));
+  return { ...row, lineStates, resolvedLineCount: lineStates.filter(line => line.picked || line.shorted).length };
 }
 
 /** Mark only open, non-shorted lines, while preserving actual shortages. */
@@ -214,7 +229,7 @@ export function aggregateHarvest(orders: HarvestOrder[]): HarvestAggregate {
       row.total += qty;
       if (oi.id) {
         row.lineIds.push(oi.id);
-        row.lineStates!.push({ id: oi.id, picked: Boolean(oi.picked_at), shorted: Boolean(oi.is_shorted), editable: order.status === "submitted" || order.status === "in_progress" });
+        row.lineStates!.push({ id: oi.id, restaurantId, picked: Boolean(oi.picked_at), shorted: Boolean(oi.is_shorted), editable: order.status === "submitted" || order.status === "in_progress" });
         if (oi.picked_at || oi.is_shorted) row.resolvedLineCount += 1;
       }
     }
