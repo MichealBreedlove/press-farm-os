@@ -374,14 +374,17 @@ function RestaurantSection({ block }: { block: RestaurantBlock }) {
             <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
               <div className="flex-1">
                 <label htmlFor={`received-by-${block.id}`} className="form-label text-sm font-semibold text-farm-dark">
-                  Marked by
+                  Received by — Full name (required)
                 </label>
                 <input
                   type="text"
                   id={`received-by-${block.id}`}
                   value={markedBy}
                   onChange={(e) => { setMarkedBy(e.target.value); setConfirmClose(false); }}
-                  placeholder="Your name"
+                  placeholder="Enter your full name"
+                  required
+                  autoComplete="name"
+                  disabled={writeBusy}
                   maxLength={100}
                   className="w-full border border-farm-dark/10 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-farm-green"
                 />
@@ -389,15 +392,16 @@ function RestaurantSection({ block }: { block: RestaurantBlock }) {
               <button
                 type="button"
                 onClick={() => remaining > 0 && markedBy.trim() ? setConfirmClose(true) : closeOut()}
-                disabled={writeBusy || !block.deliveryId}
+                disabled={writeBusy || !block.deliveryId || !markedBy.trim()}
                 className="px-4 min-h-[44px] rounded-lg bg-farm-green text-white text-sm font-semibold hover:bg-farm-green-dark disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0"
               >
                 {closing ? "Closing…" : "Close out"}
               </button>
             </div>
+            <p className="text-xs text-farm-muted">Your name and sign-off time are saved with this delivery for accountability.</p>
             {confirmClose && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
               <p className="text-sm font-semibold text-amber-900">{remaining} items have not been verified. Closing locks the checklist. Close anyway?</p>
-              <button type="button" disabled={writeBusy} onClick={closeOut} className="w-full min-h-[44px] rounded-lg bg-farm-green text-white font-semibold">Confirm close out</button>
+              <button type="button" disabled={writeBusy || !markedBy.trim()} onClick={closeOut} className="w-full min-h-[44px] rounded-lg bg-farm-green text-white font-semibold">Confirm close out</button>
               <button type="button" onClick={() => setConfirmClose(false)} className="w-full min-h-[44px] rounded-lg border border-farm-dark/20 bg-white font-semibold">Keep checking</button>
             </div>}
             {!block.deliveryId && (
