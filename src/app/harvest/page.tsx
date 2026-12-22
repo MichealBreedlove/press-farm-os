@@ -2,7 +2,9 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { aggregateHarvest, type HarvestOrder } from "@/lib/harvest";
-import { addDaysISO, todayPacific } from "@/lib/utils";
+import { todayPacific } from "@/lib/utils";
+import { harvestTab } from "@/lib/harvest-days";
+import { loadHarvestDays } from "@/lib/harvest-days-server";
 import { HarvestClient, type HarvestExtra } from "./HarvestClient";
 import { loadTaskBoard } from "@/lib/tasks/board";
 import { loadPickSources } from "@/lib/planting-calendar/server";
@@ -48,27 +50,15 @@ export default async function HarvestPage({ searchParams }: Props) {
 
   const admin = createAdminClient();
 
-  // Nearby delivery dates for the picker — a couple back (finish yesterday's
-  // pick) plus the upcoming week.
-  const { data: nearbyDates } = await (admin as any)
-    .from("delivery_dates")
-    .select("date")
-    .gte("date", addDaysISO(todayPacific(), -2))
-    .lte("date", addDaysISO(todayPacific(), 8))
-    .order("date", { ascending: true });
-
-  const dates: string[] = (nearbyDates ?? []).map((d: any) => d.date);
-  const defaultDate = dates.find((d) => d >= today) ?? dates[dates.length - 1] ?? today;
-  const selected = (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) ? dateParam : defaultDate;
-  if (!dates.includes(selected)) dates.push(selected);
-  dates.sort();
+  const { date: selected, dates, orderDates, datesUnavailable, invalidDate } =
+    await loadHarvestDays(admin, today, dateParam);
 
   // Orders for the selected date — just the fields the harvest roll-up needs
   // (no prices, no chef notes). Admin client: cross-restaurant by design.
   const [
-    { data: ordersRaw },
-    { data: deliveriesRaw },
-    { data: catalogRaw },
+    { data: ordersRaw, error: orderError },
+    { data: deliveriesRaw, error: extrasError },
+    { data: catalogRaw, error: catalogError },
     board,
   ] = await Promise.all([
     (admin as any)
@@ -112,7 +102,11 @@ export default async function HarvestPage({ searchParams }: Props) {
     }),
   ]);
 
-  const orders: any[] = ordersRaw ?? [];
+  // Keep Tasks and date navigation available through a failed sheet read.
+  // Never let a read failure or invalid link look like an empty delivery.
+  const ordersUnavailable = !!orderError || !ordersRaw;
+  const orders: any[] = ordersUnavailable || invalidDate ? [] :
+    ordersRaw.filter((o: HarvestOrder) => o.status !== "draft" && o.status !== "cancelled");
   const agg = aggregateHarvest(orders as HarvestOrder[]);
   // Where each ordered crop is picked, from the Planting Calendar.
   const pickSources = await loadPickSources(
@@ -149,7 +143,14 @@ export default async function HarvestPage({ searchParams }: Props) {
 
   return (
     <HarvestClient
+      key={selected}
       date={selected}
+      invalidDate={invalidDate}
+      datesUnavailable={datesUnavailable}
+      ordersUnavailable={ordersUnavailable}
+      extrasUnavailable={!!extrasError || !deliveriesRaw}
+      catalogUnavailable={!!catalogError || !catalogRaw}
+      orderDates={orderDates}
       dates={dates}
       restaurants={agg.restaurantsInPlay.map((r) => ({
         ...r,
@@ -163,7 +164,7 @@ export default async function HarvestPage({ searchParams }: Props) {
       catalog={(catalogRaw ?? []) as { id: string; name: string; unit_type: string }[]}
       // Tasks first: a farm hand's day is the task list. Harvest is the
       // second tab, for the days they cover the pick (a date link opens it).
-      initialTab={tabParam === "harvest" || (dateParam && tabParam !== "tasks") ? "harvest" : "tasks"}
+      initialTab={harvestTab(tabParam, dateParam)}
       today={today}
       todayTasks={board.todo}
       upcomingTasks={board.upcoming}

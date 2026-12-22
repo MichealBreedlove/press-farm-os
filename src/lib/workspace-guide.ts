@@ -11,7 +11,7 @@ const en: Record<GuideKind, Guide> = {
   },
   harvest: {
     title: "New to harvesting? How to use this list",
-    steps: ["Choose the delivery date. Check Pick from for the crop location.", "Harvest the Total quantity in the unit shown (for example bunches or pounds).", "Separate the amounts under Pack for each kitchen. Check each kitchen’s portion when it is harvested, or the whole item when all portions are ready.", "Use Extra Items to record additional produce for the correct kitchen."],
+    steps: ["Choose a delivery date marked Order, or tap Next order. Confirm the date above the list. Check Pick from for the crop location.", "Harvest the Total quantity in the unit shown (for example bunches or pounds).", "Separate the amounts under Pack for each kitchen. Check each kitchen’s portion when it is harvested, or the whole item when all portions are ready.", "Use Extra Items to record additional produce for the correct kitchen."],
     warning: "Do not check a portion you could not harvest. Tell the farm manager about shortages. If you tap the wrong item, tap it again to undo.",
   },
   tasks: {
@@ -50,7 +50,7 @@ const en: Record<GuideKind, Guide> = {
 const es: Partial<Record<GuideKind, Guide>> = {
   harvest: {
     title: "¿Es nuevo en la cosecha? Cómo usar la lista",
-    steps: ["Elija la fecha de entrega. Consulte Cosechar de para saber dónde está el cultivo.", "Coseche la Cantidad total en la unidad indicada (por ejemplo, manojos o libras).", "Separe las cantidades de cada cocina. Marque cada porción cuando esté cosechada, o todo el artículo cuando todas las porciones estén listas.", "Use Artículos Extra para registrar producto adicional para la cocina correcta."],
+    steps: ["Elija una fecha marcada con Pedido o toque Próximo pedido. Confirme la fecha sobre la lista. Consulte Cosechar de para saber dónde está el cultivo.", "Coseche la Cantidad total en la unidad indicada (por ejemplo, manojos o libras).", "Separe las cantidades de cada cocina. Marque cada porción cuando esté cosechada, o todo el artículo cuando todas las porciones estén listas.", "Use Artículos Extra para registrar producto adicional para la cocina correcta."],
     warning: "No marque lo que no pudo cosechar. Avise al encargado de la granja si falta producto. Si marcó algo por error, tóquelo otra vez.",
   },
   tasks: {
