@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { WorkAlerts } from "@/components/shared/WorkAlerts";
+import { CrewToday, CropUnit } from "@/components/shared/CrewToday";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Check, MapPin, RotateCcw, X } from "lucide-react";
@@ -112,7 +112,7 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
 
   return (
     <div className="space-y-7">
-      <WorkAlerts rows={[...openToday,...openUpcoming]} today={today} me={meId} lang={lang} />
+      <CrewToday rows={[...openToday,...openUpcoming]} today={today} me={meId} lang={lang} />
       <div className="grid grid-cols-2 gap-2" role="group" aria-label={t.taskShowing}>
         {(["mine", "all"] as const).map((key) => (
           <button
@@ -121,7 +121,7 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
             onClick={() => setScope(key)}
             aria-pressed={scope === key}
             className={cn(
-              "min-h-[44px] rounded-xl border text-sm font-semibold transition-colors",
+              "min-h-[48px] rounded-xl border text-sm font-semibold transition-colors",
               scope === key
                 ? "bg-farm-dark text-white border-farm-dark"
                 : "bg-white text-farm-dark/80 border-farm-dark/10 hover:border-farm-dark/30",
@@ -272,6 +272,8 @@ function TaskCard({
   const disabled = busyId !== null;
   const [confirmEarly, setConfirmEarly] = useState(false);
   const place = formatLocation(task, lang);
+  const photos = task.crop?.photo && !task.photo_urls.includes(task.crop.photo)
+    ? [...task.photo_urls, task.crop.photo] : task.photo_urls;
 
   const meta: string[] = [t.taskTypeLabels[task.type] ?? task.type];
   if (task.subject) meta.push(task.subject);
@@ -279,7 +281,7 @@ function TaskCard({
   if (task.due_time) meta.push(task.due_time.slice(0, 5));
 
   return (
-    <li className={cn("card p-4", isDone && "opacity-80")}>
+    <li id={"crew-task-" + task.id} tabIndex={-1} className={cn("card scroll-mt-28 p-4 [overflow-wrap:anywhere] target:ring-2 target:ring-farm-green", isDone && "opacity-80")}>
       <div className="flex items-start gap-3">
         <span className="text-xl leading-none mt-0.5 flex-shrink-0" aria-hidden="true">
           {isDone ? "✓" : TASK_TYPE_ICONS[task.type]}
@@ -293,6 +295,7 @@ function TaskCard({
               <p className="flex items-start gap-1.5"><MapPin className="w-4 h-4 shrink-0 mt-0.5 text-farm-green" aria-hidden="true" /><span><strong>{t.taskWhere}:</strong> {place ?? t.taskWhereUnknown}</span></p>
               <p><strong>{t.taskWho}:</strong> {task.assignee_names.length > 0 ? task.assignee_names.join(", ") : t.taskAnyone}</p>
               <p><strong>{t.taskDue}:</strong> {task.due_date === today ? t.taskToday : formatHarvestDate(task.due_date, lang)}</p>
+              <CropUnit task={task} lang={lang} />
             </div>
           )}
           <p className="text-xs text-farm-muted mt-0.5">{meta.join(" · ")}</p>
@@ -315,17 +318,17 @@ function TaskCard({
         <div className="mt-3"><p className="font-semibold text-sm text-farm-dark">{t.taskInstructions}</p><p className="text-base text-farm-dark/90 whitespace-pre-wrap leading-relaxed mt-1">{description}</p></div>
       )}
 
-      {!isDone && task.photo_urls.length > 0 && (
-        <ul className={cn("grid gap-2 mt-3", task.photo_urls.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
-          {task.photo_urls.map((url) => (
+      {!isDone && photos.length > 0 && (
+        <ul className={cn("grid gap-2 mt-3", photos.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
+          {photos.map((url) => (
             <li key={url}>
               <button
                 type="button"
                 onClick={() => onPhoto(url)}
-                aria-label={t.taskPhoto}
+                aria-label={t.taskPhoto + " · " + (task.subject || title)}
                 className={cn(
                   "relative block w-full rounded-xl overflow-hidden border border-farm-dark/10 bg-farm-cream",
-                  task.photo_urls.length === 1 ? "aspect-[4/3]" : "aspect-square",
+                  photos.length === 1 ? "aspect-[4/3]" : "aspect-square",
                 )}
               >
                 <Image src={url} alt={t.taskPhoto} fill sizes="(max-width: 768px) 100vw, 720px" className="object-cover" />

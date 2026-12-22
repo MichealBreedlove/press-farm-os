@@ -1,4 +1,4 @@
-import { WorkAlerts } from "@/components/shared/WorkAlerts";
+import { CrewToday } from "@/components/shared/CrewToday";
 import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -75,13 +75,13 @@ export default async function FarmTasksPage({
         flower="green-leaf"
       />
       <div className="px-4 py-6 max-w-3xl mx-auto space-y-8">
+        <CrewToday rows={[...full.todo,...full.upcoming]} today={today} me={user.id} lang="both" />
         <WorkspaceGuide kind="head" bilingual />
-        <WorkAlerts rows={[...full.todo,...full.upcoming]} today={today} me={user.id} lang="both" />
         <AddMyTask today={today} />
         <nav aria-label="Whose tasks" className="grid grid-cols-2 gap-2">
           {[
-            { href: "/farm-tasks", label: "Everyone's", active: !mineOnly, count: full.todo.length },
-            { href: "/farm-tasks?show=mine", label: "My tasks", active: mineOnly, count: myCount },
+            { href: "/farm-tasks", label: "Everyone's", es: "De todos", active: !mineOnly, count: full.todo.length },
+            { href: "/farm-tasks?show=mine", label: "My tasks", es: "Mis tareas", active: mineOnly, count: myCount },
           ].map((tab) => (
             <Link
               key={tab.href}
@@ -93,7 +93,7 @@ export default async function FarmTasksPage({
                   : "bg-white text-farm-dark/80 border-farm-dark/10 hover:border-farm-green/40"
               }`}
             >
-              {tab.label}
+              <span>{tab.label}<span lang="es" className="block text-sm font-normal">{tab.es}</span></span>
               {tab.count > 0 && (
                 <span
                   className={`min-w-[24px] h-6 px-1.5 rounded-full text-xs font-bold tabular-nums flex items-center justify-center ${

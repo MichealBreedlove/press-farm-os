@@ -8,6 +8,7 @@ import { todayPacific, formatDeliveryDate } from "@/lib/utils";
 import { ANYONE_LABEL, summarizeWorkload } from "@/lib/tasks/assign";
 import { formatLocation } from "@/lib/tasks/location";
 import { TaskActionButton } from "./TaskActionButton";
+import { CropUnit } from "./CrewToday";
 
 /**
  * Read-only farm task board — what needs doing, what's coming, what was
@@ -154,6 +155,8 @@ function TaskRow({
   const overdue = !done && task.due_date < today;
   const location = formatLocation(task);
   const locationEs = formatLocation(task, "es");
+  const photos = canComplete && task.crop?.photo && !task.photo_urls.includes(task.crop.photo)
+    ? [...task.photo_urls, task.crop.photo] : task.photo_urls;
   const meta = [
     TASK_TYPE_LABELS[task.type],
     task.subject,
@@ -164,7 +167,8 @@ function TaskRow({
   ].filter(Boolean);
 
   return (
-    <li className="card p-4">
+    <li id={canComplete ? "crew-task-" + task.id : undefined} tabIndex={canComplete ? -1 : undefined}
+      className="card scroll-mt-28 p-4 [overflow-wrap:anywhere] target:ring-2 target:ring-farm-green">
       <div className="flex items-start gap-3">
         {done ? (
           <CheckCircle2 className="w-6 h-6 text-farm-green flex-shrink-0 mt-0.5" aria-label="Finished" />
@@ -188,6 +192,7 @@ function TaskRow({
               </p>
               <p><strong>Assigned to{bilingual ? " / Asignada a" : ""}:</strong> {task.assignee_names.length > 0 ? task.assignee_names.join(", ") : bilingual ? "Anyone / Cualquiera" : ANYONE_LABEL}</p>
               <p><strong>Due{bilingual ? " / Fecha" : ""}:</strong> {formatDeliveryDate(task.due_date)}</p>
+              {canComplete && <CropUnit task={task} lang={bilingual ? "both" : "en"} />}
             </div>
           )}
           <p className="text-xs text-farm-muted mt-1">{meta.join(" · ")}</p>
@@ -219,9 +224,9 @@ function TaskRow({
             </p>
           )}
 
-          {!done && task.photo_urls.length > 0 && (
+          {!done && photos.length > 0 && (
             <ul className="flex gap-2 overflow-x-auto mt-3">
-              {task.photo_urls.map((url) => (
+              {photos.map((url) => (
                 <li key={url} className="flex-shrink-0">
                   <a
                     href={url}

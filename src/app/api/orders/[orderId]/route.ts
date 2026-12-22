@@ -49,7 +49,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
 
-  const adminClient = createAdminClient();
+  const adminClient = createAdminClient(user.id);
 
   // Load the order first: the fulfilled path has work to do BEFORE the
   // status flips, and every path needs delivery_date / chef_id / restaurant_id.
@@ -251,7 +251,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const adminClient = createAdminClient();
+  const adminClient = createAdminClient(user.id);
 
   // Delete order_items first (FK constraint)
   await (adminClient.from("order_items") as any).delete().eq("order_id", orderId);

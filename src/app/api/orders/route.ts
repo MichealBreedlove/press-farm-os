@@ -422,6 +422,7 @@ export async function POST(request: Request) {
 
   if (submitError || !submitted?.order_id) {
     const msg = String(submitError?.message ?? "");
+    if (msg.includes("HARVEST_STARTED")) return NextResponse.json({ error: "The farm has already started this order. Add items to the existing order or contact the farm to adjust what is already picked." }, {status:409});
     if (msg.includes("ORDER_LOCKED")) {
       return NextResponse.json(
         { error: "This order has already moved past editing — contact Press Farm to make changes." },

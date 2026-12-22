@@ -32,7 +32,7 @@ export async function POST(request: Request, ctx: RouteCtx) {
     return NextResponse.json({ error: "Each step needs a title and a when" }, { status: 400 });
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.userId);
   const { data: parent } = await (admin as any)
     .from("farm_tasks")
     .select("id, farm_id, type, priority, assigned_to, assignee_ids, location_place, location_quadrant, location_rows, item_id, due_date, stage_group_id, stage_index, source, microgreen_crop_id, microgreen_batch_id")

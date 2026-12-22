@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   const input = await request.json().catch(() => null);
   if (!input) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   try {
-    const db = createAdminClient();
+    const db = createAdminClient(auth.user?.id);
     const [farm, person] = await Promise.all([
       db.from("farms").select("id").single(),
       db.from("profiles").select("full_name").eq("id", auth.user.id).eq("is_active",true).eq("role","admin").single(),

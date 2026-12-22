@@ -8,6 +8,7 @@ import { CATEGORY_LABELS, UNIT_LABELS } from "@/lib/constants";
 import { formatSizeLabel } from "@/lib/leaf-sizes";
 import {
   harvestRowKey,
+  harvestRemainder,
   isRowResolved,
   isRowHarvested,
   harvestEditableIds,
@@ -151,7 +152,9 @@ export function HarvestGrid({
                   const editableIds = harvestEditableIds(row);
                   const details = rowDetails(row, key);
                   const source = sources?.[row.itemId];
-                  const partial = !resolved && row.resolvedLineCount > 0;
+                  const balance = harvestRemainder(row);
+                  const partial = !resolved && (row.resolvedLineCount > 0 || balance.picked > 0);
+                  const split = balance.picked > 0 && balance.remaining > 0;
                   const canToggle = Boolean(onToggleRow && editableIds.length);
                   const pickedPortions = row.lineStates?.filter(line => line.picked && line.editable && !line.shorted)
                     .map(line => ({ id: line.id, kitchen: restaurants.find(r => r.id === line.restaurantId)?.name ?? (es ? "Cocina" : "Kitchen") })) ?? [];
@@ -166,6 +169,10 @@ export function HarvestGrid({
                       {details && <span className="block text-xs text-farm-muted break-words mt-0.5">{details}</span>}
                       {source && source.where.length > 0 && <span className="flex items-start gap-1 text-xs text-farm-green mt-0.5"><MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true"/>{source.where.join("; ")}</span>}
                       <span className={cn("block text-xs font-medium mt-0.5", harvested ? "text-farm-green" : "text-farm-muted")}>{status}</span>
+                      {split && <span className="block text-sm rounded-md bg-amber-50 p-1.5 mt-1 text-amber-950">
+                        {es ? "Ya cosechado" : "Picked"} {formatQty(balance.picked)} {row.unit}
+                        <strong className="block">{es ? "Faltan" : "Still need"} {formatQty(balance.remaining)} {row.unit}</strong>
+                      </span>}
                       {hasShortage && <span className="block text-xs font-semibold text-amber-900 mt-0.5">{es ? "Faltante registrado" : "Shortage recorded"}</span>}
                     </span>
                     <span className="shrink-0 text-right text-farm-green">
@@ -187,12 +194,13 @@ export function HarvestGrid({
                         {restaurants.filter(r => (row.qtyByRestaurant[r.id] ?? 0) > 0).map(r => {
                           const portion = harvestRestaurantPortion(row, r.id);
                           const portionChecked = portion ? isRowHarvested(portion) : false;
-                          const portionPartial = Boolean(portion && !isRowResolved(portion) && portion.resolvedLineCount > 0);
+                          const part = portion ? harvestRemainder(portion) : null;
+                          const portionPartial = Boolean(portion && !isRowResolved(portion) && (portion.resolvedLineCount > 0 || part?.picked));
                           const portionShorted = portion?.lineStates?.some(line => line.shorted);
                           const portionEditable = Boolean(onToggleRow && portion && harvestEditableIds(portion).length);
                           const contents = <>
                             {portionEditable && <span aria-hidden="true" className={cn("w-4 h-4 rounded border flex items-center justify-center shrink-0", portionChecked ? "bg-farm-green border-farm-green text-white" : "border-farm-dark/40")}>{portionChecked ? <Check size={12}/> : portionPartial ? <span className="w-2 h-0.5 bg-farm-green rounded"/> : null}</span>}
-                            <span className="min-w-0 text-xs text-farm-dark break-words">{r.name}{portionShorted && <span className="block text-[10px] text-amber-900 font-semibold">{es ? "Faltante" : "Shortage"}</span>}</span>
+                            <span className="min-w-0 text-xs text-farm-dark break-words">{r.name}{portionPartial && part && part.remaining > 0 && <strong className="block text-amber-900">{es ? "Faltan" : "Need"} {formatQty(part.remaining)} {row.unit}</strong>}{portionShorted && <span className="block text-[10px] text-amber-900 font-semibold">{es ? "Faltante" : "Shortage"}</span>}</span>
                             <span className="font-semibold text-sm tabular-nums ml-auto">{formatQty(row.qtyByRestaurant[r.id])}</span>
                           </>;
                           const classes = cn("min-h-[44px] flex items-center gap-1.5 border-l-2 pl-2 pr-1 text-left", laneStyle(r.name).border, portionChecked && "text-farm-green");
@@ -229,7 +237,7 @@ export function HarvestGrid({
               </tr></thead>
               <tbody>{group.map(row => (
                 <tr key={harvestRowKey(row)} className="border-b border-farm-dark/10 break-inside-avoid">
-                  <td className="py-2 pr-2 font-medium">{row.name}{rowDetails(row, key) && <span className="block text-farm-muted">{rowDetails(row, key)}</span>}{sources?.[row.itemId]?.where.length ? <span className="block text-farm-muted">{sources[row.itemId].where.join("; ")}</span> : null}{sources?.[row.itemId]?.noneInHarvest && nothingInHarvestLabel && <span className="block">{nothingInHarvestLabel}</span>}</td>
+                  <td className="py-2 pr-2 font-medium">{row.name}{harvestRemainder(row).picked > 0 && harvestRemainder(row).remaining > 0 && <strong className="block">{es ? "Faltan" : "Still need"} {formatQty(harvestRemainder(row).remaining)} {row.unit}</strong>}{rowDetails(row, key) && <span className="block text-farm-muted">{rowDetails(row, key)}</span>}{sources?.[row.itemId]?.where.length ? <span className="block text-farm-muted">{sources[row.itemId].where.join("; ")}</span> : null}{sources?.[row.itemId]?.noneInHarvest && nothingInHarvestLabel && <span className="block">{nothingInHarvestLabel}</span>}</td>
                   <td className="py-2 pr-2">{UNIT_LABELS[row.unit] ?? row.unit}</td>
                   {restaurants.map(r => <td key={r.id} className="py-2 px-1 text-right tabular-nums">{row.qtyByRestaurant[r.id] > 0 ? formatQty(row.qtyByRestaurant[r.id]) : "-"}</td>)}
                   <td className="py-2 px-1 text-right font-bold tabular-nums">{formatQty(row.total)}</td>

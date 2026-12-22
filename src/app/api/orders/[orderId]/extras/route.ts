@@ -63,7 +63,7 @@ export async function POST(
     return NextResponse.json({ error: "Invalid unit" }, { status: 400 });
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user?.id);
 
   // 1. Resolve the (delivery_date, restaurant_id) from the order
   const { data: order, error: orderErr } = await (admin as any)
@@ -188,7 +188,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Missing orderId or lineId" }, { status: 400 });
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user?.id);
 
   // Verify the line belongs to a delivery that matches this order's date+restaurant
   // (defensive check — keeps admins from accidentally deleting cross-tenant lines).

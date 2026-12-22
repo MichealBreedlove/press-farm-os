@@ -71,7 +71,7 @@ export async function PATCH(
     return NextResponse.json({ error: 'Invalid shortage item data' }, { status: 400 });
   }
 
-  const adminClient = createAdminClient();
+  const adminClient = createAdminClient(user.id);
 
   // Verify the order exists, fetch order_items to compare quantities
   const { data: order, error: orderError } = await (adminClient.from("orders") as any)

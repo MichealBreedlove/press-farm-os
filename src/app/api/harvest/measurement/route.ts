@@ -35,7 +35,7 @@ async function handle(request: Request, save: boolean) {
   if (save && (!validAmount(body?.quantity) || typeof body?.plantingId !== "string" ||
     typeof body?.version !== "string" || typeof body?.id !== "string")) return fail(400, "invalid");
 
-  const db = createAdminClient();
+  const db = createAdminClient(auth.user?.id);
   const { data, error } = await db.from("order_items")
     .select("quantity_requested,menu_section,picked_at,is_shorted,updated_at,orders!inner(delivery_date,event_date,status,restaurant_id,restaurants!inner(farm_id,slug)),availability_items!inner(item_id,restaurant_id)")
     .eq("id", lineId).maybeSingle();

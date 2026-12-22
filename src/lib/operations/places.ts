@@ -1,5 +1,6 @@
 import { addDays } from "@/lib/forecasting/dates";
 import { formatLocation, type TaskLocation, type TaskPlace } from "@/lib/tasks/location";
+import type { FieldLayout } from "@/lib/planting-calendar/layout";
 
 export const sites = {
   all: "All locations", farm: "Farm", greenhouse: "Greenhouse", press: "PRESS garden",
@@ -10,11 +11,20 @@ export type Place = Exclude<Site, "all">;
 export type Field = TaskLocation & {
   id: string; crop_name: string; variety: string | null; location: string | null;
   harvest_start: string | null; harvest_end: string | null; status: string;
+  sow_date?: string | null; transplant_date?: string | null; termination_date?: string | null;
 };
-export type Box = { id: string; name: string; location: string | null };
-export type BoxCrop = { box_id: string; name: string };
-export type Tray = { status: string; location: string | null };
-export type Places = { fields: Field[]; boxes: Box[]; boxCrops: BoxCrop[]; trays: Tray[] };
+export type Box = { id: string; name: string; location: string | null; size?: string | null };
+export type BoxCrop = { box_id: string; name: string; planted_date?: string | null; end_date?: string | null };
+export type Pick = { day: string; quantity: number; unit: string };
+export type Tray = {
+  id?: string; status: string; location: string | null; tray_label?: string; sow_date?: string;
+  crop?: string; harvest?: string; picks?: Pick[] | null;
+};
+export type History = { field: Field; picks: Pick[] };
+export type Places = {
+  fields: Field[]; boxes: Box[]; boxCrops: BoxCrop[]; trays: Tray[];
+  layout?: FieldLayout | null; history?: History[] | null;
+};
 
 // Several Understudy boxes explicitly mention PRESS as a landmark. Classify by
 // the leading site name and keep unknowns unplaced rather than guessing.

@@ -84,7 +84,7 @@ export async function PUT(
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user.id);
 
   // Snapshot the admin's display name for the audit row.
   const { data: actorProfile } = await (supabase as any)
@@ -101,7 +101,7 @@ export async function PUT(
       `
       id, restaurant_id, delivery_date, freeform_notes,
       order_items(
-        id, availability_item_id, quantity_requested, unit_price_at_order,
+        id, availability_item_id, quantity_requested, unit_price_at_order, is_shorted, picked_at, received_at,
         unit_type, size_label, color_key, variety_key, menu_section, notes,
         availability_item:availability_items(
           id, item_id,
@@ -139,6 +139,9 @@ export async function PUT(
   }
 
   const currentLines: any[] = order.order_items ?? [];
+  if (currentLines.some(l => l.received_at) || (dateChanged && currentLines.some(l => l.picked_at || l.is_shorted))) {
+    return NextResponse.json({error:"This order is being handled. Review its harvest and receiving records before moving it."},{status:409});
+  }
   const currentById = new Map<string, any>(currentLines.map((l) => [l.id, l]));
 
   // Catalog info for added lines (unit list + pricing).
@@ -388,7 +391,7 @@ export async function PUT(
     const { toInsert, toUpdate } = planOrderItemMerge(targetExisting, desiredLines);
 
     for (const u of toUpdate) {
-      await (admin as any)
+      const {error:mergeError} = await (admin as any)
         .from("order_items")
         .update(
           u.notes != null
@@ -396,9 +399,10 @@ export async function PUT(
             : { quantity_requested: u.quantity_requested },
         )
         .eq("id", u.id);
+      if (mergeError) return NextResponse.json({error:"A target quantity changed. Review both days before retrying."},{status:409});
     }
     if (toInsert.length > 0) {
-      await (admin as any).from("order_items").insert(
+      const {error:insertError} = await (admin as any).from("order_items").insert(
         toInsert.map((l) => ({
           order_id: collisionOrder.id,
           availability_item_id: l.availability_item_id,
@@ -413,6 +417,7 @@ export async function PUT(
           created_by: auth.user.id,
         })),
       );
+      if (insertError) return NextResponse.json({error:"Could not combine all items. Review both days before retrying."},{status:409});
     }
 
     // Delete the source order (cascade removes its items).
@@ -463,7 +468,7 @@ export async function PUT(
 
     for (const d of desiredLines) {
       if (!d._existingId) continue;
-      await (admin as any)
+      const {error:changeError} = await (admin as any)
         .from("order_items")
         .update({
           quantity_requested: d.quantity_requested,
@@ -472,6 +477,7 @@ export async function PUT(
           unit_price_at_order: d.unit_price_at_order,
         })
         .eq("id", d._existingId);
+      if (changeError) return NextResponse.json({error:"The kitchen portion changed or is already processed. Review the latest order."},{status:409});
     }
 
     const newOnes = desiredLines.filter((d) => !d._existingId);

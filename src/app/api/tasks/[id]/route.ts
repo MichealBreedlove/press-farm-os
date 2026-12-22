@@ -16,7 +16,7 @@ export async function GET(_req: Request, ctx: RouteCtx) {
   if (!auth.ok) return auth.res;
   const { id } = await ctx.params;
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.userId);
   const { data, error } = await admin
     .from("farm_tasks")
     .select("*")
@@ -65,7 +65,7 @@ export async function PATCH(request: Request, ctx: RouteCtx) {
   if ("location_place" in body || "location_quadrant" in body || "location_rows" in body) {
     Object.assign(updates, sanitizeLocation(body));
   }
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.userId);
 
   // A step's timing: "N days after the previous step" (re-dated from the
   // previous step's finish / due date) or a fixed date (offset cleared).
@@ -146,7 +146,7 @@ export async function DELETE(_req: Request, ctx: RouteCtx) {
   if (!auth.ok) return auth.res;
   const { id } = await ctx.params;
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.userId);
   const { error } = await admin
     .from("farm_tasks")
     .update({ status: "cancelled" })

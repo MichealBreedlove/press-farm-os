@@ -105,7 +105,7 @@ export default function Operations(props: Props) {
       </>}
       {panel === "Crew" && (crew ? <CrewPanel data={crew} site={site} preview={preview} onChange={setCrew} /> : <Missing name="Crew" />)}
       {panel === "Stock" && (inventory ? <InventoryPanel data={inventory} site={site} preview={preview} onChange={setInventory} /> : <Missing name="Stock" />)}
-      {panel === "Places" && (places ? <PlacesPanel data={places} site={site} today={today} /> : <Missing name="Growing area" />)}
+      {panel === "Places" && (places ? <PlacesPanel data={places} site={site} today={today} crew={crew} /> : <Missing name="Growing area" />)}
       {panel === "Costs" && (costs ? <CostsPanel data={costs} preview={preview} onChange={setCosts} /> : <Missing name="Cost" />)}
     </div>
   </main>;

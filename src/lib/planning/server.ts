@@ -4,7 +4,8 @@ import { addDays } from "@/lib/forecasting/dates";
 import type { ForecastMicrogreenBatchRow } from "@/lib/forecasting/types";
 import { DEFAULT_FIELD_LAYOUT, parseFieldLayout } from "@/lib/planting-calendar/layout";
 import { toRequests, type Ordered } from "./requests";
-import { harvests, WEEKS, type Catalog, type Field, type Micro, type Picked, type Tray } from "./supply";
+import { harvests, WEEKS, type Catalog, type Micro, type Picked, type Tray } from "./supply";
+import { successionData, type DatedField } from "./succession";
 import { predictions, type PlanningData } from "./plan";
 import { summarizeValue, type Expense, type ValueDelivery, type ValueLine } from "./finance";
 
@@ -47,7 +48,7 @@ export async function loadPlanning(today: string): Promise<PlanningData> {
         .gte("orders.delivery_date", addDays(today, -406)).lte("orders.delivery_date", last)),
       all<{ order_item_id: string }>(db.from("event_requests").select("id,order_item_id")
         .eq("status", "accepted").not("order_item_id", "is", null)),
-      all<Field>(own("plantings", "id,crop_name,item_id,variety,status,harvest_start,harvest_end,termination_date,bed_feet,quantity,quantity_unit,location_place,location_quadrant,location_rows,harvest_size")
+      all<DatedField>(own("plantings", "id,crop_name,item_id,variety,status,sow_date,transplant_date,harvest_start,harvest_end,termination_date,bed_feet,quantity,quantity_unit,location_place,location_quadrant,location_rows,harvest_size")
         .in("status", ["planned", "planted", "growing", "harvesting", "terminated"])),
       all<Picked>(own("planting_harvests", "id,planting_id,quantity,unit,source,notes,harvested_on").lte("harvested_on", today)),
       all<Micro>(own("microgreen_crops", "id,item_id,name,variety,is_active,ideal_harvest_day,harvest_min_days,harvest_max_days,is_continuous_harvest,productive_life_days,yield_per_tray")),
@@ -70,5 +71,5 @@ export async function loadPlanning(today: string): Promise<PlanningData> {
     ...(value?.crops.map(c => c.itemId) ?? [])]);
   const kitchens = Object.fromEntries(restaurants.map(r => [r.slug, r.name]));
   return { today, kitchens, items: catalog.filter(i => needed.has(i.id)), crops: crops.filter(c => c.item_id && needed.has(c.item_id)),
-    windows, ...prediction, skipped, value };
+    windows, ...prediction, skipped, value, succession:successionData(today,rowLengths,fields,picks,needed) };
 }

@@ -11,11 +11,8 @@ import { createClient } from "@/lib/supabase/client";
 import { purgeServiceWorkerCache } from "@/components/shared/sw-purge";
 import { cn } from "@/lib/utils";
 import { HarvestGrid } from "@/app/admin/orders/[date]/HarvestGrid";
+import { FieldSync, useFieldSheet } from "./FieldSync";
 import {
-  harvestRowKey,
-  harvestEditableIds,
-  overlayHarvestPicks,
-  type HarvestGridRow,
   type HarvestGridCategory,
   type HarvestGridContainer,
 } from "@/lib/harvest";
@@ -65,6 +62,8 @@ interface Props {
   upcomingTasks: FarmHandTask[];
   doneTasks: FarmHandTask[];
   meId: string;
+  preview?: boolean;
+  revision?: string;
 }
 
 const LANG_KEY = "pf-harvest-lang";
@@ -96,7 +95,7 @@ export function HarvestClient({
   todayTasks,
   upcomingTasks,
   doneTasks,
-  meId,
+  meId, preview = false, revision,
 }: Props) {
   const [tab, setTab] = useState<HarvestTab>(initialTab);
   const [openOnly, setOpenOnly] = useState(false);
@@ -120,68 +119,19 @@ export function HarvestClient({
 
   const [lang, setLang] = useState<HarvestLang>("es");
   useEffect(() => {
-    const stored = window.localStorage.getItem(LANG_KEY);
+    let stored;
+    try { stored = window.localStorage.getItem(LANG_KEY); } catch { return; }
     if (stored === "en" || stored === "es") setLang(stored);
   }, []);
   function pickLang(next: HarvestLang) {
     setLang(next);
-    window.localStorage.setItem(LANG_KEY, next);
+    try { window.localStorage.setItem(LANG_KEY, next); } catch { /* Language still works in memory. */ }
   }
 
   const t = HARVEST_STRINGS[lang];
   const router = useRouter();
 
-  // Tap-to-harvest: flips picked_at on every order_item behind the tapped
-  // grid row (all restaurants at once) — the same field the admin pick list
-  // checks off, so progress is shared live between /harvest and
-  // /admin/orders/[date]. Optimistic overlay so the row flips instantly;
-  // router.refresh() then reconciles with the server state.
-  const [busyRowKey, setBusyRowKey] = useState<string | null>(null);
-  const harvestLock = useRef(false);
-  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
-  const [toggleError, setToggleError] = useState<string | null>(null);
-
-  async function handleToggleRow(row: HarvestGridRow, next: boolean) {
-    const ids = harvestEditableIds(row);
-    if (ids.length === 0 || harvestLock.current) return;
-    harvestLock.current = true;
-    const key = harvestRowKey(row);
-    setBusyRowKey(key);
-    setToggleError(null);
-    try {
-      const res = await fetch("/api/harvest/picked", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date, line_ids: ids, picked: next }),
-      });
-      if (!res.ok) throw new Error();
-      const result = await res.json();
-      if (result.updated !== ids.length || result.picked !== next) throw new Error();
-      setOverrides((o) => ({ ...o, ...Object.fromEntries(ids.map(id => [id, next])) }));
-      router.refresh();
-    } catch {
-      // A lost response may have committed the pick. Reload before retrying.
-      router.refresh();
-      setToggleError(t.updateFailed);
-    } finally {
-      harvestLock.current = false;
-      setBusyRowKey(null);
-    }
-  }
-
-  // Server refresh delivers the toggled state in props — drop the overlay
-  // then so a later admin-side change can't be masked by a stale override.
-  useEffect(() => {
-    setOverrides({});
-  }, [categories]);
-
-  // Apply optimistic overrides on top of the server-provided rows.
-  const displayCategories: HarvestGridCategory[] = categories.map((c) => ({
-    ...c,
-    rows: c.rows.map(row => overlayHarvestPicks(row, overrides)),
-  }));
-
-
+  const sheet = useFieldSheet({ actor:meId,date,categories,preview,revision,active:tab==="harvest" && !invalidDate });
   // Re-label containers + categories for the active language. The server
   // sends English labels (shared with the admin page); Spanish re-derives
   // from the unit / category keys.
@@ -254,6 +204,7 @@ export function HarvestClient({
           ))}
         </div>
 
+        <FieldSync sheet={sheet} es={lang==="es"}/>
         <WorkspaceGuide key={tab} kind={tab} lang={lang} />
 
         {tab === "tasks" && (
@@ -293,17 +244,17 @@ export function HarvestClient({
         ) : (
           <>
             <div className="space-y-3">
-              <p className="text-sm text-farm-muted"><span className="font-bold text-farm-dark">{orderable.length}</span> {t.restaurantsOrdering}</p>
-              {toggleError && <p role="alert" className="text-sm font-medium text-red-700">{toggleError}</p>}
+              <p className="text-sm text-farm-muted"><span className="font-bold text-farm-dark">{orderable.length}</span> {orderable.length === 1 ? (lang === "es" ? "restaurante con pedido" : "restaurant ordering") : t.restaurantsOrdering}</p>
+
             </div>
 
             <HarvestGrid
-              captureDate={date}
+              captureDate={sheet.pending.length || preview ? undefined : date}
               lang={lang}
               openOnly={openOnly}
               onOpenOnlyChange={setOpenOnly}
               restaurants={restaurants}
-              categories={displayCategories}
+              categories={sheet.display}
               containers={localizedContainers}
               sources={
                 pickSources
@@ -319,8 +270,7 @@ export function HarvestClient({
                 total: t.total,
                 categoryLabels: t.categoryLabels,
               }}
-              onToggleRow={handleToggleRow}
-              busyRowKey={busyRowKey}
+              onToggleRow={sheet.toggle}
             />
           </>
         ))}
@@ -338,8 +288,8 @@ export function HarvestClient({
             {orderable.map((r) => (
               <ExtrasForRestaurant
                 key={date + ":" + r.orderId}
-                restaurant={r}
-                catalogUnavailable={catalogUnavailable}
+                restaurant={preview ? {...r,orderId:null} : r}
+                catalogUnavailable={catalogUnavailable || preview}
                 extras={extrasByRestaurant[r.id] ?? []}
                 catalog={catalog}
                 lang={lang}

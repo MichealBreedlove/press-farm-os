@@ -24,7 +24,7 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const view = (searchParams.get("view") ?? "today") as "today" | "upcoming" | "done";
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.userId);
 
   const tasks =
     view === "today"
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "title and due_date required" }, { status: 400 });
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.userId);
   // One or more people (`assignee_ids`); the older single `assigned_to` still works.
   const microTask = isMicrogreenTask({ source: "manual", microgreen_crop_id });
   const assignees = await resolveAssignees(admin, assignee_ids ?? assigned_to, { ownerOnly: microTask });

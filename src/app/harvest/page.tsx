@@ -1,3 +1,5 @@
+import { sheetRevision } from "@/lib/field/revision";
+import { previewOnly } from "@/lib/operations/preview";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -38,7 +40,7 @@ export default async function HarvestPage({ searchParams }: Props) {
 
   const { data: profile } = await (supabase as any)
     .from("profiles").select("role, is_active, full_name, must_change_password").eq("id", user.id).single();
-  if (!profile) redirect("/login");
+  if (!profile || !profile.is_active) redirect("/login");
   if (profile.must_change_password) redirect("/set-password");
   // Harvesters (active) live here; admins can peek. Everyone else goes home.
   if (profile.role !== "admin" && !(profile.role === "harvester" && profile.is_active)) {
@@ -49,6 +51,7 @@ export default async function HarvestPage({ searchParams }: Props) {
   const today = todayPacific();
 
   const admin = createAdminClient();
+  const preview = previewOnly();
 
   const { date: selected, dates, orderDates, datesUnavailable, invalidDate } =
     await loadHarvestDays(admin, today, dateParam);
@@ -64,10 +67,11 @@ export default async function HarvestPage({ searchParams }: Props) {
     (admin as any)
       .from("orders")
       .select(`
-        id, status,
+        id, status, updated_at,
         restaurant:restaurants(id, name),
         order_items(
-          id, quantity_requested, quantity_fulfilled, is_shorted, unit_type, size_label, color_key, variety_key, picked_at,
+          id, updated_at, received_at, ${preview ? "" : "field_version, pick_credit, packed_at,"}
+          quantity_requested, quantity_fulfilled, is_shorted, unit_type, size_label, color_key, variety_key, picked_at,
           availability_item:availability_items(
             item:items(id, name, category, unit_type)
           )
@@ -79,8 +83,8 @@ export default async function HarvestPage({ searchParams }: Props) {
     (admin as any)
       .from("deliveries")
       .select(`
-        restaurant_id,
-        delivery_items ( id, quantity, unit, is_bonus, items ( id, name ) )
+        id, restaurant_id, status, closed_at,
+        delivery_items ( id, received_at, ${preview ? "" : "field_version,"} quantity, unit, is_bonus, items ( id, name ) )
       `)
       .eq("delivery_date", selected),
     // Catalog for the add-extra picker — names + units only, NO prices
@@ -107,7 +111,8 @@ export default async function HarvestPage({ searchParams }: Props) {
   const ordersUnavailable = !!orderError || !ordersRaw;
   const orders: any[] = ordersUnavailable || invalidDate ? [] :
     ordersRaw.filter((o: HarvestOrder) => o.status !== "draft" && o.status !== "cancelled");
-  const agg = aggregateHarvest(orders as HarvestOrder[]);
+  const locked = new Set((deliveriesRaw ?? []).filter((d:any) => d.closed_at || d.status==="finalized" || d.status==="closed").map((d:any) => d.restaurant_id));
+  const agg = aggregateHarvest(orders.map(o => ({...o,locked:locked.has(o.restaurant?.id)})));
   // Where each ordered crop is picked, from the Planting Calendar.
   const pickSources = await loadPickSources(
     admin,
@@ -118,7 +123,7 @@ export default async function HarvestPage({ searchParams }: Props) {
   // restaurantId → orderId so the client can hit /api/orders/[orderId]/extras.
   const orderIdByRestaurant: Record<string, string> = {};
   for (const o of orders) {
-    if (o.restaurant?.id && !orderIdByRestaurant[o.restaurant.id]) {
+    if (o.restaurant?.id && !locked.has(o.restaurant.id) && !orderIdByRestaurant[o.restaurant.id]) {
       orderIdByRestaurant[o.restaurant.id] = o.id;
     }
   }
@@ -143,7 +148,9 @@ export default async function HarvestPage({ searchParams }: Props) {
 
   return (
     <HarvestClient
-      key={selected}
+      key={user.id+selected}
+      preview={preview}
+      revision={!orderError && !extrasError ? sheetRevision(ordersRaw ?? [],deliveriesRaw ?? []) : undefined}
       date={selected}
       invalidDate={invalidDate}
       datesUnavailable={datesUnavailable}

@@ -246,7 +246,7 @@ export async function POST(request: Request) {
   // fresh order every time rather than upserting through the chef RPC. Writes
   // go through the service-role client; the route already authenticated the
   // Events account and derived the restaurant server-side.
-  const admin = createAdminClient();
+  const admin = createAdminClient(user.id);
   const now = new Date().toISOString();
 
   // Idempotency: a retry carrying the same token must not create a second
