@@ -135,7 +135,15 @@ submission(chef_a,press,[(mint,2)],"extra-1")
 submission(chef_b,press,[(mint,3)],"extra-2")
 assert psql(f"SELECT quantity_requested=8 AND pick_credit=3 AND picked_at IS NULL FROM order_items WHERE availability_item_id='{mint}'")=="t"
 old=field_line(mint)
+psql(f"SET ROLE service_role; INSERT INTO planting_harvests (id,order_item_id,source,quantity,unit) VALUES ('{uid()}','{mint0['id']}','pick',3,'lbs');")
+assert psql("SELECT count(*) FROM planting_harvests")=="0"
 tap([old],actor=hand)
+psql(f"SET ROLE service_role; INSERT INTO planting_harvests (id,order_item_id,source,quantity,unit) VALUES ('{uid()}','{mint0['id']}','pick',8,'lbs');")
+tap([field_line(mint)],actor=hand,checked=False)
+assert psql("SELECT quantity=3 AND field_estimate FROM planting_harvests")=="t"
+tap([field_line(mint)],actor=hand)
+assert psql("SELECT quantity=8 AND field_estimate FROM planting_harvests")=="t"
+psql("SET ROLE service_role; UPDATE planting_harvests SET quantity=4, notes=NULL")
 submission(chef_b,press,[(mint,3)],"extra-3")
 assert psql(f"SELECT quantity_requested=11 AND pick_credit=8 AND picked_at IS NULL FROM order_items WHERE availability_item_id='{mint}'")=="t"
 tap([old,field_line(under_tomato)],error="FIELD_CHANGED")
@@ -151,7 +159,12 @@ psql(f"UPDATE order_items SET is_shorted=true,quantity_fulfilled=0 WHERE availab
 tap([field_line(basil)],error="FIELD_CHANGED")
 tap([field_line(basil)],stage="pack",error="FIELD_CHANGED")
 psql(f"UPDATE order_items SET replacement_label='Alternative',replacement_quantity=2 WHERE availability_item_id='{basil}'")
-psql(f"INSERT INTO planting_harvests VALUES ('{uid()}','{mint0['id']}','pick',2,'lbs','Measured at harvest.');")
+tap([field_line(mint)])
+assert psql("SELECT quantity=4 AND NOT field_estimate FROM planting_harvests")=="t"
+tap([field_line(mint)],checked=False)
+assert psql("SELECT quantity FROM planting_harvests")=="4"
+psql("UPDATE planting_harvests SET quantity=2,notes='Measured at harvest.'")
+print("PASS: delayed estimate insert, supplemental undo and blank-note manager correction")
 tap([field_line(mint)])
 assert psql("SELECT quantity FROM planting_harvests")=="2"
 def load_pack():
@@ -160,6 +173,7 @@ tap(load_pack(),stage="drop",error="FIELD_CHANGED")
 tap(load_pack(),stage="pack")
 tap([field_line(mint)],checked=False,error="FIELD_CHANGED")
 tap(load_pack(),stage="drop")
+psql(f"UPDATE order_items SET size_label='large' WHERE id='{mint0['id']}'",error="HARVEST_STARTED")
 tap(load_pack(),stage="pack",checked=False,error="FIELD_CHANGED")
 tap(load_pack(),stage="drop",checked=False)
 tap(load_pack(),stage="drop")

@@ -48,14 +48,14 @@ async function handle(request: Request, save: boolean) {
     return fail(409, "changed");
   }
 
-  const { data: pick, error: pickError } = await db.from("planting_harvests")
-    .select("id,planting_id,unit,quantity,harvested_on,source,notes,created_at,updated_at")
+  const { data: pick, error: pickError } = await (db as any).from("planting_harvests")
+    .select("id,planting_id,unit,quantity,harvested_on,source,notes,created_at,updated_at" + (preview ? "" : ",field_estimate"))
     .eq("order_item_id", lineId).eq("farm_id", farmId).eq("source", "pick").maybeSingle();
   if (pickError) return fail(500, "read");
   if (!pick) return fail(save ? 409 : 404, save ? "changed" : "unlinked");
   // Migration 117 gives new picks identical timestamps. Any later calendar
   // correction advances updated_at, even if the manager left notes blank.
-  if (pick.notes !== MEASURED_PICK && (pick.notes || !pick.created_at || pick.created_at !== pick.updated_at)) {
+  if (pick.notes !== MEASURED_PICK && (pick.notes || !pick.created_at || (pick.created_at !== pick.updated_at && pick.field_estimate !== true))) {
     return fail(409, "managed");
   }
   const version = [pick.updated_at, line.picked_at, line.updated_at].join("|");

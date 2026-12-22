@@ -113,8 +113,17 @@ BEGIN
   IF TG_TABLE_NAME = 'order_items' THEN
     IF current_user = 'authenticated' AND (OLD.pick_credit,OLD.picked_at) IS DISTINCT FROM (NEW.pick_credit,NEW.picked_at)
        THEN RAISE EXCEPTION 'FIELD_FORBIDDEN'; END IF;
-    IF (NEW.availability_item_id,NEW.unit_type,NEW.size_label,NEW.color_key,NEW.variety_key,NEW.order_id)
-       IS DISTINCT FROM (OLD.availability_item_id,OLD.unit_type,OLD.size_label,OLD.color_key,OLD.variety_key,OLD.order_id) THEN
+    IF (OLD.received_at IS NOT NULL OR OLD.dropped_at IS NOT NULL)
+      AND (NEW.availability_item_id,NEW.unit_type,NEW.size_label,NEW.color_key,NEW.variety_key,NEW.menu_section,
+           NEW.order_id,NEW.quantity_requested,NEW.is_shorted,NEW.replacement_quantity,NEW.replacement_label,
+           NEW.replacement_item_id,NEW.replacement_unit,NEW.picked_at)
+       IS DISTINCT FROM (OLD.availability_item_id,OLD.unit_type,OLD.size_label,OLD.color_key,OLD.variety_key,OLD.menu_section,
+           OLD.order_id,OLD.quantity_requested,OLD.is_shorted,OLD.replacement_quantity,OLD.replacement_label,
+           OLD.replacement_item_id,OLD.replacement_unit,OLD.picked_at) THEN RAISE EXCEPTION 'HARVEST_STARTED'; END IF;
+    IF (OLD.received_at IS NOT NULL OR OLD.dropped_at IS NOT NULL) AND OLD.is_shorted
+       AND NEW.quantity_fulfilled IS DISTINCT FROM OLD.quantity_fulfilled THEN RAISE EXCEPTION 'HARVEST_STARTED'; END IF;
+    IF (NEW.availability_item_id,NEW.unit_type,NEW.size_label,NEW.color_key,NEW.variety_key,NEW.order_id,NEW.menu_section)
+       IS DISTINCT FROM (OLD.availability_item_id,OLD.unit_type,OLD.size_label,OLD.color_key,OLD.variety_key,OLD.order_id,OLD.menu_section) THEN
       NEW.pick_credit := 0; NEW.picked_at := NULL; NEW.packed_at := NULL; NEW.dropped_at := NULL;
     ELSIF NEW.quantity_requested IS DISTINCT FROM OLD.quantity_requested THEN
       IF OLD.received_at IS NOT NULL OR OLD.dropped_at IS NOT NULL OR OLD.is_shorted THEN RAISE EXCEPTION 'HARVEST_STARTED'; END IF;
@@ -124,7 +133,8 @@ BEGIN
       NEW.packed_at := NULL; NEW.dropped_at := NULL;
       IF NOT coalesce(NEW.is_shorted,false) THEN NEW.quantity_fulfilled := NULL; END IF;
     ELSIF NEW.picked_at IS DISTINCT FROM OLD.picked_at THEN
-      NEW.pick_credit := CASE WHEN NEW.picked_at IS NULL THEN 0 ELSE NEW.quantity_requested END;
+      -- The previous completed amount survives checking and undoing an addition.
+      NEW.pick_credit := CASE WHEN OLD.pick_credit < NEW.quantity_requested THEN OLD.pick_credit ELSE 0 END;
       NEW.packed_at := NULL; NEW.dropped_at := NULL;
     END IF;
     IF (OLD.is_shorted,OLD.replacement_item_id,OLD.replacement_quantity,OLD.replacement_label,OLD.replacement_unit)
@@ -144,6 +154,58 @@ CREATE TRIGGER field_progress BEFORE INSERT OR UPDATE OR DELETE ON public.order_
   FOR EACH ROW EXECUTE FUNCTION public.reconcile_field_progress();
 CREATE TRIGGER field_progress BEFORE INSERT OR UPDATE ON public.delivery_items
   FOR EACH ROW EXECUTE FUNCTION public.reconcile_field_progress();
+
+-- No delayed calendar insert may resurrect an undone check. Keep measured
+-- and manager-corrected rows in place. Only untouched auto-estimates follow
+-- the order. A manager correction may have a blank note.
+ALTER TABLE public.planting_harvests ADD COLUMN field_estimate boolean;
+CREATE FUNCTION public.guard_field_estimate() RETURNS trigger
+LANGUAGE plpgsql SET search_path = '' AS $
+DECLARE target numeric;
+BEGIN
+  IF TG_OP='UPDATE' THEN
+    NEW.field_estimate := pg_trigger_depth() > 1 AND
+      coalesce(nullif(current_setting('pressfarm.adjusting',true),''),'no')='yes';
+  ELSIF NEW.source='pick' AND NEW.order_item_id IS NOT NULL AND current_user='service_role' THEN
+    SELECT quantity_requested INTO target FROM public.order_items
+      WHERE id=NEW.order_item_id AND picked_at IS NOT NULL AND NOT coalesce(is_shorted,false) FOR UPDATE;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    IF NEW.notes IS NULL THEN NEW.quantity := target; NEW.field_estimate := true; END IF;
+  ELSE
+    NEW.field_estimate := false;
+  END IF;
+  RETURN NEW;
+END;
+$;
+REVOKE ALL ON FUNCTION public.guard_field_estimate() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER field_estimate BEFORE INSERT OR UPDATE ON public.planting_harvests
+  FOR EACH ROW EXECUTE FUNCTION public.guard_field_estimate();
+
+CREATE FUNCTION public.adjust_field_estimate() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $
+DECLARE target numeric;
+BEGIN
+  IF (NEW.picked_at,NEW.is_shorted,NEW.quantity_fulfilled,NEW.pick_credit,NEW.quantity_requested)
+    IS NOT DISTINCT FROM (OLD.picked_at,OLD.is_shorted,OLD.quantity_fulfilled,OLD.pick_credit,OLD.quantity_requested)
+    THEN RETURN NULL; END IF;
+  target := CASE WHEN NEW.is_shorted THEN coalesce(NEW.quantity_fulfilled,0)
+    WHEN NEW.picked_at IS NOT NULL THEN NEW.quantity_requested ELSE NEW.pick_credit END;
+  IF target <= 0 THEN
+    DELETE FROM public.planting_harvests h WHERE h.order_item_id=NEW.id AND h.source='pick'
+      AND h.notes IS NULL AND coalesce(h.field_estimate,h.created_at=h.updated_at);
+  ELSE
+    PERFORM set_config('pressfarm.adjusting','yes',true);
+    UPDATE public.planting_harvests h SET quantity=target WHERE h.order_item_id=NEW.id AND h.source='pick'
+      AND h.notes IS NULL AND coalesce(h.field_estimate,h.created_at=h.updated_at)
+      AND h.quantity<>target AND (h.unit=NEW.unit_type OR NEW.unit_type IS NULL);
+    PERFORM set_config('pressfarm.adjusting','no',true);
+  END IF;
+  RETURN NULL;
+END;
+$;
+REVOKE ALL ON FUNCTION public.adjust_field_estimate() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER adjust_field_estimate AFTER UPDATE ON public.order_items
+  FOR EACH ROW EXECUTE FUNCTION public.adjust_field_estimate();
 
 -- One atomic change per tap. Lock parents before children in a stable order.
 -- The token doubles as the version of every affected line, allowing a queued
@@ -216,12 +278,6 @@ BEGIN
   IF matched <> n THEN RAISE EXCEPTION 'FIELD_CHANGED'; END IF;
   IF p_stage='pick' THEN
     UPDATE public.order_items SET picked_at=stamp WHERE id=ANY(ids);
-    -- Only a previous, uncorrected automatic estimate can be topped up.
-    IF p_checked THEN
-      UPDATE public.planting_harvests h SET quantity=li.quantity_requested FROM public.order_items li
-        WHERE h.order_item_id=li.id AND li.id=ANY(ids) AND h.source='pick' AND h.notes IS NULL
-          AND h.unit=li.unit_type AND h.quantity < li.quantity_requested;
-    END IF;
   ELSIF p_stage='pack' THEN
     UPDATE public.order_items SET packed_at=stamp WHERE id=ANY(ids);
     UPDATE public.delivery_items SET packed_at=stamp WHERE id=ANY(extras);

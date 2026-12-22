@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     return fail(503,"Could not confirm the save.");
   }
   if (data?.updated !== lines.length) return fail(503,"Could not confirm the save.");
-  if (body.stage === "pick" && !data.replayed) {
+  if (body.stage === "pick" && body.checked && !data.replayed) {
     await recordPicks(admin, lines.map(l => l.id), body.checked, auth.user.id);
   }
   return NextResponse.json({ token:body.token, updated:data.updated, picked:body.checked, replayed:data.replayed });
