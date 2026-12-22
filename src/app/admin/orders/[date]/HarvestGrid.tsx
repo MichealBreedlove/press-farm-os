@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { MeasuredHarvest } from "@/app/harvest/MeasuredHarvest";
 import { formatQty, cn } from "@/lib/utils";
 import { laneStyle } from "@/lib/lanes";
 import { CATEGORY_LABELS, UNIT_LABELS } from "@/lib/constants";
@@ -43,7 +44,7 @@ const UNIT_NAMES: Record<"en" | "es", Record<string, string>> = {
 
 /** Same consolidated rows and mutations; a field-friendly screen and a separate paper pick sheet. */
 export function HarvestGrid({
-  restaurants, categories, labels, onToggleRow, busyRowKey,
+  restaurants, categories, labels, onToggleRow, busyRowKey, captureDate,
   sources, nothingInHarvestLabel, lang = "en", openOnly = false, onOpenOnlyChange,
 }: {
   restaurants: { id: string; name: string }[];
@@ -52,6 +53,8 @@ export function HarvestGrid({
   labels?: HarvestGridLabels;
   onToggleRow?: (row: HarvestGridRow, next: boolean) => void;
   busyRowKey?: string | null;
+  /** Only live checklists supply this. Training and paper views never load records. */
+  captureDate?: string;
   sources?: HarvestGridSources;
   nothingInHarvestLabel?: string;
   lang?: "en" | "es";
@@ -150,6 +153,8 @@ export function HarvestGrid({
                   const source = sources?.[row.itemId];
                   const partial = !resolved && row.resolvedLineCount > 0;
                   const canToggle = Boolean(onToggleRow && editableIds.length);
+                  const pickedPortions = row.lineStates?.filter(line => line.picked && line.editable && !line.shorted)
+                    .map(line => ({ id: line.id, kitchen: restaurants.find(r => r.id === line.restaurantId)?.name ?? (es ? "Cocina" : "Kitchen") })) ?? [];
                   const hasShortage = row.lineStates?.some(line => line.shorted);
                   const status = saving ? t.saving : harvested ? t.harvested : resolved ? t.complete : partial ? t.partial : t.notHarvested;
                   const header = <>
@@ -196,6 +201,9 @@ export function HarvestGrid({
                           ) : <div key={r.id} className={classes}>{contents}</div>;
                         })}
                       </div>
+                      {captureDate && canToggle && pickedPortions.length > 0 &&
+                        <MeasuredHarvest key={captureDate + pickedPortions.map(p => p.id).join(",")}
+                          date={captureDate} portions={pickedPortions} es={es} units={UNIT_NAMES[lang]} />}
                     </article>
                   );
                 })}

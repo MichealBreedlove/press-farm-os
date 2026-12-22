@@ -404,18 +404,28 @@ export async function recordPicks(admin: AdminClient, lineIds: string[], picked:
   const ids = Array.from(new Set(lineIds.filter(Boolean)));
   if (ids.length === 0) return;
   try {
-    // Start clean either way: a line is recorded once, with its amount as it stands now.
-    const { error: clearError } = await admin.from("planting_harvests").delete().in("order_item_id", ids);
-    if (clearError) {
-      console.error("[PLANTING] harvest record clear failed", clearError);
+    if (!picked) {
+      const { error } = await admin.from("planting_harvests").delete().in("order_item_id", ids);
+      if (error) console.error("[PLANTING] harvest record clear failed", error);
       return;
     }
-    if (!picked) return;
+
+    // Checking a whole row after one kitchen was already picked, or retrying
+    // after a lost response, must not erase measured amounts or corrections.
+    const { data: recorded, error: readError } = await admin.from("planting_harvests")
+      .select("order_item_id").in("order_item_id", ids);
+    if (readError || !recorded) {
+      console.error("[PLANTING] existing harvest record read failed", readError);
+      return;
+    }
+    const existing = new Set(recorded.map(r => r.order_item_id));
+    const missing = ids.filter(id => !existing.has(id));
+    if (!missing.length) return;
 
     const { data: lines, error: lineError } = await admin
       .from("order_items")
       .select("id, quantity_requested, quantity_fulfilled, is_shorted, unit_type, availability_items ( item_id, items ( unit_type ) ), orders ( delivery_date )")
-      .in("id", ids);
+      .in("id", missing);
     if (lineError || !lines) {
       console.error("[PLANTING] picked lines read failed", lineError);
       return;
@@ -454,7 +464,14 @@ export async function recordPicks(admin: AdminClient, lineIds: string[], picked:
     }
     if (inserts.length === 0) return;
     const { error } = await admin.from("planting_harvests").insert(inserts);
-    if (error) console.error("[PLANTING] harvest record failed", error);
+    // If two checklists raced, the unique line index rejected the entire
+    // batch. Retry individual lines without replacing the winner's record.
+    if (error?.code === "23505" && inserts.length > 1) {
+      for (const row of inserts) {
+        const { error: retry } = await admin.from("planting_harvests").insert(row);
+        if (retry && retry.code !== "23505") console.error("[PLANTING] harvest record retry failed", retry);
+      }
+    } else if (error && error.code !== "23505") console.error("[PLANTING] harvest record failed", error);
   } catch (err) {
     console.error("[PLANTING] recordPicks failed", err);
   }

@@ -352,6 +352,12 @@ export default async function AdminDashboardPage() {
 
         <DashboardOperations today={today} work={work} days={deliveryDays} harvests={readySoonLines} />
 
+        <Link href="/admin/operations" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
+          <span><strong className="block text-farm-green-dark">Farm operations</strong>
+            <span className="text-sm text-stone-600">Assign crew tasks, check stock and weather, find crops and review costs</span>
+          </span>
+          <span aria-hidden="true" className="text-xl text-farm-green">→</span>
+        </Link>
         <Link href="/admin/planning" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
           <span><strong className="block text-farm-green-dark">Farm planning</strong>
             <span className="text-sm text-stone-600">Compare kitchen demand, harvest windows, sow dates and farm value</span>

@@ -2,7 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { addDays } from "@/lib/forecasting/dates";
 import type { ForecastMicrogreenBatchRow } from "@/lib/forecasting/types";
-import { parseFieldLayout } from "@/lib/planting-calendar/layout";
+import { DEFAULT_FIELD_LAYOUT, parseFieldLayout } from "@/lib/planting-calendar/layout";
 import { toRequests, type Ordered } from "./requests";
 import { harvests, WEEKS, type Catalog, type Field, type Micro, type Picked, type Tray } from "./supply";
 import { predictions, type PlanningData } from "./plan";
@@ -47,9 +47,9 @@ export async function loadPlanning(today: string): Promise<PlanningData> {
         .gte("orders.delivery_date", addDays(today, -406)).lte("orders.delivery_date", last)),
       all<{ order_item_id: string }>(db.from("event_requests").select("id,order_item_id")
         .eq("status", "accepted").not("order_item_id", "is", null)),
-      all<Field>(own("plantings", "id,crop_name,item_id,variety,status,harvest_start,harvest_end,termination_date,bed_feet,quantity,quantity_unit,location_quadrant,location_rows,harvest_size")
-        .in("status", ["planned", "planted", "growing", "harvesting"])),
-      all<Picked>(own("planting_harvests", "id,planting_id,quantity,unit").lte("harvested_on", today)),
+      all<Field>(own("plantings", "id,crop_name,item_id,variety,status,harvest_start,harvest_end,termination_date,bed_feet,quantity,quantity_unit,location_place,location_quadrant,location_rows,harvest_size")
+        .in("status", ["planned", "planted", "growing", "harvesting", "terminated"])),
+      all<Picked>(own("planting_harvests", "id,planting_id,quantity,unit,source,notes,harvested_on").lte("harvested_on", today)),
       all<Micro>(own("microgreen_crops", "id,item_id,name,variety,is_active,ideal_harvest_day,harvest_min_days,harvest_max_days,is_continuous_harvest,productive_life_days,yield_per_tray")),
       all<ForecastMicrogreenBatchRow>(db.from("microgreen_batches")
         .select("id,crop_id,sow_date,planned_blackout_end,planned_harvest_date,tray_count").lte("sow_date", last)),
@@ -62,7 +62,9 @@ export async function loadPlanning(today: string): Promise<PlanningData> {
   if (layout.error) throw new Error("Cannot verify row lengths");
   const { lines, skipped } = toRequests(ordered, restaurants, catalog, accepted);
   const used = new Set([...cut.map(t => t.tray_id), ...packed.map(t => t.source_tray_id)]);
-  const windows = harvests(today, catalog, fields, parseFieldLayout(layout.data?.value), picks, crops, batches, trays, used);
+  const parsedLayout = parseFieldLayout(layout.data?.value);
+  const rowLengths = parsedLayout === DEFAULT_FIELD_LAYOUT ? { quadrants: {} } : parsedLayout;
+  const windows = harvests(today, catalog, fields, rowLengths, picks, crops, batches, trays, used);
   const prediction = predictions(lines, today);
   const needed = new Set([...prediction.forecast.map(d => d.itemId), ...windows.map(w => w.itemId),
     ...(value?.crops.map(c => c.itemId) ?? [])]);

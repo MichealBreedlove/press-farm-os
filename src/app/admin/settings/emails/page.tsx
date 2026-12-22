@@ -11,7 +11,9 @@ export default async function EmailSettingsPage() {
   if (!user) redirect("/login");
 
   const admin = createAdminClient();
-  const { data: settings } = await admin.from("farm_settings").select("key, value");
+  const { data: settings } = await admin.from("farm_settings").select("key, value")
+    .in("key", ["email_admin", "email_order_notifications", "email_availability_updates", "email_receiver",
+      "email_labor_report", "email_partner_report", "email_partner_name", "weekly_digest_recipients"]);
   const settingsMap: Record<string, string> = {};
   for (const row of settings ?? []) settingsMap[row.key] = row.value ?? "";
 

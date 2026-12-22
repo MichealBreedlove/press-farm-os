@@ -4,6 +4,8 @@ import type { ForecastMicrogreenBatchRow, ForecastMicrogreenCropRow } from "@/li
 import { plantingRowFeet } from "@/lib/planting-calendar/supply";
 import type { FieldLayout } from "@/lib/planting-calendar/layout";
 import type { PlantingRow } from "@/lib/planting-calendar/types";
+import { isMeasuredPick } from "@/lib/yield-capture/measurement";
+import { measuredRates, type MeasuredRate } from "./field-history";
 
 export const WEEKS = 12;
 export type Catalog = {
@@ -16,8 +18,11 @@ export type Catalog = {
 export type Micro = ForecastMicrogreenCropRow & { item_id: string | null; is_active: boolean };
 export type Field = Pick<PlantingRow, "id" | "crop_name" | "item_id" | "variety" | "status" |
   "harvest_start" | "harvest_end" | "termination_date" | "bed_feet" | "quantity" |
-  "quantity_unit" | "location_quadrant" | "location_rows" | "harvest_size">;
-export type Picked = { planting_id: string; quantity: number; unit: string };
+  "quantity_unit" | "location_quadrant" | "location_rows" | "harvest_size"> & { location_place?: string | null };
+export type Picked = {
+  planting_id: string; quantity: number; unit: string;
+  source?: string | null; notes?: string | null; harvested_on?: string | null;
+};
 export type Tray = { id: string; batch_id: string; status: string; terminated_at: string | null };
 
 export type Supply = {
@@ -26,6 +31,7 @@ export type Supply = {
   // Estimated remaining output. Units on a tray are alternative packing choices.
   yields: Record<string, number>;
   ready: string | null; note: string; check: string | null;
+  measured?: MeasuredRate;
 };
 
 export function rates(crop: Micro) {
@@ -45,6 +51,7 @@ export function harvests(today: string, items: Catalog[], fields: Field[], layou
     group.push(p);
     picked.set(p.planting_id, group);
   }
+  const learned = measuredRates(today, fields, picked);
   for (const p of fields) {
     if (!["planted", "growing", "harvesting", "planned"].includes(p.status ?? "")) continue;
     const item = catalog.get(p.item_id ?? "");
@@ -54,8 +61,10 @@ export function harvests(today: string, items: Catalog[], fields: Field[], layou
     const end = p.termination_date && plannedEnd && p.termination_date < plannedEnd ? p.termination_date : plannedEnd;
     if ((start && start > last) || (end && end < today) || (p.termination_date && p.termination_date < today)) continue;
     const feet = plantingRowFeet(p, layout);
-    const unit = item?.yield_unit?.trim().toLowerCase();
-    const rate = Number(item?.yield_per_row_ft);
+    const configured = item?.yield_unit?.trim().toLowerCase();
+    const measured = Number(item?.yield_per_row_ft) > 0 ? undefined : learned(p, configured);
+    const unit = configured || measured?.unit;
+    const rate = measured?.perFoot ?? Number(item?.yield_per_row_ft);
     const records = picked.get(p.id) ?? [];
     const yields: Record<string, number> = {};
     let check: string | null = null;
@@ -65,6 +74,7 @@ export function harvests(today: string, items: Catalog[], fields: Field[], layou
     else if (!feet) check = "Add the planted row length.";
     else if (!unit || !(rate > 0)) check = "Enter yield per row foot and the packing unit in Items.";
     else if (records.some(r => r.unit?.toLowerCase() !== unit)) check = "Picks use another unit. Verify what remains.";
+    else if (records.some(r => r.source === "pick" && !isMeasuredPick(r))) check = "Confirm the amount already picked before using the remaining yield.";
     else {
       // Earlier picks cap the balance. Unpicked past days are not rolled into future weeks.
       const daily = rate * feet / (daysBetween(start, plannedEnd) + 1);
@@ -72,8 +82,8 @@ export function harvests(today: string, items: Catalog[], fields: Field[], layou
       yields[unit] = Math.max(0, Math.min(left, daily * (daysBetween(start > today ? start : today, end) + 1)));
     }
     windows.push({
-      source: "Field", itemId: item?.id ?? null, name: p.crop_name, start, end, ready: null, yields, check,
-      note: [p.variety, p.harvest_size, p.status, feet ? feet + " row ft" : ""].filter(Boolean).join(" · "),
+      source: "Field", itemId: item?.id ?? null, name: p.crop_name, start, end, ready: null, yields, check, measured,
+      note: [p.location_place, p.variety, p.harvest_size, p.status, feet ? feet + " row ft" : ""].filter(Boolean).join(" · "),
     });
   }
 
