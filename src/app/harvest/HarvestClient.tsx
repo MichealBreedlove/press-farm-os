@@ -21,6 +21,7 @@ import {
 } from "@/lib/harvest";
 import {
   HARVEST_STRINGS,
+  formatSheetDate,
   type HarvestLang,
 } from "@/lib/i18n/harvest";
 import { FarmTasks, type FarmHandTask } from "./FarmTasks";
@@ -282,8 +283,12 @@ export function HarvestClient({
         {!ordersUnavailable && !invalidDate && (itemCount === 0 ? (
           <div className="text-center py-12">
             <Image src="/assets/pressfarm/flowers/pea-flower.png" alt="" aria-hidden="true" width={96} height={96} sizes="96px" className="mx-auto h-24 w-auto mb-4" />
-            <h2 className="text-base font-semibold text-farm-dark">{restaurants.length ? t.noPickRows : t.noOrders}</h2>
-            <p className="text-sm text-farm-muted mt-1.5 max-w-sm mx-auto">{restaurants.length ? t.checkShortages : t.noOrdersHint}</p>
+            <h2 className="text-base font-semibold text-farm-dark">
+              {restaurants.length ? t.noPickRows : t.noOrders + " " + formatSheetDate(date,today,lang)}
+            </h2>
+            <p className="text-sm text-farm-muted mt-1.5 max-w-sm mx-auto">
+              {restaurants.length ? t.checkShortages : orderDates.some(d => d !== date) ? t.findOrder : t.noOrdersHint}
+            </p>
           </div>
         ) : (
           <>

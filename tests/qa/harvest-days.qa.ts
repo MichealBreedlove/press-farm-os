@@ -34,7 +34,7 @@ async function selected(page:Page,date:string) {
 
 for (const lang of ["en","es"] as const) {
   const es = lang === "es";
-  const empty = es ? "Aún no hay pedidos" : "No orders yet";
+  const empty = es ? /^No hay pedidos para el .*21.*dic/i : /^No orders for .*Dec 21/i;
   test("harvest dates follow the next open order and survive Tasks and reload · " + lang, async ({page}) => {
     const writes = await isolate(page,lang);
     await page.goto("/harvest");
@@ -46,6 +46,7 @@ for (const lang of ["en","es"] as const) {
     await expect(page.getByText(empty,{exact:true})).toBeVisible();
     const jump = page.getByRole("link",{name:es ? /Próximo pedido/i : /Next order/i});
     await expect(jump).toBeVisible();
+    await expect(page.getByText(es ? /Elige una fecha marcada/ : /Choose a date marked/)).toBeVisible();
     await expect(jump).toHaveAttribute("href",path(next));
     await jump.click();
     await selected(page,next);
@@ -76,6 +77,14 @@ for (const lang of ["en","es"] as const) {
     await expect(page.getByRole("tab",{name:es ? "Cosecha":"Harvest"})).toHaveAttribute("aria-selected","true");
     await expect(page.getByText(empty,{exact:true})).toHaveCount(0);
     await expect(page.getByText(es ? "Artículos Extra":"Extra Items",{exact:true})).toBeVisible();
+    await page.goto(path(next) + "&sample=extras");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByText("Gem lettuce",{exact:true}).first()).toBeVisible();
+    await expect(page.getByText(es ? "Artículos Extra":"Extra Items",{exact:true})).toHaveCount(0);
+    await page.goto(path(next) + "&sample=invalid");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+    await expect(page.getByText("Gem lettuce",{exact:true})).toHaveCount(0);
     expect(writes).toEqual([]);
   });
 }

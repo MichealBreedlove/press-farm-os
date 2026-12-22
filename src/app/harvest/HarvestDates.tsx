@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { HARVEST_STRINGS, formatHarvestDate, type HarvestLang } from "@/lib/i18n/harvest";
+import { HARVEST_STRINGS, formatSheetDate, type HarvestLang } from "@/lib/i18n/harvest";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -17,8 +17,7 @@ export function HarvestDates({ today, date, dates, orderDates, lang, invalidDate
   const t = HARVEST_STRINGS[lang];
   const orders = new Set(orderDates);
   const next = orderDates.find(d => d > date && d >= today);
-  const label = (day: string) => formatHarvestDate(day,lang) +
-    (day.slice(0,4) === today.slice(0,4) ? "" : " " + day.slice(0,4));
+  const label = (day: string) => formatSheetDate(day,today,lang);
 
   // Keep the selected date visible on small phones even for a distant event.
   const visible = new Set(dates.slice(0,8));

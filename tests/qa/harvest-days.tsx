@@ -24,8 +24,8 @@ createRoot(document.getElementById("root")!).render(
   <HarvestClient
     today={today} date={date} dates={[today,"2026-12-24",next]}
     initialTab={query.get("tab") === "tasks" || !query.has("tab") && !query.has("date") ? "tasks" : "harvest"}
-    orderDates={short ? [today] : [next]} datesUnavailable={false} invalidDate={false}
-    ordersUnavailable={unavailable} extrasUnavailable={false} catalogUnavailable={false}
+    orderDates={short ? [today] : [next]} datesUnavailable={false} invalidDate={sample === "invalid"}
+    ordersUnavailable={unavailable} extrasUnavailable={sample === "extras"} catalogUnavailable={false}
     restaurants={hasOrder ? [{id:"press",name:"PRESS",orderId:"sample-order"}] : []}
     categories={hasCrop ? [{key:"herbs_leaves",rows:[row]}] : []}
     itemCount={hasCrop ? 1 : 0} containers={[]} extrasByRestaurant={{}} catalog={[]}

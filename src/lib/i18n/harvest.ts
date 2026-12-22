@@ -30,6 +30,7 @@ export interface HarvestStrings {
   allHarvested: string;
   updateFailed: string;
   noOrders: string;
+  findOrder: string;
   noOrdersHint: string;
   containersNeeded: string;
   item: string;
@@ -129,8 +130,9 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     harvestedCount: "harvested",
     allHarvested: "Everything harvested ✓",
     updateFailed: "Couldn't save — try again",
-    noOrders: "No orders yet",
-    noOrdersHint: "Chefs haven't placed orders for this date yet. Check back later.",
+    noOrders: "No orders for",
+    findOrder: "Choose a date marked Order to see what to pick.",
+    noOrdersHint: "Check back later for new orders.",
     containersNeeded: "Containers Needed",
     item: "Item",
     container: "Cont.",
@@ -246,8 +248,9 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     harvestedCount: "cosechados",
     allHarvested: "Todo cosechado ✓",
     updateFailed: "No se pudo guardar — intente de nuevo",
-    noOrders: "Aún no hay pedidos",
-    noOrdersHint: "Los chefs todavía no han hecho pedidos para esta fecha. Vuelva a revisar más tarde.",
+    noOrders: "No hay pedidos para el",
+    findOrder: "Elige una fecha marcada con Pedido para ver qué cosechar.",
+    noOrdersHint: "Revisa más tarde si hay pedidos nuevos.",
     containersNeeded: "Envases necesarios",
     item: "Artículo",
     container: "Env.",
@@ -360,6 +363,10 @@ export function formatHarvestDate(dateStr: string, lang: HarvestLang): string {
     month: "short",
     day: "numeric",
   });
+}
+
+export function formatSheetDate(day: string, today: string, lang: HarvestLang) {
+  return formatHarvestDate(day,lang) + (day.slice(0,4) === today.slice(0,4) ? "" : " " + day.slice(0,4));
 }
 
 /** Short pill label — "Thu 19" / "jue 19". */
