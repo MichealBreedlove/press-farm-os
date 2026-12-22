@@ -27,7 +27,7 @@ export function AdminHarvestChecklist({date,actor,revision,preview,handoffs,rest
   const display = sheet.display.map(group => ({...group,rows:group.rows.map(row => ({...row,
     lineStates:row.lineStates?.map(l => locked.has(l.id) ? {...l,editable:false} : l),
   }))}));
-  const waiting = !!sheet.pending.length || !sheet.online;
+  const waiting = sheet.pending.some(c => c.date===date) || sheet.badKeys.length>0 || !sheet.online;
   async function mark(line:Parcel,stage:"pack"|"drop") {
     if (lock.current || waiting) return;
     lock.current=true;

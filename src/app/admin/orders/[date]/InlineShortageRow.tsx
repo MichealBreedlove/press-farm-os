@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { subscribePickChanges } from "./pick-events";
 import { AlertTriangle, Check, X, Repeat } from "lucide-react";
 import { formatQty } from "@/lib/utils";
 import { UNIT_LABELS } from "@/lib/constants";
@@ -104,9 +103,14 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
   const [pickedLocal, setPickedLocal] = useState<boolean>(Boolean(orderItem.pickedAt));
   const canPick = canEdit && !orderItem.packed && !orderItem.isShorted;
   useEffect(() => { setPickedLocal(Boolean(orderItem.pickedAt)); }, [orderItem.pickedAt]);
-  useEffect(() => subscribePickChanges(change => {
-    if (change.lineId === orderItem.id) setPickedLocal(change.delta === 1);
-  }), [orderItem.id]);
+  useEffect(() => {
+    function reflect(e:Event) {
+      const picked = (e as CustomEvent<Record<string,boolean>>).detail[orderItem.id];
+      if (typeof picked === "boolean") setPickedLocal(picked);
+    }
+    window.addEventListener("pf:display-checks",reflect);
+    return () => window.removeEventListener("pf:display-checks",reflect);
+  },[orderItem.id]);
 
   const isShorted = orderItem.isShorted;
   const isPicked = pickedLocal;

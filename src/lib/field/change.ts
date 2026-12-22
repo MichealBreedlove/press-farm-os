@@ -43,7 +43,7 @@ export function showChanges(categories: HarvestGridCategory[], changes: Change[]
       for (const c of byLine.get(line.id) ?? []) {
         const expected = c.lines.find(l => l.id === line.id)!;
         if (expected.version !== (line.version ?? null) || expected.qty !== line.qty) continue;
-        line = { ...line, picked:c.checked, credit:c.checked ? line.qty : 0, version:c.token };
+        line = { ...line, picked:c.checked, credit:(line.credit ?? 0) < expected.qty ? line.credit : 0, version:c.token };
       }
       return line;
     });
@@ -55,15 +55,19 @@ export function showChanges(categories: HarvestGridCategory[], changes: Change[]
 // Store IDs and quantities only. Never queue an email, receiver name or price.
 export const prefix = (actor: string) => "pf-check-v1/" + actor + "/";
 export const storageKey = (change: Change) => prefix(change.actor) + change.token;
-export function pendingChecks(store: Storage, actor: string): Pending[] {
+export function pendingChecks(store: Storage, actor: string, badKeys:string[] = []): Pending[] {
   const list: Pending[] = [];
   for (let i=0; i<store.length; i++) {
     const key = store.key(i);
     if (!key?.startsWith(prefix(actor))) continue;
-    const c = JSON.parse(store.getItem(key) ?? "null") as Pending;
-    if (!validChange(c) || c.actor !== actor || c.stage !== "pick" || key !== storageKey(c) || !Number.isSafeInteger(c.time))
-      throw new Error("Unreadable saved check");
-    list.push(c);
+    const raw = store.getItem(key);
+    if (raw === null) continue;
+    try {
+      const c = JSON.parse(raw) as Pending;
+      if (!validChange(c) || c.actor !== actor || c.stage !== "pick" || key !== storageKey(c) || !Number.isSafeInteger(c.time))
+        throw new Error("Unreadable saved check");
+      list.push(c);
+    } catch { badKeys.push(key); }
   }
   return list.sort((a,b) => a.time - b.time);
 }

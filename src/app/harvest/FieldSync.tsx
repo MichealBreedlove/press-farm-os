@@ -20,26 +20,46 @@ export function useFieldSheet({actor,date,categories,revision,preview,lineOrders
   const [accepted,setAccepted] = useState<Change[]>([]);
   const [online,setOnline] = useState(true);
   const [issue,setIssue] = useState<Issue>(null);
+  const [badKeys,setBadKeys] = useState<string[]>([]);
   const [changed,setChanged] = useState(false);
   const running = useRef(false);
   const lastTime = useRef(0);
   const orderRef = useRef(lineOrders);
-  orderRef.current = lineOrders;
   const current = useRef({date,actor});
-  current.current = {date,actor};
-  const previous = useRef({date,actor,revision});
   useEffect(() => {
-    const before = previous.current;
-    const reset = before.date !== date || before.actor !== actor;
-    if (!reset && before.revision && revision && before.revision !== revision) setChanged(true);
+    orderRef.current = lineOrders;
+    current.current = {date,actor};
+    return () => { current.current = {date:"",actor:""}; };
+  },[actor,date,lineOrders]);
+  const allocation = useMemo(() => categories.flatMap(g => g.rows.flatMap(row =>
+    (row.lineStates ?? []).map(l => [row.itemId,row.unit,row.sizeLabel,row.colorKey,row.varietyKey,
+      l.id,l.restaurantId,l.qty,l.shorted].join("/")))).sort().join("|"),[categories]);
+  const [prior,setPrior] = useState({date,actor,allocation,categories});
+  if (prior.categories !== categories || prior.actor !== actor || prior.date !== date) {
+    const reset = prior.date !== date || prior.actor !== actor;
     if (reset) { setChanged(false); setAccepted([]); setPending([]); }
-    else if (!preview) setAccepted(old => old.filter(c => c.lines.some(l => categories.some(g =>
-      g.rows.some(row => row.lineStates?.some(line => line.id===l.id && (line.version ?? null) === l.version))))));
-    previous.current = {date,actor,revision};
-  },[categories,actor,date,revision,preview]);
+    else {
+      if (prior.allocation !== allocation) setChanged(true);
+      if (!preview) {
+        // Keep unacknowledged chains, including undo after check, until the
+        // server has sent their new versions. Never mask a conflicting update.
+        const versions = new Set(categories.flatMap(g => g.rows.flatMap(row =>
+          row.lineStates?.map(l => l.id+"/"+(l.version ?? "")) ?? [])));
+        setAccepted(accepted.filter(c => {
+          if (!c.lines.some(l => versions.has(l.id+"/"+(l.version ?? "")))) return false;
+          for (const l of c.lines) versions.add(l.id+"/"+c.token);
+          return true;
+        }));
+      }
+    }
+    setPrior({date,actor,allocation,categories});
+  }
 
   const load = useCallback(() => {
-    const list = pendingChecks(window.localStorage,actor);
+    const corrupt:string[] = [];
+    const list = pendingChecks(window.localStorage,actor,corrupt);
+    setBadKeys(corrupt);
+    lastTime.current = Math.max(lastTime.current,list[list.length-1]?.time ?? 0);
     setPending(list);
     return list;
   },[actor]);
@@ -58,6 +78,7 @@ export function useFieldSheet({actor,date,categories,revision,preview,lineOrders
         const timer = setTimeout(() => controller.abort(),15000);
         const result = await submitChange(c, controller.signal);
         clearTimeout(timer);
+        if (current.current.actor !== actor) break;
         if (result === "retry" || result === "login") { setIssue(result); break; }
         if (result === "review") {
           localStorage.setItem(storageKey(c),JSON.stringify({...c,conflict:true}));
@@ -81,6 +102,7 @@ export function useFieldSheet({actor,date,categories,revision,preview,lineOrders
     }
   },[actor,load,preview,router]);
 
+  const hasRetry = pending.some(c => !c.conflict);
   useEffect(() => {
     function network() { setOnline(navigator.onLine); void sync(); }
     function storage(e:StorageEvent) {
@@ -91,7 +113,7 @@ export function useFieldSheet({actor,date,categories,revision,preview,lineOrders
     }
     network();
     const timer = window.setInterval(() => {
-      if (!document.hidden && navigator.onLine && pending.some(c => !c.conflict)) void sync();
+      if (!document.hidden && navigator.onLine && hasRetry) void sync();
     },15000);
     window.addEventListener("online",network);
     window.addEventListener("offline",network);
@@ -102,7 +124,7 @@ export function useFieldSheet({actor,date,categories,revision,preview,lineOrders
       window.removeEventListener("offline",network);
       window.removeEventListener("storage",storage);
     };
-  },[actor,sync,router,pending.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  },[actor,sync,router,hasRetry]);
 
   // Check a small digest on return to the field and while the sheet is in use.
   // Refresh the full page data only when something changed.
@@ -172,13 +194,31 @@ export function useFieldSheet({actor,date,categories,revision,preview,lineOrders
     return () => window.removeEventListener("pf:pick-line",handle);
   },[display,toggle,lineOrders]);
 
+  useEffect(() => {
+    if (!lineOrders) return;
+    const states = Object.fromEntries(display.flatMap(g => g.rows.flatMap(row =>
+      row.lineStates?.map(l => [l.id,l.picked]) ?? [])));
+    window.dispatchEvent(new CustomEvent("pf:display-checks",{detail:states}));
+  },[display,lineOrders]);
+
+  function clearUnreadable() {
+    try {
+      for (const key of badKeys) if (key.startsWith(prefix(actor))) localStorage.removeItem(key);
+      load();
+    } catch { setIssue("storage"); }
+  }
   function discard(c:Pending) {
     try { localStorage.removeItem(storageKey(c)); load(); router.refresh(); }
     catch { setIssue("storage"); }
   }
   function retry() { void sync(); if (navigator.onLine) router.refresh(); }
 
-  return {display,toggle,changes, pending,online,preview,issue,changed,discard,retry,seen:() => setChanged(false)};
+  const review = (c:Pending) => {
+    const ids = new Set(c.lines.map(l => l.id));
+    return display.flatMap(g => g.rows.filter(row => row.lineIds.some(id => ids.has(id)))
+      .map(row => [row.name,row.sizeLabel,row.varietyKey,row.colorKey,row.unit].filter(Boolean).join(" · "))).join(", ");
+  };
+  return {display,toggle,changes, pending,online,preview,issue,changed,discard,retry,badKeys,clearUnreadable,review,date,admin:!!lineOrders,seen:() => setChanged(false)};
 }
 
 export function FieldSync({sheet,es=false}:{sheet:ReturnType<typeof useFieldSheet>;es?:boolean}) {
@@ -188,7 +228,7 @@ export function FieldSync({sheet,es=false}:{sheet:ReturnType<typeof useFieldShee
   if (preview) return <p className="rounded-xl bg-sky-50 text-sky-950 px-3 py-2 text-sm print:hidden">
     {es ? "Vista previa. Las marcas son de práctica y se borran al recargar." : "Preview only. Checks are for practice and reset on reload."}
   </p>;
-  if (!pending.length && online && !issue && !changed) return null;
+  if (!pending.length && !sheet.badKeys.length && online && !issue && !changed) return null;
   return <aside className="border border-amber-300 bg-amber-50 rounded-xl p-3 text-sm text-amber-950 space-y-1 print:hidden" aria-live="polite">
     {!online && <strong>{es ? "Sin conexión. Mantén la lista abierta." : "Offline. Keep this sheet open."}</strong>}
     {waiting>0 && <p>{waiting} {es ? "cambios en este dispositivo. Se enviarán al volver la conexión." : "changes saved on this device. They sync when connected."}</p>}
@@ -200,8 +240,13 @@ export function FieldSync({sheet,es=false}:{sheet:ReturnType<typeof useFieldShee
       <span>{es ? "Lista actualizada. Revisa las cantidades pendientes." : "Sheet updated. Check the remaining quantities."}</span>
       <button className="underline min-h-11 px-2" type="button" onClick={sheet.seen}>{es ? "Listo" : "OK"}</button>
     </div>}
+    {sheet.badKeys.length>0 && <div role="alert">
+      <p>{es ? "Hay marcas dañadas. Verifica la lista." : "Some device checks could not be read. Verify your sheet."}</p>
+      <button type="button" className="min-h-11 underline" onClick={sheet.clearUnreadable}>{es ? "Descartar solo las marcas dañadas" : "Discard unreadable checks only"}</button>
+    </div>}
     {conflicts.map(c => <div key={c.token} role="alert" className="border-t border-amber-200 pt-2">
       <strong>{c.date} · {es ? "El pedido cambió. No se aplicó esta marca." : "Order changed. This check was not applied."}</strong>
+      {sheet.date === c.date ? <p>{sheet.review(c)}</p> : <a className="block py-3 underline" href={sheet.admin ? "/admin/orders/"+c.date : "/harvest?tab=harvest&date="+c.date}>{es ? "Abrir el día" : "Open affected day"}</a>}
       <p>{es ? "Revisa las cantidades y marca de nuevo si hace falta." : "Review the quantities and check again if needed."}</p>
       <button className="min-h-11 underline" type="button" onClick={() => sheet.discard(c)}>{es ? "Descartar marca anterior" : "Discard old check"}</button>
     </div>)}

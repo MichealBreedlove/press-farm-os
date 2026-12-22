@@ -29,10 +29,10 @@ export async function PATCH(
   // Verify admin (full_name doubles as the audit actor snapshot below)
   const { data: profileRaw } = await (supabase as any)
     .from("profiles")
-    .select("role, full_name")
+    .select("role, full_name, is_active")
     .eq("id", user.id)
     .single();
-  if (!profileRaw || profileRaw.role !== "admin") {
+  if (!profileRaw || profileRaw.role !== "admin" || !profileRaw.is_active) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -244,10 +244,10 @@ export async function DELETE(
 
   const { data: profileRaw } = await (supabase as any)
     .from("profiles")
-    .select("role")
+    .select("role, is_active")
     .eq("id", user.id)
     .single();
-  if (!profileRaw || profileRaw.role !== "admin") {
+  if (!profileRaw || profileRaw.role !== "admin" || !profileRaw.is_active) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

@@ -107,6 +107,7 @@ test("coming back to the live list refreshes a chef addition without repeating a
   const { state, requests, rejected } = await isolate(page);
   await Promise.all([page.waitForEvent("domcontentloaded"), press(page).click()]);
   await expect(press(page)).toHaveAttribute("aria-checked","true");
+  await expect(other(page)).toHaveAttribute("aria-checked","false");
   expect(state.credit).toBe(5);
   Object.assign(state,{qty:8,picked:false,version:chefVersion});
   await Promise.all([

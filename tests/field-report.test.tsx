@@ -68,6 +68,13 @@ describe("operations report", () => {
     });
     expect(losses(null)).toBeNull();
   });
+  it("separates a shared catalog name across categories and pack sizes", () => {
+    const herb = {...pack,items:{id:"f",name:"Fennel",category:"herbs_leaves"}};
+    const micro = {...pack,id:"2",item_id:"other",items:{id:"other",name:"Fennel",category:"micros_leaves"}};
+    const rows = production([],[],[herb,micro,{...herb,id:"3",size_label:"Baby"}]).delivered;
+    expect(rows).toHaveLength(3);
+    expect(rows?.map(r => r.name)).toContain("Fennel · Microgreens");
+  });
   it("subtracts the expense ledger once even with priced shifts, preserving unknowns", () => {
     const delivered = [{delivery_date:"2026-12-10",total_value:100.10},{delivery_date:"2026-12-10",total_value:20.20}];
     const cost = [{category:"Labor",amount:33.30}];

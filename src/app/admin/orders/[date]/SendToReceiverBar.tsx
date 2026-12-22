@@ -1,11 +1,13 @@
 "use client";
 
+import { pendingChecks } from "@/lib/field/change";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePickAdjusted } from "./pick-events";
 
 interface Props {
   date: string;
+  actor: string;
   /** Total order_items lines across all restaurants for this date. */
   totalLines: number;
   /** Lines that have either picked_at set OR are marked as shorted (i.e. resolved). */
@@ -26,7 +28,7 @@ interface Props {
  * with a clear reason is preferable to hiding it — admin should
  * always know where the workflow ends.
  */
-export function SendToReceiverBar({ date, totalLines, resolvedLines: serverResolvedLines, submittedOrderCount }: Props) {
+export function SendToReceiverBar({ date, actor, totalLines, resolvedLines: serverResolvedLines, submittedOrderCount }: Props) {
   // Follows pick ticks live. A shorted line was already resolved, so
   // ticking it doesn't move this count.
   const resolvedLines = Math.max(
@@ -46,7 +48,19 @@ export function SendToReceiverBar({ date, totalLines, resolvedLines: serverResol
   const everythingResolved = totalLines > 0 && resolvedLines === totalLines;
   const canSend = totalLines > 0 && (submittedOrderCount > 0 || resolvedLines > 0);
 
+  function readyToSend() {
+    try {
+      const damaged:string[] = [];
+      if (navigator.onLine && !pendingChecks(localStorage,actor,damaged).some(c => c.date === date) && !damaged.length)
+        return true;
+    } catch { /* Show the same recovery message if storage is blocked. */ }
+    setConfirmOpen(false);
+    setResult({ok:false,error:"Check your connection and sync or review this day’s harvest checks before sending."});
+    return false;
+  }
+
   async function send() {
+    if (!readyToSend()) return;
     setSending(true);
     setResult(null);
     try {
@@ -107,7 +121,7 @@ export function SendToReceiverBar({ date, totalLines, resolvedLines: serverResol
           </div>
           <button
             type="button"
-            onClick={() => setConfirmOpen(true)}
+            onClick={() => { if (readyToSend()) setConfirmOpen(true); }}
             disabled={sending || !canSend}
             className="px-4 py-2.5 rounded-lg bg-farm-green text-white text-sm font-semibold hover:bg-farm-green-dark disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0 inline-flex items-center gap-1.5"
           >

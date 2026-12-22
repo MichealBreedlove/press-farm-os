@@ -141,7 +141,7 @@ export function HarvestClient({
   }));
 
   const orderable = restaurants.filter((r) => r.orderId);
-  const showExtras = !invalidDate && !ordersUnavailable && orderable.length > 0;
+  const showExtras = !invalidDate && !ordersUnavailable && (orderable.length > 0 || Object.keys(extrasByRestaurant).length > 0);
   const showReadError = datesUnavailable || (!invalidDate && ordersUnavailable) ||
     (showExtras && (extrasUnavailable || catalogUnavailable));
 
@@ -204,7 +204,9 @@ export function HarvestClient({
           ))}
         </div>
 
-        <FieldSync sheet={sheet} es={lang==="es"}/>
+        {tab==="tasks" && preview ? <p className="rounded-xl bg-sky-50 text-sky-950 px-3 py-2 text-sm">
+          {lang==="es" ? "Solo lectura. Usa Práctica para ensayar una entrega." : "Tasks are read-only here. Use Practice to try a delivery."}
+        </p> : <FieldSync sheet={sheet} es={lang==="es"}/>}
         <WorkspaceGuide key={tab} kind={tab} lang={lang} />
 
         {tab === "tasks" && (
@@ -215,6 +217,7 @@ export function HarvestClient({
             upcomingTasks={upcomingTasks}
             doneTasks={doneTasks}
             meId={meId}
+            preview={preview}
           />
         )}
 
@@ -244,7 +247,7 @@ export function HarvestClient({
         ) : (
           <>
             <div className="space-y-3">
-              <p className="text-sm text-farm-muted"><span className="font-bold text-farm-dark">{orderable.length}</span> {orderable.length === 1 ? (lang === "es" ? "restaurante con pedido" : "restaurant ordering") : t.restaurantsOrdering}</p>
+              <p className="text-sm text-farm-muted"><span className="font-bold text-farm-dark">{restaurants.length}</span> {restaurants.length === 1 ? (lang === "es" ? "restaurante con pedido" : "restaurant ordering") : t.restaurantsOrdering}</p>
 
             </div>
 
@@ -285,7 +288,7 @@ export function HarvestClient({
               <p className="text-xs text-farm-muted mt-1 leading-relaxed">{t.extrasHint}</p>
             </div>
 
-            {orderable.map((r) => (
+            {restaurants.filter(r => r.orderId || extrasByRestaurant[r.id]?.length).map((r) => (
               <ExtrasForRestaurant
                 key={date + ":" + r.orderId}
                 restaurant={preview ? {...r,orderId:null} : r}

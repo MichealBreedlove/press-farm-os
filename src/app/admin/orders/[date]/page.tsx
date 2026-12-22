@@ -188,7 +188,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
     const items = order.order_items ?? [];
     orderProgress.set(order.id, {
       total: items.length,
-      picked: items.filter((oi: any) => oi.picked_at).length,
+      picked: items.filter((oi: any) => oi.picked_at && !oi.is_shorted).length,
       shorted: items.filter((oi: any) => oi.is_shorted).length,
     });
   }
@@ -370,7 +370,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
               )}
 
               {/* Items by category — tap any row to mark/edit shortage */}
-              {(order.status !== "fulfilled" && order.status !== "cancelled") && (
+              {(!preview && !order.locked && order.status !== "fulfilled" && order.status !== "cancelled") && (
                 <div className="px-4 py-1.5 bg-pf-master-orange/[0.04] border-b border-pf-master-orange/20">
                   <p className="text-[11px] text-pf-master-orange">
                     Tap any item to mark a shortage
@@ -399,7 +399,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
                           <InlineShortageRow
                             key={oi.id}
                             orderId={order.id}
-                            canEdit={!order.locked && !oi.received_at && order.status !== "fulfilled" && order.status !== "cancelled"}
+                            canEdit={!preview && !order.locked && !oi.dropped_at && !oi.received_at && order.status !== "fulfilled" && order.status !== "cancelled"}
                             catalogItems={catalogItems}
                             orderItem={{
                               id: oi.id,
@@ -444,7 +444,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
               {/* Extras already added (delivery_items not on the original order).
                   Always renders if any exist — admin needs visibility on what's
                   going out beyond the chef's order even after fulfillment. */}
-              <ExtrasList orderId={order.id} extras={extrasByRestaurant[order.id] ?? []} />
+              <ExtrasList readOnly={preview || order.locked} orderId={order.id} extras={extrasByRestaurant[order.id] ?? []} />
 
               {/* Add extras during pick-and-pack — only when the order is still
                   open (not fulfilled or cancelled). Shows up inline below the
@@ -456,7 +456,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
               )}
 
               {/* Actions */}
-              <div className="px-4 py-3 border-t border-farm-dark/5 flex items-center justify-between">
+              {!preview && !order.locked && <div className="px-4 py-3 border-t border-farm-dark/5 flex items-center justify-between">
                 {order.status !== "fulfilled" && order.status !== "cancelled" ? (
                   <FulfillButton orderId={order.id} currentStatus={order.status} />
                 ) : (
@@ -466,7 +466,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
                   <EditOrderLink href={`/admin/orders/${date}/${order.id}/edit`} />
                   <DeleteOrderButton orderId={order.id} restaurantName={order.restaurant?.name ?? "this"} />
                 </div>
-              </div>
+              </div>}
 
               {/* Activity timeline — who placed/edited/shorted/fulfilled, when. */}
               {(auditByOrder.get(order.id)?.length ?? 0) > 0 && (
@@ -487,6 +487,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
       <div className="print:hidden">
         {!preview && <SendToReceiverBar
           date={date}
+          actor={user.id}
           totalLines={totalLines}
           resolvedLines={resolvedLines}
           submittedOrderCount={submittedOrderCount}

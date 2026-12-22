@@ -13,6 +13,7 @@ interface Extra {
 interface Props {
   orderId: string;
   extras: Extra[];
+  readOnly?: boolean;
 }
 
 /**
@@ -23,7 +24,7 @@ interface Props {
  * Only renders when there's at least one extra — otherwise the AddExtraRow
  * sits alone below.
  */
-export function ExtrasList({ orderId, extras }: Props) {
+export function ExtrasList({ orderId, extras, readOnly }: Props) {
   const router = useRouter();
   const [removing, setRemoving] = useState<string | null>(null);
 
@@ -61,7 +62,7 @@ export function ExtrasList({ orderId, extras }: Props) {
                 {extra.quantity} {extra.unit}
               </p>
             </div>
-            <button
+            {!readOnly && <button
               type="button"
               onClick={() => handleRemove(extra.id)}
               disabled={removing === extra.id}
@@ -76,7 +77,7 @@ export function ExtrasList({ orderId, extras }: Props) {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                 </svg>
               )}
-            </button>
+            </button>}
           </li>
         ))}
       </ul>

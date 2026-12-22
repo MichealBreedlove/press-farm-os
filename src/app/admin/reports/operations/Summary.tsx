@@ -64,6 +64,7 @@ export default function Summary({ data, rolling }: { data: SummaryData; rolling:
           {shortages.lines.map(line => <li key={line.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
             <div className="min-w-0">
               <p className="font-semibold">{line.kitchen}{line.event && line.kitchen.toLowerCase() !== "events" && " · Events"} · {line.name}</p>
+              {line.reason && <p className={muted}>{line.reason}</p>}
               <Link prefetch={false} href={"/admin/orders/" + line.day}
                 className="inline-flex min-h-11 items-center text-farm-green-dark underline">View {formatDateShort(line.day)} order</Link>
               {line.replacement && <p>Substitute · {line.replacement}</p>}
@@ -93,7 +94,7 @@ export default function Summary({ data, rolling }: { data: SummaryData; rolling:
       <h2 className={heading}>Labor</h2>
       {shiftCount == null ? <Missing name="Shift records" /> : shiftCount === 0 ?
         <p>No shifts logged this period.</p> : <>
-        <p>{shiftCount} {shiftCount === 1 ? "shift" : "shifts"} · {count(m.hours)} hours · {money(m.wages)} in wages</p>
+        <p>{shiftCount} {shiftCount === 1 ? "shift" : "shifts"} · {count(m.hours)} hours · {m.wages == null ? "Wages unknown" : money(m.wages) + " in wages"}</p>
         {!!m.missingRates && <p className={muted}>Missing hourly rates on {m.missingRates} of {shiftCount} shifts. Wage total withheld.</p>}
       </>}
       <p>Labor in the expense ledger · <strong>{money(m.laborExpense)}</strong></p>

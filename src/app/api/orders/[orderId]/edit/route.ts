@@ -101,7 +101,7 @@ export async function PUT(
       `
       id, restaurant_id, delivery_date, freeform_notes,
       order_items(
-        id, availability_item_id, quantity_requested, unit_price_at_order, is_shorted, picked_at, received_at,
+        id, availability_item_id, quantity_requested, unit_price_at_order, is_shorted, picked_at, received_at, dropped_at, pick_credit,
         unit_type, size_label, color_key, variety_key, menu_section, notes,
         availability_item:availability_items(
           id, item_id,
@@ -139,9 +139,13 @@ export async function PUT(
   }
 
   const currentLines: any[] = order.order_items ?? [];
-  if (currentLines.some(l => l.received_at) || (dateChanged && currentLines.some(l => l.picked_at || l.is_shorted))) {
+  if (currentLines.some(l => l.received_at || l.dropped_at) || (dateChanged && currentLines.some(l => l.picked_at || l.is_shorted || l.pick_credit))) {
     return NextResponse.json({error:"This order is being handled. Review its harvest and receiving records before moving it."},{status:409});
   }
+  if ((body.kept_lines ?? []).some(line => {
+    const prior = currentLines.find(l=>l.id===line.id);
+    return prior?.is_shorted && Number(line.quantity_requested)!==Number(prior.quantity_requested);
+  })) return NextResponse.json({error:"Clear the shortage before changing the requested quantity."},{status:409});
   const currentById = new Map<string, any>(currentLines.map((l) => [l.id, l]));
 
   // Catalog info for added lines (unit list + pricing).

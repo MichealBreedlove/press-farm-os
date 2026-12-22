@@ -1,4 +1,5 @@
 import { addDaysISO, todayPacific } from "@/lib/utils";
+import { ITEM_CATEGORIES } from "@/lib/constants";
 import { costFigures, cropCosts, type CostSetting } from "@/lib/operations/costs";
 import { isMeasuredPick } from "@/lib/yield-capture/measurement";
 
@@ -22,9 +23,9 @@ export type Rows<T> = T[] | null;
 export type Shift = { hours: number | null; hourly_rate: number | null };
 export type Expense = { amount: number | null; category: string };
 export type Delivery = { total_value: number | null; delivery_date: string };
-export type Crop = { id: string; name: string };
+export type Crop = { id: string; name: string; category?: string };
 export type Portion = {
-  id: string; quantity: number; unit: string; is_bonus: boolean | null;
+  id: string; quantity: number; unit: string; size_label?: string | null; is_bonus: boolean | null;
   item_id: string | null; line_total: number | null; items: Crop | null;
   deliveries: { status: string; delivery_date: string };
 };
@@ -39,10 +40,16 @@ export type Ordered = {
   id: string; is_shorted: boolean; quantity_requested: number; quantity_fulfilled: number | null;
   unit_type: string | null; size_label: string | null; color_key: string | null; variety_key: string | null;
   menu_section: string | null; replacement_label: string | null; replacement_item_id: string | null;
-  replacement_quantity: number | null; replacement_unit: string | null;
+  replacement_quantity: number | null; replacement_unit: string | null; shortage_reason?: string | null;
   orders: { delivery_date: string; event_date: string | null; restaurants: { name: string } };
-  availability_items: { items: { name: string; unit_type: string | null } } | null;
+  availability_items: { items: { name: string; category?: string; unit_type: string | null } } | null;
 };
+
+// Names can repeat across catalog sections (for example, herbs and micros).
+function cropLabel(item: { name: string; category?: string }) {
+  const category = ITEM_CATEGORIES.find(c => c.value === item.category)?.label || item.category;
+  return [item.name, category].filter(Boolean).join(" · ");
+}
 
 const cents = (amount: number) => Math.round(amount * 100);
 function sumMoney(values: (number | null)[]) {
@@ -71,7 +78,7 @@ export function fieldMoney(deliveries: Rows<Delivery>, expenses: Rows<Expense>, 
 export function margins(end: string, lines: Rows<Portion>, settings: Rows<CostSetting>) {
   if (!lines || !settings) return null;
   const crops = new Map<string, Crop>();
-  for (const line of lines) if (line.items) crops.set(line.items.id, line.items);
+  for (const line of lines) if (line.items) crops.set(line.items.id, { ...line.items, name: cropLabel(line.items) });
   try {
     const data = cropCosts(end, [...crops.values()], lines, settings);
     const priced = data.crops.flatMap(crop => {
@@ -111,7 +118,10 @@ export function production(picks: Rows<Pick>, cuts: Rows<Cut>, lines: Rows<Porti
     add(planting, label, p.unit, p.quantity, p.source !== "manual" && !isMeasuredPick(p));
   }
   for (const cut of cuts ?? []) add(trays, trayCrop(cut.microgreen_trays), cut.unit, cut.yield_oz, false);
-  for (const line of lines ?? []) add(delivered, line.items?.name || "Unlinked crop", line.unit, line.quantity, !!line.is_bonus);
+  for (const line of lines ?? []) {
+    const label = [line.items ? cropLabel(line.items) : "Unlinked crop", line.size_label].filter(Boolean).join(" · ");
+    add(delivered, label, line.unit, line.quantity, !!line.is_bonus);
+  }
   const sorted = (map: Map<string, Row>) => [...map.values()].sort((a,b) =>
     a.name.localeCompare(b.name) || a.unit.localeCompare(b.unit));
   return { planting: picks && sorted(planting), trays: cuts && sorted(trays), delivered: lines && sorted(delivered) };
@@ -138,13 +148,13 @@ export function shortages(orders: Rows<Ordered>) {
     const day = o.orders.delivery_date;
     const kitchen = o.orders.restaurants?.name || "Unknown kitchen";
     const event = !!o.orders.event_date || o.menu_section === "events";
-    const name = [item?.name || "Unknown crop", o.size_label, o.variety_key, o.color_key].filter(Boolean).join(" · ");
+    const name = [item ? cropLabel(item) : "Unknown crop", o.size_label, o.variety_key, o.color_key].filter(Boolean).join(" · ");
     const unit = (o.unit_type?.trim() || item?.unit_type?.split(",")[0]?.trim() || "Unknown unit").toUpperCase();
     const requested = o.quantity_requested;
     const short = Math.max(0, requested - Math.max(0, o.quantity_fulfilled ?? 0));
     const replacement = o.replacement_label || o.replacement_item_id
       ? [o.replacement_quantity, o.replacement_unit?.toUpperCase(), o.replacement_label || "substitute"].filter(v => v != null).join(" ") : null;
-    return { id: o.id, day, kitchen, event, name, unit, requested, short, replacement };
+    return { id: o.id, day, kitchen, event, name, unit, requested, short, replacement, reason: o.shortage_reason?.trim() };
   }).sort((a,b) => b.day.localeCompare(a.day) || a.kitchen.localeCompare(b.kitchen) || a.name.localeCompare(b.name));
   return { lines, days: new Set(orders.map(o => o.orders.delivery_date)).size, affected: new Set(lines.map(l => l.day)).size };
 }

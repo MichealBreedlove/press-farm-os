@@ -41,11 +41,11 @@ export async function loadField(db: Db, farmId: string, period: Period) {
       .eq("microgreen_trays.microgreen_batches.microgreen_crops.farm_id",farmId)
       .gte("harvested_at", from).lt("harvested_at", until)),
     reportRows<Portion>(admin.from("delivery_items")
-      .select("id,quantity,unit,is_bonus,item_id,line_total,items(id,name),deliveries!inner(delivery_date,status,restaurants!inner(farm_id))")
+      .select("id,quantity,unit,size_label,is_bonus,item_id,line_total,items(id,name,category),deliveries!inner(delivery_date,status,restaurants!inner(farm_id))")
       .eq("deliveries.restaurants.farm_id",farmId).in("deliveries.status",posted)
       .gte("deliveries.delivery_date",start).lte("deliveries.delivery_date",end)),
     reportRows<Ordered>(admin.from("order_items")
-      .select("id,is_shorted,quantity_requested,quantity_fulfilled,unit_type,size_label,color_key,variety_key,menu_section,replacement_label,replacement_quantity,replacement_unit,replacement_item_id,orders!inner(delivery_date,event_date,status,restaurants!inner(name,farm_id)),availability_items(items(name,unit_type))")
+      .select("id,is_shorted,shortage_reason,quantity_requested,quantity_fulfilled,unit_type,size_label,color_key,variety_key,menu_section,replacement_label,replacement_quantity,replacement_unit,replacement_item_id,orders!inner(delivery_date,event_date,status,restaurants!inner(name,farm_id)),availability_items(items(name,category,unit_type))")
       .eq("orders.restaurants.farm_id",farmId).in("orders.status",["submitted","in_progress","fulfilled"])
       .gte("orders.delivery_date",start).lte("orders.delivery_date",end)),
     reportRows<Loss>(admin.from("microgreen_trays").select("id,lost_reason," + tray)

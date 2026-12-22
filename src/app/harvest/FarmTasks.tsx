@@ -26,6 +26,7 @@ interface Props {
   doneTasks: FarmHandTask[];
   /** The signed-in person — "My tasks" = assigned to them, or to anyone. */
   meId: string;
+  preview?: boolean;
 }
 
 /**
@@ -34,7 +35,7 @@ interface Props {
  * Spanish; one big button marks a task finished, "Undo" on the finished
  * list takes it back. Creating / editing tasks stays on /admin/tasks.
  */
-export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, meId }: Props) {
+export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, meId, preview=false }: Props) {
   const t = HARVEST_STRINGS[lang];
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -63,7 +64,7 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
   }, [router]);
 
   async function act(id: string, action: "complete" | "reopen") {
-    if (saving.current) return;
+    if (saving.current || preview) return;
     saving.current = true;
     setBusyId(id);
     setError(false);
@@ -108,7 +109,7 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
   const dateHeading = (d: string) =>
     d === tomorrow ? `${t.taskTomorrow} · ${formatHarvestDate(d, lang)}` : formatHarvestDate(d, lang);
 
-  const cardProps = { lang, today, busyId, onPhoto: setLightbox };
+  const cardProps = { lang, today, busyId:preview ? "preview" : busyId, onPhoto: setLightbox };
 
   return (
     <div className="space-y-7">
