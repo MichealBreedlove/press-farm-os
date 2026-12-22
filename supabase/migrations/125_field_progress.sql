@@ -160,7 +160,7 @@ CREATE TRIGGER field_progress BEFORE INSERT OR UPDATE ON public.delivery_items
 -- the order. A manager correction may have a blank note.
 ALTER TABLE public.planting_harvests ADD COLUMN field_estimate boolean;
 CREATE FUNCTION public.guard_field_estimate() RETURNS trigger
-LANGUAGE plpgsql SET search_path = '' AS $
+LANGUAGE plpgsql SET search_path = '' AS $$
 DECLARE target numeric;
 BEGIN
   IF TG_OP='UPDATE' THEN
@@ -176,13 +176,13 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 REVOKE ALL ON FUNCTION public.guard_field_estimate() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER field_estimate BEFORE INSERT OR UPDATE ON public.planting_harvests
   FOR EACH ROW EXECUTE FUNCTION public.guard_field_estimate();
 
 CREATE FUNCTION public.adjust_field_estimate() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE target numeric;
 BEGIN
   IF (NEW.picked_at,NEW.is_shorted,NEW.quantity_fulfilled,NEW.pick_credit,NEW.quantity_requested)
@@ -202,7 +202,7 @@ BEGIN
   END IF;
   RETURN NULL;
 END;
-$;
+$$;
 REVOKE ALL ON FUNCTION public.adjust_field_estimate() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER adjust_field_estimate AFTER UPDATE ON public.order_items
   FOR EACH ROW EXECUTE FUNCTION public.adjust_field_estimate();
