@@ -3,7 +3,8 @@
 import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
+import { HarvestDates } from "./HarvestDates";
+import { harvestTab, harvestTabUrl, type HarvestTab } from "@/lib/harvest-days";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -20,8 +21,6 @@ import {
 } from "@/lib/harvest";
 import {
   HARVEST_STRINGS,
-  formatHarvestDate,
-  formatHarvestDateShort,
   type HarvestLang,
 } from "@/lib/i18n/harvest";
 import { FarmTasks, type FarmHandTask } from "./FarmTasks";
@@ -43,6 +42,12 @@ interface CatalogItem {
 interface Props {
   date: string;
   dates: string[];
+  orderDates: string[];
+  datesUnavailable: boolean;
+  invalidDate: boolean;
+  ordersUnavailable: boolean;
+  extrasUnavailable: boolean;
+  catalogUnavailable: boolean;
   /** Restaurants with orders this date; orderId targets the extras API. */
   restaurants: { id: string; name: string; orderId: string | null }[];
   categories: HarvestGridCategory[];
@@ -52,7 +57,7 @@ interface Props {
   itemCount: number;
   extrasByRestaurant: Record<string, HarvestExtra[]>;
   catalog: CatalogItem[];
-  initialTab: PortalTab;
+  initialTab: HarvestTab;
   /** Pacific YYYY-MM-DD — "overdue" is measured against this. */
   today: string;
   todayTasks: FarmHandTask[];
@@ -60,8 +65,6 @@ interface Props {
   doneTasks: FarmHandTask[];
   meId: string;
 }
-
-type PortalTab = "harvest" | "tasks";
 
 const LANG_KEY = "pf-harvest-lang";
 
@@ -74,6 +77,12 @@ const LANG_KEY = "pf-harvest-lang";
 export function HarvestClient({
   date,
   dates,
+  orderDates,
+  datesUnavailable,
+  invalidDate,
+  ordersUnavailable,
+  extrasUnavailable,
+  catalogUnavailable,
   restaurants,
   categories,
   pickSources,
@@ -88,22 +97,25 @@ export function HarvestClient({
   doneTasks,
   meId,
 }: Props) {
-  const [tab, setTab] = useState<PortalTab>(initialTab);
+  const [tab, setTab] = useState<HarvestTab>(initialTab);
   const [openOnly, setOpenOnly] = useState(false);
   // Badge = what THIS person has to do now (theirs + anyone's).
   const myOpenCount = todayTasks.filter((x) => isForPerson(x.assignee_ids, meId)).length;
-  function pickTab(next: PortalTab) {
+  function pickTab(next: HarvestTab) {
     setTab(next);
-    // Keep the URL in step so a reload / shared link opens the same tab,
-    // without a server round-trip.
-    const url = new URL(window.location.href);
-    if (next === "harvest") url.searchParams.set("tab", "harvest");
-    else {
-      url.searchParams.delete("tab");
-      url.searchParams.delete("date");
-    }
+    // Keep the delivery day in both URLs. Refreshing Tasks or sharing a
+    // bookmark must not move the user to a different kitchen delivery.
+    const url = harvestTabUrl(window.location.href, next, invalidDate ? null : date);
     window.history.replaceState(null, "", url);
   }
+  useEffect(() => {
+    function onHistory() {
+      const query = new URLSearchParams(window.location.search);
+      setTab(harvestTab(query.get("tab"), query.get("date")));
+    }
+    window.addEventListener("popstate", onHistory);
+    return () => window.removeEventListener("popstate", onHistory);
+  }, []);
 
   const [lang, setLang] = useState<HarvestLang>("es");
   useEffect(() => {
@@ -178,11 +190,14 @@ export function HarvestClient({
   }));
 
   const orderable = restaurants.filter((r) => r.orderId);
+  const showExtras = !invalidDate && !ordersUnavailable && orderable.length > 0;
+  const showReadError = datesUnavailable || (!invalidDate && ordersUnavailable) ||
+    (showExtras && (extrasUnavailable || catalogUnavailable));
 
   return (
     // lang follows the toggle so VoiceOver / TalkBack read the Spanish UI
     // with Spanish pronunciation instead of the root <html lang="en">.
-    <main id="main" lang={lang} className="pb-10">
+    <main id="main" lang={lang} translate="no" className="pb-10">
       <header className="page-header sticky top-0 z-30">
         <div className="flex items-center justify-between gap-3">
           <h1 className="page-title">{tab === "tasks" ? t.tasksTitle : t.harvestList}</h1>
@@ -238,7 +253,7 @@ export function HarvestClient({
           ))}
         </div>
 
-        <WorkspaceGuide kind={tab === "tasks" ? "tasks" : "harvest"} lang={lang} />
+        <WorkspaceGuide key={tab} kind={tab} lang={lang} />
 
         {tab === "tasks" && (
           <FarmTasks
@@ -252,34 +267,23 @@ export function HarvestClient({
         )}
 
         {tab === "harvest" && (<>
-        {/* Date picker — pill per nearby delivery date */}
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-farm-muted mb-2">
-            {t.forDate} <span className="text-farm-dark normal-case">{formatHarvestDate(date, lang)}</span>
-          </p>
-          <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
-            {dates.map((d) => (
-              <Link
-                key={d}
-                href={`/harvest?tab=harvest&date=${d}`}
-                className={cn(
-                  "flex-shrink-0 min-h-[44px] px-4 rounded-xl border text-sm font-medium flex items-center capitalize transition-colors",
-                  d === date
-                    ? "bg-farm-green text-white border-farm-green shadow-sm"
-                    : "bg-white text-farm-dark/80 border-farm-dark/10 hover:border-farm-green/40",
-                )}
-              >
-                {formatHarvestDateShort(d, lang)}
-              </Link>
-            ))}
-          </div>
-        </div>
+        <HarvestDates {...{ date, dates, today, orderDates, invalidDate, lang }} />
 
-        {itemCount === 0 ? (
+        {showReadError && (
+          <div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-950">
+            {datesUnavailable && <p>{t.datesError}</p>}
+            {!invalidDate && ordersUnavailable && <p>{t.orderError}</p>}
+            {showExtras && extrasUnavailable && <p>{t.extrasError}</p>}
+            {showExtras && catalogUnavailable && <p>{t.catalogError}</p>}
+            <button type="button" className="min-h-11 underline" onClick={() => router.refresh()}>{t.retryLoad}</button>
+          </div>
+        )}
+
+        {!ordersUnavailable && !invalidDate && (itemCount === 0 ? (
           <div className="text-center py-12">
             <Image src="/assets/pressfarm/flowers/pea-flower.png" alt="" aria-hidden="true" width={96} height={96} sizes="96px" className="mx-auto h-24 w-auto mb-4" />
-            <h2 className="text-base font-semibold text-farm-dark">{t.noOrders}</h2>
-            <p className="text-sm text-farm-muted mt-1.5 max-w-sm mx-auto">{t.noOrdersHint}</p>
+            <h2 className="text-base font-semibold text-farm-dark">{restaurants.length ? t.noPickRows : t.noOrders}</h2>
+            <p className="text-sm text-farm-muted mt-1.5 max-w-sm mx-auto">{restaurants.length ? t.checkShortages : t.noOrdersHint}</p>
           </div>
         ) : (
           <>
@@ -314,10 +318,10 @@ export function HarvestClient({
               busyRowKey={busyRowKey}
             />
           </>
-        )}
+        ))}
 
         {/* Extras — the "add more" half of the portal */}
-        {orderable.length > 0 && (
+        {showExtras && !extrasUnavailable && (
           <section className="card p-4 space-y-4">
             <div>
               <h2 className="text-xs font-bold uppercase tracking-wider text-farm-muted">
@@ -328,8 +332,9 @@ export function HarvestClient({
 
             {orderable.map((r) => (
               <ExtrasForRestaurant
-                key={r.id}
+                key={date + ":" + r.orderId}
                 restaurant={r}
+                catalogUnavailable={catalogUnavailable}
                 extras={extrasByRestaurant[r.id] ?? []}
                 catalog={catalog}
                 lang={lang}
@@ -348,12 +353,14 @@ export function HarvestClient({
 /** One restaurant's extras: existing bonus lines + the add form. */
 function ExtrasForRestaurant({
   restaurant,
+  catalogUnavailable,
   extras,
   catalog,
   lang,
 }: {
   restaurant: { id: string; name: string; orderId: string | null };
   extras: HarvestExtra[];
+  catalogUnavailable: boolean;
   catalog: CatalogItem[];
   lang: HarvestLang;
 }) {
@@ -403,7 +410,7 @@ function ExtrasForRestaurant({
         </ul>
       )}
 
-      {restaurant.orderId && (
+      {restaurant.orderId && !catalogUnavailable && (
         <AddExtraForm orderId={restaurant.orderId} catalog={catalog} lang={lang} />
       )}
     </div>

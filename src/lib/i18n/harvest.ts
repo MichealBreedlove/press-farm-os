@@ -12,6 +12,17 @@ export type HarvestLang = "en" | "es";
 export interface HarvestStrings {
   harvestList: string;
   forDate: string;
+  nextOrder: string;
+  showOrder: string;
+  moreDates: string;
+  retryLoad: string;
+  badDate: string;
+  datesError: string;
+  orderError: string;
+  extrasError: string;
+  catalogError: string;
+  noPickRows: string;
+  checkShortages: string;
   itemsToPick: string;
   restaurantsOrdering: string;
   tapToMark: string;
@@ -101,6 +112,17 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
   en: {
     harvestList: "Harvest List",
     forDate: "Delivery for",
+    nextOrder: "Next order",
+    showOrder: "Order",
+    moreDates: "More delivery dates",
+    retryLoad: "Try again",
+    badDate: "This date is invalid. Choose a delivery date to open the correct list.",
+    datesError: "Some delivery dates could not load. Check again before planning ahead.",
+    orderError: "The harvest list could not load. Check again before picking.",
+    extrasError: "Extra items could not load. Check again before adding or removing anything.",
+    catalogError: "The crop list could not load. Adding extras is paused.",
+    noPickRows: "No items listed to pick",
+    checkShortages: "An order exists for this date. Check shortages or ask the farm manager before picking.",
     itemsToPick: "items to pick",
     restaurantsOrdering: "restaurants ordering",
     tapToMark: "Tap an item when it's harvested",
@@ -207,6 +229,17 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
   es: {
     harvestList: "Lista de Cosecha",
     forDate: "Entrega del",
+    nextOrder: "Próximo pedido",
+    showOrder: "Pedido",
+    moreDates: "Más fechas de entrega",
+    retryLoad: "Volver a intentar",
+    badDate: "Esta fecha no es válida. Elige una fecha de entrega para abrir la lista correcta.",
+    datesError: "No se pudieron cargar todas las fechas de entrega. Revisa de nuevo antes de planear la cosecha.",
+    orderError: "No se pudo cargar la lista de cosecha. Revisa de nuevo antes de cosechar.",
+    extrasError: "No se pudieron cargar los extras. Revisa de nuevo antes de agregar o quitar algo.",
+    catalogError: "No se pudo cargar la lista de cultivos. Por ahora no se pueden agregar extras.",
+    noPickRows: "No hay productos en la lista para cosechar",
+    checkShortages: "Hay un pedido para esta fecha. Revisa los faltantes o consulta al encargado antes de cosechar.",
     itemsToPick: "artículos por cosechar",
     restaurantsOrdering: "restaurantes con pedido",
     tapToMark: "Toque un artículo cuando esté cosechado",
