@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Search } from "lucide-react";
 import { UNIT_TYPES } from "@/lib/constants";
 import { formatDateShort, formatDateTimePacific } from "@/lib/utils";
@@ -18,26 +18,30 @@ const unique = (values:string[]) => Array.from(new Set(values));
 
 function cropList(data: ProduceData) {
   const all = new Map(data.crops.map(c => [c.id,c]));
+  const stock = new Map<string,Balance[]>();
   for (const b of data.balances) {
+    const group = stock.get(b.item_id) ?? [];
+    group.push(b);
+    stock.set(b.item_id,group);
     if (!all.has(b.item_id)) all.set(b.item_id, { id:b.item_id, name:b.item_name,
       unit_type:null, yield_unit:null, is_archived:true });
   }
   const active = new Set([...data.balances,...(data.harvested ?? []),...(data.delivered ?? [])].map(b => b.item_id));
   return Array.from(all.values()).filter(c => !c.is_archived || active.has(c.id))
-    .map(c => ({ ...c, stock:data.balances.filter(b => b.item_id === c.id),
+    .map(c => ({ ...c, stock:stock.get(c.id) ?? [],
       recent:active.has(c.id) }))
     .sort((a,b) => Number(!!b.stock.length) - Number(!!a.stock.length) ||
       Number(b.recent) - Number(a.recent) || a.name.localeCompare(b.name));
 }
 
-export default function Produce({initial,preview}:{initial:ProduceData;preview:boolean}) {
+export default function Produce({initial,preview,sample=false}:{initial:ProduceData;preview:boolean;sample?:boolean}) {
   const [demo,setDemo] = useState(initial);
   const [search,setSearch] = useState("");
   const [counted,setCounted] = useState(false);
   const [selected,setSelected] = useState("");
   const [limit,setLimit] = useState(20);
   const data = preview ? demo : initial;
-  const rows = cropList(data);
+  const rows = useMemo(() => cropList(data), [data]);
   const crop = rows.find(c => c.id === selected);
   const filtered = rows.filter(c => (!counted || c.stock.length) && c.name.toLowerCase().includes(search.trim().toLowerCase()));
   const count = rows.filter(c => c.stock.length).length;
@@ -49,12 +53,12 @@ export default function Produce({initial,preview}:{initial:ProduceData;preview:b
   return <main id="main" className="min-h-screen bg-farm-cream pb-28 text-sm text-stone-900 [overflow-wrap:anywhere]">
     <header className="bg-farm-green-dark text-white">
       <div className="mx-auto max-w-3xl px-3 pb-5 pt-1 sm:px-6">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        {!sample && <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <Link prefetch={false} href="/admin/dashboard" className="inline-flex min-h-11 items-center gap-1 font-semibold">
             <ArrowLeft size={16} aria-hidden />Today</Link>
           <Link prefetch={false} href="/admin/operations" className="inline-flex min-h-11 items-center gap-1 font-semibold">
             Farm operations<ArrowRight size={16} aria-hidden /></Link>
-        </div>
+        </div>}
         <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-white/85">{formatDateShort(data.today)} · Pacific</p>
         <h1 className="text-3xl font-semibold tracking-tight text-white">Produce inventory</h1>
         <p className="mt-2 text-white/90">Track what stays in storage. Skip produce that goes straight to a kitchen.</p>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Link from "next/link";
 import type { Balance, PlanningData } from "@/lib/planning/plan";
 import type { ScheduleReview, SowInput } from "@/lib/planning/scheduling";
 import { control, day, qty } from "./format";
@@ -73,7 +74,33 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
     }
   }
 
-  if (done) return <p role="status" className="rounded-xl bg-farm-green-light p-4 font-bold text-farm-green-dark">{done}</p>;
+  if (done && review) {
+    const assigned = review.people.find(p => p.id === person)?.name;
+    return <section aria-label="Approved work" className="space-y-3 rounded-xl border border-farm-green/30 bg-white p-3">
+      <p role="status" className="rounded-lg bg-farm-green-light p-3 font-bold text-farm-green-dark">{done}</p>
+      {!trays && <>
+        <h4 className="font-bold">{review.preview ? "Sample calendar" : "Added to the calendar"} · {review.crop}</h4>
+        <ul className="divide-y divide-stone-200">
+          {review.runs.map(run => <li key={run.sow} className="py-2">
+            <strong>{run.rows}</strong>
+            <p>Sow {date(run.sow)} · First harvest {date(run.harvest)}</p>
+          </li>)}
+        </ul>
+      </>}
+      <h4 className="font-bold">{review.preview ? "Sample tasks" : "Assigned tasks"} · {assigned}</h4>
+      <ol className="max-h-80 divide-y divide-stone-200 overflow-auto">
+        {review.jobs.map((job, i) => <li key={i} className="py-2">
+          <b>{date(job.date)} · {job.title}</b><p>{job.location}</p>
+        </li>)}
+      </ol>
+      {review.preview
+        ? <button type="button" className={secondary} onClick={() => { setDone(""); reset(true); }}>Practice again</button>
+        : <div className="flex flex-wrap gap-x-5">
+          {!trays && <Link href="/admin/crop-plan" prefetch={false} className="inline-flex min-h-11 items-center font-semibold underline">Open calendar</Link>}
+          <Link href="/admin/tasks" prefetch={false} className="inline-flex min-h-11 items-center font-semibold underline">Open tasks</Link>
+        </div>}
+    </section>;
+  }
   if (!open) return <div className="space-y-2 border-t border-stone-200 pt-3">
     <p>Ready to assign work? Review the dates and team first. You can still change or dismiss this plan.</p>
     <button type="button" className={primary} onClick={() => setOpen(true)}>Review {trays ? "tray tasks" : "calendar and tasks"}</button>
