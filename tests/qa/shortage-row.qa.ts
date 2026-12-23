@@ -49,3 +49,36 @@ test("packing a portion locks an in-progress shortage edit", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
   await expect(page.getByText(/Unpack this item/)).toBeVisible();
 });
+
+test("manager can retry an extra without doubling it and cannot remove a packed line", async ({page}) => {
+  page.setDefaultTimeout(5000);
+  const tokens: string[] = [];
+  let removedVersion: string | null = null;
+  await page.route("**/api/orders/kitchen/extras*", route => {
+    const req = route.request();
+    if (req.method() === "DELETE") {
+      removedVersion = new URL(req.url()).searchParams.get("version");
+      return route.fulfill({status:409,json:{error:"Item already packed."}});
+    }
+    tokens.push(req.postDataJSON().request_id);
+    return tokens.length === 1 ? route.abort() : route.fulfill({json:{line:{id:"extra"}}});
+  });
+  await page.goto("/tests/qa/shortage-row.html?extras");
+  await expect(page.getByRole("button",{name:"Remove Lime"})).toHaveCount(0);
+  await page.getByRole("button",{name:"Remove Basil"}).click();
+  await expect(page.getByText("Item already packed.")).toBeVisible();
+  expect(removedVersion).toBe("00000000-0000-4000-8000-000000000004");
+  await page.getByRole("button",{name:/Add Extra Item/}).click();
+  await page.getByRole("button",{name:/Mint/}).click();
+  const input = page.getByLabel("Qty");
+  await input.fill("3");
+  const add = page.getByRole("button",{name:"Add to Delivery"});
+  await add.click();
+  await expect(page.getByText(/Could not confirm this extra/)).toBeVisible();
+  await expect(input).toHaveValue("3");
+  await add.click();
+  await expect(page.getByRole("status")).toContainText("Added 3 BU of Mint");
+  expect(tokens).toHaveLength(2);
+  expect(tokens[0]).toBeTruthy();
+  expect(tokens[0]).toEqual(tokens[1]);
+});

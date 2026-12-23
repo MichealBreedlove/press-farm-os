@@ -34,12 +34,16 @@ export function ExtrasList({ orderId, extras, readOnly }: Props) {
 
   async function handleRemove(extra: Extra) {
     if (readOnly || extra.locked || removing) return;
+    if (!navigator.onLine) {
+      setError("Offline. Reconnect and refresh before removing an extra.");
+      return;
+    }
     setRemoving(extra.id);
     setError(null);
     try {
       const res = await fetch(
         `/api/orders/${orderId}/extras?lineId=${encodeURIComponent(extra.id)}&version=${encodeURIComponent(extra.version ?? "initial")}`,
-        { method: "DELETE" },
+        { method: "DELETE", signal: AbortSignal.timeout(15000) },
       );
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
@@ -47,6 +51,7 @@ export function ExtrasList({ orderId, extras, readOnly }: Props) {
         if ([404, 409].includes(res.status)) router.refresh();
         return;
       }
+      if (res.redirected || (await res.json())?.deleted !== true) throw new Error();
       router.refresh();
     } catch {
       setError("Could not confirm removal. Reconnect and refresh the list before trying again.");

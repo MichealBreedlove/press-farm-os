@@ -50,6 +50,7 @@ export function AddExtraRow({ orderId, allItems }: Props) {
   }, [search, allItems]);
 
   function pick(item: ItemOption) {
+    setConfirmation(null);
     setSelected(item);
     // Default to the item's first declared unit, fallback to "ea"
     const firstUnit = item.unit_type.split(",").map((u) => u.trim()).filter(Boolean)[0];
@@ -69,10 +70,14 @@ export function AddExtraRow({ orderId, allItems }: Props) {
   }
 
   async function handleSubmit() {
-    if (!selected) return;
-    const qty = parseFloat(quantity);
-    if (!Number.isFinite(qty) || qty <= 0) {
-      setError("Enter a quantity > 0");
+    if (!selected || submitting) return;
+    if (!navigator.onLine) {
+      setError("Offline. Keep this page open and tap Add to Delivery when you reconnect.");
+      return;
+    }
+    const qty = Number(quantity);
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 10_000) {
+      setError("Enter a quantity greater than 0 and no more than 10,000.");
       return;
     }
     setSubmitting(true);
@@ -82,17 +87,21 @@ export function AddExtraRow({ orderId, allItems }: Props) {
       if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
       const res = await fetch(`/api/orders/${orderId}/extras`, {
         method: "POST",
+        signal: AbortSignal.timeout(15000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ item_id: selected.id, quantity: qty, unit, request_id: attempt.current.id }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to add");
+      if (!res.ok) {
+        setError(res.status === 409 ? "This delivery changed or another save is in progress. Refresh to check the list." : "Could not add this extra. Check the item, quantity and unit.");
+        return;
+      }
+      if (res.redirected || !json?.line?.id) throw new Error();
       setConfirmation(`Added ${qty} ${unit.toUpperCase()} of ${selected.name}`);
       reset();
       router.refresh();
-      setTimeout(() => setConfirmation(null), 3000);
-    } catch (err: any) {
-      setError(err.message);
+    } catch {
+      setError("Could not confirm this extra. Reconnect and retry here with the same quantity to avoid a duplicate.");
     } finally {
       setSubmitting(false);
     }
@@ -119,13 +128,15 @@ export function AddExtraRow({ orderId, allItems }: Props) {
           <p className="text-xs font-semibold text-farm-dark">Add an extra item</p>
           <button
             type="button"
-            onClick={() => { setOpen(false); reset(); }}
+            onClick={() => { setOpen(false); setConfirmation(null); reset(); }}
             className="text-xs text-farm-muted hover:text-farm-dark"
           >
             Cancel
           </button>
         </div>
+        {confirmation && <p role="status" className="text-sm font-medium text-farm-green">{confirmation}</p>}
         <input
+          aria-label="Search extra items"
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -167,6 +178,7 @@ export function AddExtraRow({ orderId, allItems }: Props) {
         </div>
         <button
           type="button"
+          disabled={submitting}
           onClick={reset}
           className="text-xs text-farm-muted hover:text-farm-dark"
         >
@@ -176,9 +188,11 @@ export function AddExtraRow({ orderId, allItems }: Props) {
 
       <div className="grid grid-cols-3 gap-2">
         <div className="col-span-1">
-          <label className="block text-[10px] text-farm-muted uppercase tracking-wider mb-1">Qty</label>
+          <label htmlFor={`admin-extra-${orderId}`} className="block text-[10px] text-farm-muted uppercase tracking-wider mb-1">Qty</label>
           <input
+            id={`admin-extra-${orderId}`}
             type="number"
+            disabled={submitting}
             min="0"
             step="0.01"
             inputMode="decimal"
@@ -195,6 +209,8 @@ export function AddExtraRow({ orderId, allItems }: Props) {
               <button
                 key={u}
                 type="button"
+                disabled={submitting}
+                aria-pressed={unit === u}
                 onClick={() => setUnit(u)}
                 className={`px-2.5 py-1.5 rounded-lg text-xs font-medium min-h-0 transition-colors ${
                   unit === u
@@ -209,11 +225,12 @@ export function AddExtraRow({ orderId, allItems }: Props) {
         </div>
       </div>
 
-      {error && <p className="text-xs text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 
       <div className="flex gap-2">
         <button
           type="button"
+          disabled={submitting}
           onClick={reset}
           className="flex-1 min-h-[40px] rounded-lg border border-farm-dark/10 text-sm font-medium text-farm-muted bg-white hover:bg-farm-cream/40"
         >
@@ -228,10 +245,6 @@ export function AddExtraRow({ orderId, allItems }: Props) {
           {submitting ? "Adding…" : "Add to Delivery"}
         </button>
       </div>
-
-      {confirmation && (
-        <p className="text-xs text-farm-green font-medium text-center">✓ {confirmation}</p>
-      )}
     </div>
   );
 }

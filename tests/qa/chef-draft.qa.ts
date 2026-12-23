@@ -74,3 +74,28 @@ test("review retries reuse a single token and keep both Back buttons disabled un
   } finally { finish(); }
   await expect(page.getByRole("heading",{name:"Confirmed by server"})).toBeVisible();
 });
+
+test("browser storage unavailable leaves the chef's entries intact on the form", async ({page}) => {
+  await qty(page).fill("7");
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException("Storage full", "QuotaExceededError"); };
+  });
+  await button(page,"Review Changes").click();
+  await expect(page.getByRole("alert")).toContainText("Nothing was sent");
+  await expect(qty(page)).toHaveValue("7");
+});
+
+test("a response without an order ID keeps the same draft for a safe retry", async ({page}) => {
+  const keys: string[] = [];
+  await page.route("**/api/orders", route => {
+    keys.push(route.request().postDataJSON().idempotency_key);
+    return route.fulfill({json: keys.length === 1 ? {} : {data: {orderId: "order-1"}}});
+  });
+  await button(page,"Review Changes").click();
+  await button(page,"Update Order").click();
+  await expect(page.getByRole("alert")).toContainText("Could not confirm");
+  await button(page,"Update Order").click();
+  await expect(page.getByRole("heading",{name:"Confirmed by server"})).toBeVisible();
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toEqual(keys[1]);
+});

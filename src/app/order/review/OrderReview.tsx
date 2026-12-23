@@ -106,18 +106,18 @@ function ReviewSnapshot({ actorId }: { actorId: string }) {
 
       const json = await res.json();
 
-      if (!res.ok || json.error) {
-        setError(json.error ?? "Something went wrong. Please try again.");
+      if (!res.ok || json?.error) {
+        setError(typeof json?.error === "string" ? json.error : "Could not confirm submission. Retry this review.");
         sending.current = false;
         setIsSubmitting(false);
         return;
       }
 
+      // Only clear the draft after the server acknowledges a specific order.
+      const placedId = json?.data?.orderId;
+      if (res.redirected || typeof placedId !== "string" || !placedId) throw new Error();
       clearConfirmedDraft(raw, deliveryDateFormatted);
-      // Land on the order itself (with a "submitted" banner) instead of a
-      // standalone thank-you screen that couldn't link to it.
-      const placedId = json?.data?.orderId as string | undefined;
-      router.push(placedId ? `/history/${placedId}?placed=1` : "/history");
+      router.push("/history/" + encodeURIComponent(placedId) + "?placed=1");
     } catch {
       sending.current = false;
       setError("Could not confirm submission. Check your connection and retry this review.");

@@ -14,16 +14,15 @@ const catalog = [{
 }] as unknown as AvailabilityItemWithItem[];
 
 function Fixture() {
-
   const [screen, setScreen] = useState("edit");
   const [revision, setRevision] = useState(1);
   useEffect(() => {
     Object.assign(fixtureRouter(), {
-    push(url: string) {
-      if (url.startsWith("/history")) setScreen("placed");
-      else if (url === "/order/review") setScreen("review");
-      else setScreen(url.includes("edit=") ? "edit" : "add");
-    },
+      push(url: string) {
+        if (url.startsWith("/history")) setScreen("placed");
+        else if (url === "/order/review") setScreen("review");
+        else setScreen(url.includes("edit=") ? "edit" : "add");
+      },
     });
   }, []);
   const editing = screen === "edit";
