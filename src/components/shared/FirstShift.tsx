@@ -1,7 +1,3 @@
-"use client";
-
-import { useState } from "react";
-import Link from "next/link";
 import type { GuideKind, GuideLanguage } from "@/lib/workspace-guide";
 
 type Lesson = [prompt: string, answers: [string, string], correct: number, reason: string];
@@ -34,30 +30,18 @@ const spanish: Partial<Record<GuideKind, Lesson>> = {
 
 // A local exercise only. No employee progress or identifiers persist on a shared device.
 export function FirstShift({ kind, lang }: { kind: GuideKind; lang: GuideLanguage }) {
-  const [choice, setChoice] = useState<number | null>(null);
   const es = lang === "es" && !!spanish[kind];
   const [prompt, answers, correct, reason] = (es && spanish[kind]) || checks[kind];
   return <div className="rounded-xl border border-farm-green/25 bg-farm-cream p-3 text-sm">
-    <fieldset>
-      <legend className="font-semibold"><span className="mb-1 block text-xs font-bold uppercase tracking-wide text-farm-green">
-        {es ? "Primer turno · Ejercicio" : "First shift · Quick check"}</span>{prompt}</legend>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        {answers.map((answer, i) => <button type="button" key={answer} aria-pressed={choice === i}
-          onClick={() => setChoice(i)}
-          className="min-h-12 rounded-xl border border-farm-green/30 bg-white p-3 text-left font-semibold aria-pressed:bg-farm-green aria-pressed:text-white">
-          {answer}
-        </button>)}
-      </div>
-    </fieldset>
-    <p role="status" className="mt-2">{choice !== null && <>
-      <strong>{choice === correct ? (es ? "Correcto." : "That’s right.") : (es ? "Inténtelo de nuevo." : "Try again.")}</strong> {reason}
-    </>}</p>
-    <div className="flex flex-wrap items-center justify-between gap-x-3">
-      <Link href={"/practice?lang=" + lang} prefetch={false} className="inline-flex min-h-11 items-center font-bold text-farm-green underline">
-        {es ? "Practicar con un pedido de ejemplo" : "Practice with a sample order"} →
-      </Link>
-      {choice !== null && <button type="button" className="min-h-11 underline" onClick={() => setChoice(null)}>
-        {es ? "Reiniciar" : "Reset"}</button>}
+    <h3 className="font-semibold"><span className="mb-1 block text-xs font-bold uppercase tracking-wide text-farm-green">
+      {es ? "Primer turno · Elija una respuesta" : "First shift · Choose an answer"}</span>{prompt}</h3>
+    <div className="mt-3 grid items-start gap-2 sm:grid-cols-2">
+      {answers.map((answer, i) => <details key={answer} className="rounded-xl border border-farm-green/30 bg-white">
+        <summary className="min-h-12 cursor-pointer p-3 font-semibold">{answer}</summary>
+        <p className="px-3 pb-3"><strong className={i === correct ? "text-farm-green" : "text-amber-900"}>
+          {i === correct ? (es ? "Correcto." : "That’s right.") : (es ? "Inténtelo de nuevo." : "Try again.")}
+        </strong> {reason}</p>
+      </details>)}
     </div>
   </div>;
 }

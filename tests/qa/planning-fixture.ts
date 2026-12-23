@@ -19,7 +19,8 @@ export function example(): PlanningData {
   for (const day of ["2026-12-14", "2026-12-07", "2026-11-30", "2026-11-23"]) lines.push({ ...lines[0], day, qty: 8, short: 2 });
   return {
     today, kitchens, items: [basil], crops: [], ...predictions(lines,today), skipped: 0,
-    windows: [{ source: "Field", name: "Basil", itemId: "basil", start: today, end: "2026-12-27",
+    weather: [{ town: "Yountville", days: [{ day: today, low: 34, high: 62, rain: 0, gust: 12 }] }],
+    windows: [{ source: "Field", site: "farm", name: "Basil", itemId: "basil", start: today, end: "2026-12-27",
       ready: null, yields: { sm: 9 }, note: "Planted", check: null }],
     value: summarizeValue(today,
       [{ id: "d", delivery_date: "2026-12-17", total_value: 80, status: "finalized" }],

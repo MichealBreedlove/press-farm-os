@@ -21,15 +21,16 @@ async function all<T>(query: Query) {
 
 // Called only after the page's active admin check. The current installation has
 // one farm and no profile-to-farm relation. Never aggregate across installations.
-export async function loadPlanning(today: string): Promise<PlanningData> {
+export async function loadPlanning(today: string, scope: "planning" | "openWeek" = "planning"): Promise<PlanningData> {
   // Generated types predate several growing and multi-chef columns.
   const db = createAdminClient() as any;
   const farm = await db.from("farms").select("id").single();
   if (farm.error || !farm.data?.id) throw new Error("Cannot identify a single farm");
   const own = (table: string, cols: string) => db.from(table).select(cols).eq("farm_id", farm.data.id);
   const since = addDays(today, -56);
-  const last = addDays(today, WEEKS * 7 - 1);
-  const valuePromise = Promise.all([
+  const openWeek = scope === "openWeek";
+  const last = addDays(today, openWeek ? 6 : WEEKS * 7 - 1);
+  const valuePromise = openWeek ? null : Promise.all([
     all<ValueDelivery>(db.from("deliveries").select("id,delivery_date,status,total_value")
       .gte("delivery_date", since).lt("delivery_date", today)),
     all<ValueLine>(db.from("delivery_items")
@@ -44,8 +45,8 @@ export async function loadPlanning(today: string): Promise<PlanningData> {
       all<Catalog>(own("items", "id,name,category,unit_type,seasonal_months,days_to_maturity,days_to_maturity_baby,sow_method,indoor_start_weeks,harvest_window_days,yield_per_row_ft,yield_unit,is_archived")),
       all<Ordered>(db.from("order_items")
         .select("id,quantity_requested,quantity_fulfilled,is_shorted,unit_type,size_label,color_key,variety_key,menu_section,availability_items(item_id),orders!inner(delivery_date,status,restaurant_id,event_date)")
-        .in("orders.status", ["submitted", "in_progress", "fulfilled"])
-        .gte("orders.delivery_date", addDays(today, -406)).lte("orders.delivery_date", last)),
+        .in("orders.status", openWeek ? ["submitted"] : ["submitted", "in_progress", "fulfilled"])
+        .gte("orders.delivery_date", openWeek ? today : addDays(today, -406)).lte("orders.delivery_date", last)),
       all<{ order_item_id: string }>(db.from("event_requests").select("id,order_item_id")
         .eq("status", "accepted").not("order_item_id", "is", null)),
       all<DatedField>(own("plantings", "id,crop_name,item_id,variety,status,sow_date,transplant_date,harvest_start,harvest_end,termination_date,bed_feet,quantity,quantity_unit,location_place,location_quadrant,location_rows,harvest_size")
@@ -66,10 +67,14 @@ export async function loadPlanning(today: string): Promise<PlanningData> {
   const parsedLayout = parseFieldLayout(layout.data?.value);
   const rowLengths = parsedLayout === DEFAULT_FIELD_LAYOUT ? { quadrants: {} } : parsedLayout;
   const windows = harvests(today, catalog, fields, rowLengths, picks, crops, batches, trays, used);
-  const prediction = predictions(lines, today);
+  // Once a shortage has been recorded the briefing shows it separately.
+  // Do not ask the field to cover the same shortfall twice.
+  const prediction = predictions(openWeek
+    ? lines.map(l => ({ ...l, qty: l.qty - l.short })).filter(l => l.qty > 0)
+    : lines, today);
   const needed = new Set([...prediction.forecast.map(d => d.itemId), ...windows.map(w => w.itemId),
     ...(value?.crops.map(c => c.itemId) ?? [])]);
   const kitchens = Object.fromEntries(restaurants.map(r => [r.slug, r.name]));
   return { today, kitchens, items: catalog.filter(i => needed.has(i.id)), crops: crops.filter(c => c.item_id && needed.has(c.item_id)),
-    windows, ...prediction, skipped, value, succession:successionData(today,rowLengths,fields,picks,needed) };
+    windows, ...prediction, skipped, value, succession: openWeek ? undefined : successionData(today,rowLengths,fields,picks,needed) };
 }

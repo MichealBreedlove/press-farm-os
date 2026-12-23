@@ -8,6 +8,7 @@ import { WEEKS } from "@/lib/planning/supply";
 import { day, qty, control, unitName, weekLabel } from "./format";
 import ValuePanel from "./ValuePanel";
 import SowPanel from "./SowPanel";
+import HarvestAdvice from "./HarvestAdvice";
 
 const tabs = [
   ["Demand", Scale], ["Harvest", Sprout], ["Sowing", CalendarDays], ["Value", ChartNoAxesColumn],
@@ -25,8 +26,8 @@ function result(r: Balance) {
   return qty(Math.abs(r.supply - r.need)) + (r.status === "Short" ? " short" : " unallocated");
 }
 
-function DemandRow({ row: r, names, onPlan, kitchen, trial, onTrial }: {
-  row: Balance; names: Record<string, string>; onPlan: () => void; kitchen: string;
+function DemandRow({ row: r, data, names, onPlan, kitchen, trial, onTrial }: {
+  row: Balance; data: PlanningData; names: Record<string, string>; onPlan: () => void; kitchen: string;
   trial: string; onTrial: (amount: string) => void;
 }) {
   const valid = trial !== "" && trySupply(r, trial) !== r;
@@ -44,7 +45,7 @@ function DemandRow({ row: r, names, onPlan, kitchen, trial, onTrial }: {
         {([["Ordered", qty(r.booked)], ["Plan for", qty(r.need)], [valid ? "Trial harvest" : "Est. harvest", r.supply == null ? "Unknown" : qty(r.supply)]] as const)
           .map(([k,v]) => <div key={k}><dt className="text-xs text-stone-600">{k}</dt><dd className="text-base font-bold text-farm-green-dark sm:text-xl">{v}</dd></div>)}
       </dl>
-      {r.measured && r.supply != null && !valid && <p className="mb-2 text-stone-700">Harvest estimate based on {r.measured.plantings} finished plantings at this site.</p>}
+      {!valid && <HarvestAdvice data={data} row={r} names={names} />}
       {kitchens.map(k => {
         const rows = r.demand.filter(d => d.kitchen === k);
         return <div key={k} className={"mb-2 rounded-lg p-2 " + (k === kitchen ? "bg-farm-green-light" : "bg-stone-50")}>
@@ -145,7 +146,7 @@ export default function Planning({ data }: { data: PlanningData }) {
       <header className="rounded-3xl bg-pf-master-dark-green p-5 text-white sm:p-7">
         <p className="text-xs font-semibold uppercase tracking-widest text-amber-200">Press Farm · {day(today)} · Pacific</p>
         <h1 className="my-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Farm planning</h1>
-        <p className="text-stone-200">Compare kitchen orders with the harvest. Try a planting plan without changing farm records.</p>
+        <p className="text-stone-200">Compare kitchen orders with the harvest. A manager confirms work separately in Sowing. Previews only simulate scheduling.</p>
         <p className="mt-4 border-t border-white/20 pt-3 font-medium">
           {orderDays.length ? "Next delivery with orders · " + day(orderDays[0]) : "No orders on file for the next 12 weeks"}
         </p>
@@ -219,7 +220,7 @@ export default function Planning({ data }: { data: PlanningData }) {
         {!days && !estimate && <button className="min-h-11 rounded-xl bg-farm-green-light px-4 py-3 font-semibold text-farm-green-dark" onClick={() => {setEstimate(true); setStatus("");}}>No orders this week · Show estimates</button>}
         {filtered.length === 0 && <p role="status" className="rounded-xl bg-white p-4">No matches. Try another week, kitchen or filter.</p>}
         <div className="grid items-start gap-3 md:grid-cols-2">
-          {filtered.map(r => <DemandRow key={trialKey(r.id)} row={r} names={names} kitchen={kitchen} onPlan={() => go("Sowing",r.id)}
+          {filtered.map(r => <DemandRow key={trialKey(r.id)} row={r} data={data} names={names} kitchen={kitchen} onPlan={() => go("Sowing",r.id)}
             trial={trials[trialKey(r.id)] ?? ""} onTrial={amount => {
               setStatus("");
               setTrials(old => ({ ...old, [trialKey(r.id)]: amount }));

@@ -150,6 +150,11 @@ export default async function GrowingHubPage() {
             { n: harvesting.length, label: "Harvesting", note: "Marked by the farm" },
           ].map((stat) => <div key={stat.label} className="card p-3"><p className="text-2xl font-bold text-farm-green tabular-nums">{stat.n}</p><p className="text-sm font-semibold">{stat.label}</p><p className="text-xs text-farm-muted">{stat.note}</p></div>)}
         </section>}
+        <Link href="/admin/produce" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
+          <span><strong className="block text-farm-green-dark">Produce on hand</strong>
+            <span className="text-sm text-stone-600">Harvest, available stock and waste</span></span>
+          <span aria-hidden>→</span>
+        </Link>
         <Link href="/admin/operations" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
           <span><strong className="block text-farm-green-dark">Farm operations</strong>
             <span className="text-sm text-stone-600">Assign crew tasks, check stock and weather, find crops and review costs</span>
