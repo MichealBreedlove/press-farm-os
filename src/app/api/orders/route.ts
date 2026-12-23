@@ -59,6 +59,7 @@ export async function POST(request: Request) {
   const user = auth.user;
 
   let body: {
+    draft_actor_id?: string;
     restaurant_id: string;
     delivery_date: string;
     items: {
@@ -100,6 +101,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
+  // Protect against switching accounts in another tab after opening Review.
+  // The signed-in user remains the sole authority for access and attribution.
+  if (body?.draft_actor_id !== undefined && body.draft_actor_id !== user.id) {
+    return NextResponse.json({ error: "Your sign-in changed. Reopen the order under the original account." }, { status: 409 });
+  }
   const { restaurant_id, delivery_date, items, editing_order_id, editing_order_revision, idempotency_key } = body;
   const freeform_notes = capText(body.freeform_notes, 2000) ?? undefined;
 

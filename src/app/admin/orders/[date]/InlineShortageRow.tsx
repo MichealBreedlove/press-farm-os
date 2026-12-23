@@ -24,6 +24,7 @@ interface OrderItemForRow {
   notes?: string | null;
   /** "From Quadrant 1 · Row 4 · sown Nov 23" — the planting this line came from (Planting Calendar). */
   trace?: string | null;
+  fieldVersion: string | null;
   quantityRequested: number;
   quantityFulfilled: number | null;
   isShorted: boolean;
@@ -57,21 +58,35 @@ const QUICK_REASONS = ["Pest damage", "Weather", "Rotation gap", "Sold out", "Bo
 
 export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }: Props) {
   const router = useRouter();
-  const [expanded, setExpanded] = useState(false);
+  const revision = JSON.stringify([orderItem.id, orderItem.fieldVersion, orderItem.quantityRequested, orderItem.pickedAt]);
+  const [draftRevision, setDraftRevision] = useState<string | null>(null);
+  const expanded = draftRevision !== null;
+  const changed = expanded && draftRevision !== revision;
+  const editable = canEdit && !orderItem.packed;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fulfilledQty, setFulfilledQty] = useState(
-    String(orderItem.isShorted ? (orderItem.quantityFulfilled ?? 0) : orderItem.quantityRequested)
-  );
-  const [reason, setReason] = useState(orderItem.shortageReason ?? "");
+  const [fulfilledQty, setFulfilledQty] = useState("");
+  const [reason, setReason] = useState("");
   // Substitution state — what was sent instead of this shorted item.
-  const [replItemId, setReplItemId] = useState<string | null>(orderItem.replacementItemId ?? null);
-  const [replLabel, setReplLabel] = useState(orderItem.replacementLabel ?? "");
-  const [replUnit, setReplUnit] = useState(orderItem.replacementUnit ?? "");
-  const [replQty, setReplQty] = useState(
-    orderItem.replacementQuantity != null ? String(orderItem.replacementQuantity) : ""
-  );
+  const [replItemId, setReplItemId] = useState<string | null>(null);
+  const [replLabel, setReplLabel] = useState("");
+  const [replUnit, setReplUnit] = useState("");
+  const [replQty, setReplQty] = useState("");
   const [replSearch, setReplSearch] = useState("");
+
+  // Start from the latest server values on every open, including after Cancel.
+  // A refresh while editing must never attach a newer version to the old draft.
+  function openEditor() {
+    setDraftRevision(revision);
+    setFulfilledQty(String(orderItem.isShorted ? (orderItem.quantityFulfilled ?? 0) : orderItem.quantityRequested));
+    setReason(orderItem.shortageReason ?? "");
+    setReplItemId(orderItem.replacementItemId ?? null);
+    setReplLabel(orderItem.replacementLabel ?? "");
+    setReplUnit(orderItem.replacementUnit ?? "");
+    setReplQty(orderItem.replacementQuantity == null ? "" : String(orderItem.replacementQuantity));
+    setReplSearch("");
+    setError(null);
+  }
 
   const replMatches = useMemo(() => {
     const q = replSearch.toLowerCase().trim();
@@ -98,22 +113,21 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
     setReplQty("");
     setReplSearch("");
   }
-  // Optimistic local state for the pick checkbox so the tap feels
-  // instant while the API round-trip happens. Reverts on error.
-  const [pickedLocal, setPickedLocal] = useState<boolean>(Boolean(orderItem.pickedAt));
-  const canPick = canEdit && !orderItem.packed && !orderItem.isShorted;
-  useEffect(() => { setPickedLocal(Boolean(orderItem.pickedAt)); }, [orderItem.pickedAt]);
+  // Only show optimistic checks for the same server snapshot. A quantity
+  // change or undo can invalidate a check even when picked_at stays null.
+  const [displayCheck, setDisplayCheck] = useState<{ revision: string; picked: boolean } | null>(null);
+  const canPick = editable && !saving && !orderItem.isShorted;
   useEffect(() => {
-    function reflect(e:Event) {
-      const picked = (e as CustomEvent<Record<string,boolean>>).detail[orderItem.id];
-      if (typeof picked === "boolean") setPickedLocal(picked);
+    function reflect(e: Event) {
+      const picked = (e as CustomEvent<Record<string, boolean>>).detail[orderItem.id];
+      if (typeof picked === "boolean") setDisplayCheck({ revision, picked });
     }
-    window.addEventListener("pf:display-checks",reflect);
-    return () => window.removeEventListener("pf:display-checks",reflect);
-  },[orderItem.id]);
+    window.addEventListener("pf:display-checks", reflect);
+    return () => window.removeEventListener("pf:display-checks", reflect);
+  }, [orderItem.id, revision]);
 
   const isShorted = orderItem.isShorted;
-  const isPicked = pickedLocal;
+  const isPicked = displayCheck?.revision === revision ? displayCheck.picked : Boolean(orderItem.pickedAt);
 
   /**
    * Toggle the picked_at timestamp. Stops event bubbling so tapping the
@@ -124,7 +138,8 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
     if (canPick) window.dispatchEvent(new CustomEvent("pf:pick-line",{detail:orderItem.id}));
   }
 
-  async function saveShortage(opts: { fulfilled: number; reason: string }) {
+  async function saveShortage(fulfilled: number, clear = false) {
+    if (saving || !editable || draftRevision !== revision) return;
     setSaving(true);
     setError(null);
     try {
@@ -132,71 +147,41 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: [
-            {
-              order_item_id: orderItem.id,
-              quantity_fulfilled: opts.fulfilled,
-              shortage_reason: opts.reason || "Supply limitation",
-              replacement: replLabel.trim()
-                ? {
-                    item_id: replItemId,
-                    label: replLabel.trim(),
-                    quantity: replQty.trim() && isFinite(parseFloat(replQty))
-                      ? parseFloat(replQty)
-                      : null,
-                    unit: replUnit.trim() || null,
-                  }
-                : null,
-            },
-          ],
+          items: [{
+            order_item_id: orderItem.id,
+            expected_quantity: orderItem.quantityRequested,
+            expected_version: orderItem.fieldVersion,
+            quantity_fulfilled: fulfilled,
+            shortage_reason: clear ? null : reason.trim() || "Supply limitation",
+            clear,
+            replacement: !clear && replLabel.trim()
+              ? {
+                  item_id: replItemId,
+                  label: replLabel.trim(),
+                  quantity: replQty.trim() ? Number(replQty) : null,
+                  unit: replUnit.trim() || null,
+                }
+              : null,
+          }],
         }),
       });
-      if (res.ok) {
-        setExpanded(false);
+      if (res.ok && !res.redirected) {
+        setDraftRevision(null);
         router.refresh();
       } else {
         const data = await res.json();
         setError(data.error ?? "Failed to save");
+        if (res.status === 409) router.refresh();
       }
     } catch {
-      setError("Network error");
+      setError("Could not confirm this change. Refresh the order before trying again.");
     } finally {
       setSaving(false);
     }
   }
 
-  async function clearShortage() {
-    setSaving(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/orders/${orderId}/shortage`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          items: [
-            {
-              order_item_id: orderItem.id,
-              quantity_fulfilled: orderItem.quantityRequested,
-              shortage_reason: null,
-              clear: true,
-            },
-          ],
-        }),
-      });
-      if (res.ok) {
-        clearReplacement();
-        setExpanded(false);
-        router.refresh();
-      } else {
-        // Fallback: try with quantity = requested (won't be marked shorted)
-        const data = await res.json();
-        setError(data.error ?? "Failed to clear");
-      }
-    } catch {
-      setError("Network error");
-    } finally {
-      setSaving(false);
-    }
+  function clearShortage() {
+    return saveShortage(orderItem.quantityRequested, true);
   }
 
   /**
@@ -237,7 +222,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
       clearShortage();
       return;
     }
-    saveShortage({ fulfilled, reason });
+    saveShortage(fulfilled);
   }
 
   return (
@@ -249,10 +234,12 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
       {/* Main row — tap anywhere to toggle the shortage editor if editable */}
       <button
         type="button"
-        onClick={() => canEdit && setExpanded((v) => !v)}
-        disabled={!canEdit}
+        onClick={() => expanded ? setDraftRevision(null) : openEditor()}
+        aria-expanded={expanded && editable}
+        title={orderItem.packed && canEdit ? "Unpack this item before changing a shortage." : undefined}
+        disabled={!editable || saving}
         className={`w-full px-4 py-3 flex items-center gap-3 text-left ${
-          canEdit ? "hover:bg-farm-cream/40" : ""
+          editable ? "hover:bg-farm-cream/40" : ""
         } transition-colors disabled:cursor-default`}
       >
         {/* Pick checkbox — large 44×44 tap target so it's harvest-glove
@@ -274,7 +261,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
           className={`flex-shrink-0 w-7 h-7 rounded-md border-2 flex items-center justify-center transition-colors ${
             isPicked
               ? "bg-farm-green border-farm-green"
-              : canEdit
+              : editable
                 ? "bg-white border-farm-dark/25 hover:border-farm-green"
                 : "bg-farm-cream/40 border-farm-dark/15"
           } ${canPick ? "cursor-pointer" : "cursor-default"}`}
@@ -382,7 +369,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
             </span>
           )}
         </div>
-        {canEdit && (
+        {editable && (
           <AlertTriangle
             className={`w-4 h-4 flex-shrink-0 ${
               isShorted ? "text-pf-master-orange" : "text-farm-muted/60"
@@ -392,7 +379,18 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
       </button>
 
       {/* Inline editor */}
-      {expanded && canEdit && (
+      {expanded && orderItem.packed && canEdit && (
+        <p role="alert" className="px-4 pb-3 text-sm text-farm-muted">Unpack this item before changing a shortage.</p>
+      )}
+      {changed && editable && (
+        <div role="alert" className="px-4 pb-3 text-sm text-amber-900">
+          This item changed. Check the latest quantity and any substitute before saving.
+          <button type="button" className="block min-h-11 underline" onClick={openEditor} disabled={saving}>
+            Review latest
+          </button>
+        </div>
+      )}
+      {expanded && editable && !changed && (
         <div className="px-4 pb-3 pt-1 bg-pf-master-orange/[0.04] space-y-2 border-t border-pf-master-orange/20">
           <div className="flex items-center gap-2">
             <span className="text-xs text-farm-muted flex-shrink-0">
@@ -403,6 +401,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
               min="0"
               max={orderItem.quantityRequested}
               step="0.5"
+              aria-label="Picked quantity"
               value={fulfilledQty}
               onChange={(e) => setFulfilledQty(e.target.value)}
               className="w-20 h-9 px-2 border border-orange-200 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-orange-400 bg-white"
@@ -512,7 +511,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
           </div>
 
           {error && (
-            <p className="text-xs text-red-600">{error}</p>
+            <p role="alert" className="text-sm text-red-700">{error}</p>
           )}
 
           <div className="flex items-center gap-2">
@@ -537,7 +536,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
             )}
             <button
               type="button"
-              onClick={() => setExpanded(false)}
+              onClick={() => setDraftRevision(null)}
               disabled={saving}
               className="min-h-[44px] min-w-[44px] flex items-center justify-center text-farm-muted hover:text-farm-muted/90 disabled:opacity-50"
               aria-label="Cancel"

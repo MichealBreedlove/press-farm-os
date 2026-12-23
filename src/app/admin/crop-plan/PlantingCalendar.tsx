@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useBrowserPreference } from "@/hooks/useBrowserPreference";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { shiftMonth } from "@/lib/calendar";
 import {
@@ -216,27 +217,18 @@ export function PlantingCalendar({
   const [filter, setFilter] = useState<PlantingFilter>(NO_FILTER);
   const [frost, setFrost] = useState<FrostDates>(initialFrost);
   const [layout, setLayout] = useState<FieldLayout>(initialLayout);
-  const [view, setView] = useState<View>("rows");
-  const [asTable, setAsTable] = useState(false);
+  const savedView = useBrowserPreference(VIEW_STORAGE_KEY);
+  const [chosenView, setView] = useState<View | null>(null);
+  const [tableChoice, setAsTable] = useState<boolean | null>(null);
+  const view = chosenView ?? VIEWS.find((v) => v.key === savedView)?.key
+    ?? (savedView && Object.hasOwn(OLD_VIEWS, savedView) ? OLD_VIEWS[savedView] : "rows");
+  const asTable = tableChoice ?? (savedView === "list");
   const todayYear = Number(todayIso.slice(0, 4));
   const todayMonth = Number(todayIso.slice(5, 7));
   const [winStart, setWinStart] = useState(() => shiftMonth(todayYear, todayMonth, -1));
   const [winMonths, setWinMonths] = useState<6 | 12>(12);
   const [everyRow, setEveryRow] = useState(false);
   const [sheet, setSheet] = useState<SheetState | null>(null);
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
-      if (VIEWS.some((v) => v.key === saved)) setView(saved as View);
-      else if (saved && OLD_VIEWS[saved]) {
-        setView(OLD_VIEWS[saved]);
-        if (saved === "list") setAsTable(true);
-      }
-    } catch {
-      // localStorage unavailable — the default view stands
-    }
-  }, []);
 
   const chooseView = (next: View) => {
     setView(next);

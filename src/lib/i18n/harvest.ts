@@ -39,6 +39,12 @@ export interface HarvestStrings {
   categoryLabels: Record<string, string>;
   containerLabels: Record<string, string>;
   extrasHeading: string;
+  extrasOffline: string;
+  refreshExtras: string;
+  extraChanged: string;
+  extraLocked: string;
+  removed: string;
+  removeFailed: string;
   extrasHint: string;
   addExtra: string;
   addingExtra: string;
@@ -150,6 +156,12 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
       kit: "Kit",
     },
     extrasHeading: "Extra Items",
+    extrasOffline: "Only harvest checks work offline. Reconnect to add or remove extras.",
+    refreshExtras: "Refresh list",
+    extraChanged: "Refresh the list and check this delivery before trying again.",
+    extraLocked: "Packed, delivered or received. Ask a manager to review.",
+    removed: "Removed",
+    removeFailed: "Could not confirm removal. Review the list before trying again.",
     extrasHint: "Harvested more than the list? Add it here so the kitchen knows it's coming.",
     addExtra: "Add Extra Item",
     addingExtra: "Add an extra item",
@@ -164,8 +176,8 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     addToDelivery: "Add to Delivery",
     addingBusy: "Adding…",
     added: "Added",
-    qtyError: "Enter a quantity > 0",
-    addFailed: "Failed to add",
+    qtyError: "Enter a quantity greater than 0 and no more than 10,000.",
+    addFailed: "Could not confirm this extra. Retry here with the same quantity to avoid adding it twice.",
     remove: "Remove",
     removing: "Removing…",
     noExtrasYet: "No extras added for this date yet.",
@@ -275,6 +287,12 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
       kit: "Kit",
     },
     extrasHeading: "Artículos Extra",
+    extrasOffline: "Sin conexión solo puedes marcar la cosecha. Vuelve a conectarte para agregar o quitar extras.",
+    refreshExtras: "Actualizar lista",
+    extraChanged: "Actualiza la lista y revisa esta entrega antes de volver a intentarlo.",
+    extraLocked: "Empacado, entregado o recibido. Pide ayuda al encargado.",
+    removed: "Eliminado",
+    removeFailed: "No se pudo confirmar si se quitó. Revisa la lista antes de volver a intentarlo.",
     extrasHint: "¿Cosechó más de lo que pide la lista? Agréguelo aquí para avisar a la cocina.",
     addExtra: "Agregar artículo extra",
     addingExtra: "Agregar un artículo extra",
@@ -289,8 +307,8 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     addToDelivery: "Agregar a la entrega",
     addingBusy: "Agregando…",
     added: "Agregado",
-    qtyError: "Ponga una cantidad mayor a 0",
-    addFailed: "No se pudo agregar",
+    qtyError: "Pon una cantidad mayor que 0 y de hasta 10,000.",
+    addFailed: "No se pudo confirmar este extra. Reintenta aquí con la misma cantidad para evitar duplicarlo.",
     remove: "Quitar",
     removing: "Quitando…",
     noExtrasYet: "Todavía no hay extras para esta fecha.",

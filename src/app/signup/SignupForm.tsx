@@ -72,7 +72,8 @@ export function SignupForm({ restaurants }: Props) {
         setLoading(false);
         return;
       }
-      window.location.href = "/order";
+      // Load the new session from the server and skip sign-up on Back.
+      window.location.replace("/order");
     } catch (err: any) {
       setError(err.message ?? "Something went wrong.");
       setLoading(false);

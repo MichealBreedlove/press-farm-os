@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect } from "react";
 
 export default function OrderError({
@@ -17,7 +18,8 @@ export default function OrderError({
     <div className="min-h-screen bg-farm-cream flex items-center justify-center px-6">
       <div className="text-center space-y-5 max-w-sm">
         <div className="relative mx-auto w-32 h-32">
-          <img
+          <Image
+            width={128} height={128}
             src="/assets/pressfarm/flowers/hairy-vetch.png"
             alt=""
             aria-hidden="true"

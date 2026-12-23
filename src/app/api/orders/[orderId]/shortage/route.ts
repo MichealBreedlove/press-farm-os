@@ -1,3 +1,5 @@
+import { busyMessage, deliveryLocked, lockedMessage, withDeliveryWrite } from "@/lib/delivery-write";
+import { previewOnly } from "@/lib/operations/preview";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -7,12 +9,16 @@ import { recordOrderAudit } from "@/lib/order-audit";
 /**
  * PATCH /api/orders/[orderId]/shortage — Mark order items as shorted (admin only)
  *
- * Body: { items: [{order_item_id, quantity_fulfilled, shortage_reason}] }
+ * Each Save or Clear edits one line. Match quantity and version at write time
+ * so a concurrent chef edit, pack or receive cannot be silently overwritten.
  */
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
+  if (previewOnly()) {
+    return NextResponse.json({ error: "Shortage edits are only available in production." }, { status: 403 });
+  }
   const supabase = await createClient();
   const { orderId } = await params;
 
@@ -37,6 +43,8 @@ export async function PATCH(
   let body: {
     items: {
       order_item_id: string;
+      expected_quantity: number;
+      expected_version: string | null;
       quantity_fulfilled: number;
       shortage_reason: string | null;
       clear?: boolean;
@@ -56,88 +64,86 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { items } = body;
-  if (!Array.isArray(items) || items.length === 0) {
-    return NextResponse.json({ error: "Missing items array" }, { status: 400 });
+  if (!Array.isArray(body?.items) || body.items.length !== 1 || !body.items[0]) {
+    return NextResponse.json({ error: "Save one shortage at a time." }, { status: 400 });
   }
 
-  const invalidItems = items.filter((item: any) =>
-    !item.order_item_id ||
-    typeof item.quantity_fulfilled !== 'number' ||
-    !Number.isFinite(item.quantity_fulfilled) ||
-    item.quantity_fulfilled < 0
+  const {
+    order_item_id: lineId, expected_quantity: requested, expected_version: version,
+    quantity_fulfilled: fulfilled, shortage_reason: reason, clear, replacement,
+  } = body.items[0];
+  const conflict = () => NextResponse.json(
+    { error: "This item changed. Refresh the order and review the latest quantities before saving." },
+    { status: 409 },
   );
-  if (invalidItems.length > 0) {
-    return NextResponse.json({ error: 'Invalid shortage item data' }, { status: 400 });
+  // Never equate an old client that omitted the version with an untouched
+  // pre-migration line, which explicitly sends a null version.
+  if (!Number.isFinite(requested) || requested <= 0 ||
+      (version !== null && (typeof version !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(version)))) {
+    return conflict();
+  }
+  if (typeof lineId !== "string" || !lineId || !Number.isFinite(fulfilled) || fulfilled < 0 ||
+      (reason != null && typeof reason !== "string") || (clear != null && typeof clear !== "boolean") ||
+      (replacement != null && (typeof replacement !== "object" || Array.isArray(replacement))) ||
+      (replacement?.label != null && typeof replacement.label !== "string") ||
+      (replacement?.unit != null && typeof replacement.unit !== "string") ||
+      (replacement?.quantity != null && (!Number.isFinite(replacement.quantity) || replacement.quantity < 0))) {
+    return NextResponse.json({ error: "Invalid shortage item data" }, { status: 400 });
   }
 
   const adminClient = createAdminClient(user.id);
-
-  // Verify the order exists, fetch order_items to compare quantities
   const { data: order, error: orderError } = await (adminClient.from("orders") as any)
-    .select("id, order_items(id, quantity_requested)")
+    .select("id, delivery_date, restaurant_id, status")
     .eq("id", orderId)
     .single();
+  if (orderError || !order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  if (order.status === "fulfilled" || order.status === "cancelled") return conflict();
 
-  if (orderError || !order) {
-    return NextResponse.json({ error: "Order not found" }, { status: 404 });
-  }
+  const shouldClear = clear || fulfilled >= requested;
+  const rawLabel = replacement?.label?.trim() || null;
+  const hasReplacement = !shouldClear && Boolean(replacement?.item_id || rawLabel);
+  const replacementLabel = hasReplacement ? rawLabel : null;
 
-  const itemQtyMap = new Map<string, number>(
-    (order.order_items ?? []).map((oi: any) => [oi.id, oi.quantity_requested])
-  );
+  // Use the same short lease as receiver sign-off and month finalization.
+  // Pick/pack and chef edits use row versions, so also guard the UPDATE itself.
+  const result = await withDeliveryWrite(adminClient, order.delivery_date, async () => {
+    const { data: delivery, error: deliveryError } = await (adminClient.from("deliveries") as any)
+      .select("status, closed_at")
+      .eq("delivery_date", order.delivery_date)
+      .eq("restaurant_id", order.restaurant_id)
+      .maybeSingle();
+    if (deliveryError) {
+      return NextResponse.json({ error: "Could not verify receiving status. No changes saved." }, { status: 503 });
+    }
+    if (deliveryLocked(delivery)) return NextResponse.json({ error: lockedMessage }, { status: 409 });
 
-  if (items.some(i => !itemQtyMap.has(i.order_item_id))) {
-    return NextResponse.json({ error: "A line changed. Review this order before saving." },{status:409});
-  }
-
-  // Track per-line outcome (marked vs cleared) for the audit trail below.
-  const lineOutcome = new Map<string, { cleared: boolean; reason: string | null; replacementLabel: string | null }>();
-
-  // Update each order item — auto-clear shortage if fulfilled >= requested or `clear` flag set
-  const updates = await Promise.all(
-    items.map(({ order_item_id, quantity_fulfilled, shortage_reason, clear, replacement }) => {
-      const requested = itemQtyMap.get(order_item_id) ?? Infinity;
-      const shouldClear = clear || quantity_fulfilled >= requested;
-
-      // Resolve the substitution. Clearing a shortage clears the replacement
-      // too — a fulfilled line has nothing to substitute. The label is the
-      // chef-facing name; if a replacement item_id is given without an explicit
-      // label the caller is expected to also send the label (the UI does).
-      const rawLabel = replacement?.label?.trim() || null;
-      const hasReplacement = !shouldClear && Boolean(replacement?.item_id || rawLabel);
-      const replacementLabel = hasReplacement ? rawLabel : null;
-
-      lineOutcome.set(order_item_id, {
-        cleared: shouldClear,
-        reason: shouldClear ? null : shortage_reason,
-        replacementLabel,
-      });
-      return (adminClient.from("order_items") as any)
-        .update({
-          is_shorted: !shouldClear,
-          quantity_fulfilled: shouldClear ? requested : quantity_fulfilled,
-          shortage_reason: shouldClear ? null : shortage_reason,
-          replacement_item_id: hasReplacement ? (replacement?.item_id ?? null) : null,
-          replacement_label: replacementLabel,
-          replacement_quantity:
-            hasReplacement && Number.isFinite(replacement?.quantity as number)
-              ? replacement?.quantity
-              : null,
-          replacement_unit: hasReplacement ? (replacement?.unit?.trim() || null) : null,
-        })
-        .eq("id", order_item_id)
-        .eq("order_id", orderId);
-    })
-  );
-
-  const firstError = updates.find((r) => r.error);
-  if (firstError?.error) {
-    if (firstError.error.message?.includes("HARVEST_STARTED"))
-      return NextResponse.json({error:"This delivery has already arrived. Review it with receiving."},{status:409});
-    console.error("Shortage update error:", firstError.error);
-    return NextResponse.json({ error: "Failed to update shortage info" }, { status: 500 });
-  }
+    const update = (adminClient.from("order_items") as any)
+      .update({
+        is_shorted: !shouldClear,
+        quantity_fulfilled: shouldClear ? requested : fulfilled,
+        shortage_reason: shouldClear ? null : reason,
+        replacement_item_id: hasReplacement ? (replacement?.item_id ?? null) : null,
+        replacement_label: replacementLabel,
+        replacement_quantity: hasReplacement ? (replacement?.quantity ?? null) : null,
+        replacement_unit: hasReplacement ? (replacement?.unit?.trim() || null) : null,
+      })
+      .eq("id", lineId)
+      .eq("order_id", orderId)
+      .eq("quantity_requested", requested)
+      .is("packed_at", null)
+      .is("dropped_at", null)
+      .is("received_at", null);
+    const guarded = version === null ? update.is("field_version", null) : update.eq("field_version", version);
+    const { data, error } = await guarded.select("id").maybeSingle();
+    if (error) {
+      if (error.message?.includes("HARVEST_STARTED")) return conflict();
+      console.error("Shortage update error:", error);
+      return NextResponse.json({ error: "Failed to update shortage info" }, { status: 500 });
+    }
+    return data?.id === lineId ? true as const : conflict();
+  });
+  if (result === null) return NextResponse.json({ error: busyMessage }, { status: 409 });
+  if (result !== true) return result;
 
   // Fetch updated order with full details (for response + email)
   const { data: updatedOrder, error: fetchError } = await (adminClient.from("orders") as any)
@@ -150,6 +156,7 @@ export async function PATCH(
       order_items(
         id,
         quantity_requested,
+        unit_type,
         quantity_fulfilled,
         is_shorted,
         shortage_reason,
@@ -179,8 +186,8 @@ export async function PATCH(
       if (chefEmail) {
         const shortages = shortedItems.map((oi: any) => {
           const item = oi.availability_item?.item;
-          // unit_type may be comma-separated; surface the first as the email's display unit
-          const unit = String(item?.unit_type ?? "").split(",")[0]?.trim() ?? "";
+          // Keep the selected container. Older orders only have the catalog list.
+          const unit = String(oi.unit_type ?? "").trim() || String(item?.unit_type ?? "").split(",")[0].trim();
           // Substitution copy for the chef: "Miracle" or "Miracle (2 BU)".
           const replacementLabel = (oi.replacement_label ?? "").trim();
           let replacement: string | null = null;
@@ -215,34 +222,21 @@ export async function PATCH(
     console.error("[EMAIL] Failed to send shortage notice email:", emailErr);
   }
 
-  // Audit trail — non-blocking. One row per touched line: 'shortage_marked'
-  // when the line is now short, 'shortage_cleared' when it was resolved.
-  // detail carries { item, reason } so the timeline reads naturally.
-  const itemNameById = new Map<string, string>(
-    (updatedOrder?.order_items ?? []).map((oi: any) => [
-      oi.id,
-      oi.availability_item?.item?.name ?? "Unknown item",
-    ]),
-  );
-  const restaurantId: string | undefined = updatedOrder?.restaurant_id;
-  if (restaurantId) {
-    await Promise.all(
-      Array.from(lineOutcome.entries()).map(([orderItemId, outcome]) =>
-        recordOrderAudit(adminClient, {
-          orderId,
-          restaurantId,
-          deliveryDate: updatedOrder?.delivery_date ?? null,
-          actorId: user.id,
-          actorName: profileRaw.full_name ?? null,
-          action: outcome.cleared ? "shortage_cleared" : "shortage_marked",
-          detail: {
-            item: itemNameById.get(orderItemId) ?? "Unknown item",
-            reason: outcome.reason,
-            ...(outcome.replacementLabel ? { replacement: outcome.replacementLabel } : {}),
-          },
-        }),
-      ),
-    );
+  if (updatedOrder?.restaurant_id) {
+    const item = updatedOrder.order_items?.find((oi: any) => oi.id === lineId);
+    await recordOrderAudit(adminClient, {
+      orderId,
+      restaurantId: updatedOrder.restaurant_id,
+      deliveryDate: updatedOrder.delivery_date ?? null,
+      actorId: user.id,
+      actorName: profileRaw.full_name ?? null,
+      action: shouldClear ? "shortage_cleared" : "shortage_marked",
+      detail: {
+        item: item?.availability_item?.item?.name ?? "Unknown item",
+        reason: shouldClear ? null : reason,
+        ...(replacementLabel ? { replacement: replacementLabel } : {}),
+      },
+    });
   }
 
   return NextResponse.json({ data: updatedOrder, error: null });

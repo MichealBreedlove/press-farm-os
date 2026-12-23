@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { X, Sparkles, Check, Loader2, AlertTriangle } from "lucide-react";
 
 interface Proposal {
@@ -45,7 +46,24 @@ interface Props {
  */
 export function MatchPhotosDialog({ open, onClose, onApplied }: Props) {
   const [scope, setScope] = useState<"missing" | "all">("missing");
-  const [loading, setLoading] = useState(false);
+  if (!open) return null;
+  return (
+    <MatchReview
+      key={scope}
+      scope={scope}
+      setScope={setScope}
+      onClose={onClose}
+      onApplied={onApplied}
+    />
+  );
+}
+
+function MatchReview({ scope, setScope, onClose, onApplied }: Omit<Props, "open"> & {
+  scope: "missing" | "all";
+  setScope: (scope: "missing" | "all") => void;
+}) {
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -53,35 +71,32 @@ export function MatchPhotosDialog({ open, onClose, onApplied }: Props) {
   const [applying, setApplying] = useState(false);
   const [applyResult, setApplyResult] = useState<{ applied: number; errors: number } | null>(null);
 
-  async function load(scopeToUse: "missing" | "all") {
-    setLoading(true);
-    setError(null);
-    setApplyResult(null);
-    try {
-      const res = await fetch(`/api/items/match-photos?scope=${scopeToUse}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to compute matches");
-      const props = (json.proposals ?? []) as Proposal[];
-      setProposals(props);
-      setSummary(json.summary ?? null);
-      // Pre-select high-confidence matches; admin opts into medium tier
-      const preSelected = new Set(props.filter((p) => p.tier === "high").map((p) => p.itemId));
-      setSelected(preSelected);
-    } catch (err: any) {
-      setError(err?.message ?? "Failed to compute matches");
-      setProposals([]);
-      setSummary(null);
-      setSelected(new Set());
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  // Re-fetch when modal opens or scope changes
+  // A new review owns each scope. Never apply a late response to another scope.
   useEffect(() => {
-    if (open) load(scope);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, scope]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      try {
+        const res = await fetch(`/api/items/match-photos?scope=${scope}`, { signal });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error ?? "Failed to compute matches");
+        if (signal.aborted) return;
+        const matches: Proposal[] = json.proposals ?? [];
+        setProposals(matches);
+        setSummary(json.summary ?? null);
+        // Admins opt into medium confidence matches.
+        setSelected(new Set(matches.filter((p) => p.tier === "high").map((p) => p.itemId)));
+      } catch (err) {
+        if (!signal.aborted) {
+          setError(err instanceof Error ? err.message : "Failed to compute matches");
+        }
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [scope, revision]);
 
   function toggle(itemId: string) {
     setSelected((prev) => {
@@ -126,15 +141,17 @@ export function MatchPhotosDialog({ open, onClose, onApplied }: Props) {
       onApplied(json.applied ?? 0);
       // Re-load to reflect new state — items that just got a photo move
       // out of "missing" scope, and the proposal list shrinks
-      await load(scope);
+      setLoading(true);
+      setSelected(new Set());
+      setProposals([]);
+      setSummary(null);
+      setRevision((current) => current + 1);
     } catch (err: any) {
       setError(err?.message ?? "Failed to apply matches");
     } finally {
       setApplying(false);
     }
   }
-
-  if (!open) return null;
 
   const grouped = {
     high: proposals.filter((p) => p.tier === "high"),
@@ -167,6 +184,7 @@ export function MatchPhotosDialog({ open, onClose, onApplied }: Props) {
             type="button"
             onClick={onClose}
             className="text-farm-muted hover:text-farm-dark p-1 min-h-0"
+            disabled={applying}
             aria-label="Close"
           >
             <X className="w-5 h-5" />
@@ -178,6 +196,7 @@ export function MatchPhotosDialog({ open, onClose, onApplied }: Props) {
           <div className="inline-flex rounded-lg border border-farm-dark/10 p-0.5 bg-farm-cream/40">
             <button
               type="button"
+              disabled={applying}
               onClick={() => setScope("missing")}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors min-h-0 ${
                 scope === "missing"
@@ -189,6 +208,7 @@ export function MatchPhotosDialog({ open, onClose, onApplied }: Props) {
             </button>
             <button
               type="button"
+              disabled={applying}
               onClick={() => setScope("all")}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors min-h-0 ${
                 scope === "all"
@@ -356,7 +376,7 @@ function Section({
                 {isSelected && <Check className="w-3 h-3 text-white" />}
               </div>
               <div className="flex-shrink-0 w-12 h-12 rounded-lg bg-farm-cream/60 overflow-hidden">
-                <img src={p.photoUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
+                <Image unoptimized width={48} height={48} src={p.photoUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-farm-dark truncate">{p.itemName}</p>

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2, Plus, Send } from "lucide-react";
@@ -339,7 +340,7 @@ export function LaborClient({ entries, farmId }: { entries: LaborEntry[]; farmId
       {/* Entries list */}
       {entries.length === 0 ? (
         <div className="text-center py-10">
-          <img src="/assets/pressfarm/flowers/marigold.png" alt="" aria-hidden="true" className="mx-auto h-24 w-auto mb-4" />
+          <Image width={96} height={96} src="/assets/pressfarm/flowers/marigold.png" alt="" aria-hidden="true" className="mx-auto h-24 w-auto mb-4" />
           <h3 className="text-base font-semibold text-farm-dark">Track your hours</h3>
           <p className="text-sm text-farm-muted mt-1.5 max-w-sm mx-auto">
             Log farm work to see weekly totals and pay reports. Tap &ldquo;Log Hours&rdquo; above to add your first entry.

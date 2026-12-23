@@ -1,10 +1,11 @@
 "use client";
 
+import Image from "next/image";
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CATEGORY_LABELS, CATEGORY_ORDER } from "@/lib/constants";
-import { getItemImageUrl } from "@/lib/flower-images";
+import { isOptimizableImage, getItemImageUrl } from "@/lib/flower-images";
 import type { ItemCategory } from "@/types";
 
 interface Item {
@@ -396,7 +397,8 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
                     if (imgUrl) {
                       return (
                         <div className={`${sizeClass} rounded-lg overflow-hidden ${isFlower ? "bg-farm-cream" : "bg-farm-cream/60"}`}>
-                          <img
+                          <Image
+                            width={80} height={80} unoptimized={!isOptimizableImage(imgUrl)}
                             src={imgUrl}
                             alt={item.name}
                             className={`w-full h-full ${isFlower ? "object-contain p-1" : "object-cover"}`}
@@ -407,7 +409,8 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
                     }
                     return (
                       <div className={`${sizeClass} rounded-lg bg-farm-cream/60 border border-farm-dark/5 flex items-center justify-center`}>
-                        <img
+                        <Image
+                          width={48} height={48}
                           src="/assets/logo/png/logo-floral-only-transparent.png"
                           alt=""
                           aria-hidden="true"
@@ -578,7 +581,7 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
           </p>
         ) : (
           <div className="text-center py-10">
-            <img src="/assets/pressfarm/flowers/nasturtium.png" alt="" aria-hidden="true" className="mx-auto h-24 w-auto mb-4" />
+            <Image width={96} height={96} src="/assets/pressfarm/flowers/nasturtium.png" alt="" aria-hidden="true" className="mx-auto h-24 w-auto mb-4" />
             <h3 className="text-base font-semibold text-farm-dark">Your item catalog is empty</h3>
             <p className="text-sm text-farm-muted mt-1.5 max-w-sm mx-auto">
               Add the produce you grow so chefs can order it. Start with one or import in bulk via Settings.

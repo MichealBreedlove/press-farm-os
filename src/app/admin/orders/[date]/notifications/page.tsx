@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -73,7 +74,8 @@ export default async function NotificationHistoryPage({ params }: Props) {
         </section>
         {events.length === 0 ? (
           <div className="text-center py-12 bg-white border border-farm-dark/5 rounded-2xl shadow-sm">
-            <img
+            <Image
+              width={80} height={80}
               src="/assets/pressfarm/flowers/lavender.png"
               alt=""
               aria-hidden="true"

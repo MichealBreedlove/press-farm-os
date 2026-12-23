@@ -24,59 +24,49 @@ function monthLabel(month: string): string {
   });
 }
 
-export function TerminateDistributeModal({
-  open, trayId, trayLabel, cropName, hasItemLink, defaultMonth, defaultValue,
+export function TerminateDistributeModal({ open, ...props }: Props) {
+  if (!open) return null;
+  const key = `${props.trayId}:${props.defaultMonth}:${props.defaultValue}`;
+  return <TerminateDistributeForm key={key} {...props} />;
+}
+
+function TerminateDistributeForm({
+  trayId, trayLabel, cropName, hasItemLink, defaultMonth, defaultValue,
   onClose, onDone,
-}: Props) {
+}: Omit<Props, "open">) {
   const [month, setMonth] = useState(defaultMonth);
   const [value, setValue] = useState(defaultValue != null ? String(defaultValue) : "");
-  const [deliveryCount, setDeliveryCount] = useState<number | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
+  // Undefined while checking. Null means the preview request failed.
+  const [deliveryCount, setDeliveryCount] = useState<number | null>();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setMonth(defaultMonth);
-      setValue(defaultValue != null ? String(defaultValue) : "");
-      setError(null);
-    }
-  }, [open, defaultMonth, defaultValue]);
-
-  useEffect(() => {
-    if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !submitting) onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [onClose, submitting]);
 
-  // Preview: how many deliveries the chosen month has to spread across.
+  const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
   useEffect(() => {
-    if (!open || !/^\d{4}-\d{2}$/.test(month)) {
-      setDeliveryCount(null);
-      return;
-    }
-    let cancelled = false;
-    setPreviewLoading(true);
-    fetch(`/api/microgreens/trays/${trayId}/terminate?month=${month}`)
-      .then((res) => res.json())
+    if (!validMonth) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch(`/api/microgreens/trays/${trayId}/terminate?month=${month}`, { signal })
+      .then((res) => {
+        if (!res.ok) throw new Error();
+        return res.json();
+      })
       .then((body) => {
-        if (!cancelled) setDeliveryCount(body.deliveries_count ?? null);
+        if (!signal.aborted) setDeliveryCount(body.deliveries_count ?? null);
       })
       .catch(() => {
-        if (!cancelled) setDeliveryCount(null);
-      })
-      .finally(() => {
-        if (!cancelled) setPreviewLoading(false);
+        if (!signal.aborted) setDeliveryCount(null);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, month, trayId]);
-
-  if (!open) return null;
+    return () => controller.abort();
+  }, [month, validMonth, trayId]);
 
   const numValue = Number(value);
   const validValue = value !== "" && Number.isFinite(numValue) && numValue > 0;
@@ -108,7 +98,7 @@ export function TerminateDistributeModal({
   return (
     <div
       className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/40"
-      onClick={onClose}
+      onClick={submitting ? undefined : onClose}
     >
       <div
         className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 shadow-xl"
@@ -120,6 +110,7 @@ export function TerminateDistributeModal({
             type="button"
             onClick={onClose}
             className="text-farm-muted text-sm px-2 py-1"
+            disabled={submitting}
             aria-label="Close"
           >
             ✕
@@ -147,7 +138,12 @@ export function TerminateDistributeModal({
               type="month"
               className="input-field w-full"
               value={month}
-              onChange={(e) => setMonth(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value !== month) {
+                  setDeliveryCount(undefined);
+                  setMonth(e.target.value);
+                }
+              }}
             />
           </label>
           <label className="block w-32">
@@ -164,7 +160,11 @@ export function TerminateDistributeModal({
         </div>
 
         <div className="px-3 py-2 rounded-lg bg-blue-100 text-blue-700 text-sm">
-          {previewLoading || deliveryCount == null ? (
+          {!validMonth ? (
+            <span>Choose an income month.</span>
+          ) : deliveryCount === null ? (
+            <span role="alert">Could not check deliveries. Reopen this window to retry.</span>
+          ) : deliveryCount === undefined ? (
             <span>Checking deliveries in {monthLabel(month)}…</span>
           ) : deliveryCount === 0 ? (
             <span>
@@ -219,7 +219,7 @@ export function TerminateDistributeModal({
                 )
               }
               disabled={
-                submitting || !hasItemLink || !validValue || !deliveryCount
+                submitting || !hasItemLink || !validValue || !validMonth || !deliveryCount
               }
               className="btn-primary text-sm disabled:opacity-50"
             >

@@ -133,7 +133,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
   }
 
   // Build a map: restaurant_id → list of "extras" (delivery_items not on the order)
-  const extrasByRestaurant: Record<string, Array<{ id: string; itemName: string; quantity: number; unit: string }>> = {};
+  const extrasByRestaurant: Record<string, Array<{ id: string; itemName: string; quantity: number; unit: string; locked: boolean; version: string | null }>> = {};
   for (const order of orders) {
     const orderedItemIds = new Set(
       (order.order_items ?? []).map((oi: any) => oi.availability_item?.item?.id).filter(Boolean),
@@ -148,6 +148,8 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
       .filter((di: any) => di.items && (di.is_bonus || !orderedItemIds.has(di.items.id)))
       .map((di: any) => ({
         id: di.id,
+        locked: !!(di.received_at || di.packed_at || di.dropped_at),
+        version: di.field_version ?? null,
         itemName: di.items.name,
         quantity: Number(di.quantity ?? 0),
         unit: String(di.unit ?? "").toUpperCase(),
@@ -426,6 +428,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
                               quantityFulfilled: oi.quantity_fulfilled,
                               isShorted: oi.is_shorted,
                               shortageReason: oi.shortage_reason,
+                              fieldVersion: oi.field_version ?? null,
                               pickedAt: oi.picked_at ?? null,
                               packed: !!oi.packed_at,
                               replacementItemId: oi.replacement_item_id ?? null,

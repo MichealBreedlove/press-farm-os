@@ -1,9 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 type Lang = "en" | "es";
 const LANG_KEY = "pf-harvest-lang"; // shared with the Farm Hand portal toggle
+
+function readLanguage(): Lang | null {
+  try {
+    const stored = window.localStorage.getItem(LANG_KEY);
+    return stored === "en" || stored === "es" ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function subscribeLanguage(onChange: () => void) {
+  function onStorage(event: StorageEvent) {
+    if (event.key === LANG_KEY || event.key === null) onChange();
+  }
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
 
 const TEXT = {
   en: {
@@ -48,14 +65,16 @@ const TEXT = {
  * and the choice is shared with the Farm Hand portal's own toggle.
  */
 export function SetPasswordForm({ defaultLang }: { defaultLang: Lang }) {
-  const [lang, setLang] = useState<Lang>(defaultLang);
-  useEffect(() => {
-    const stored = window.localStorage.getItem(LANG_KEY);
-    if (stored === "en" || stored === "es") setLang(stored);
-  }, []);
+  const stored = useSyncExternalStore(subscribeLanguage, readLanguage, () => null);
+  const [chosen, setChosen] = useState<Lang | null>(null);
+  const lang = chosen ?? stored ?? defaultLang;
   function pickLang(next: Lang) {
-    setLang(next);
-    window.localStorage.setItem(LANG_KEY, next);
+    setChosen(next);
+    try {
+      window.localStorage.setItem(LANG_KEY, next);
+    } catch {
+      // This form still works in the language selected on this device.
+    }
   }
   const t = TEXT[lang];
 
@@ -79,7 +98,7 @@ export function SetPasswordForm({ defaultLang }: { defaultLang: Lang }) {
       });
       if (res.ok) {
         // Full reload so the root router sends them to their portal.
-        window.location.href = "/";
+        window.location.replace("/");
         return;
       }
       const j = await res.json().catch(() => ({}));

@@ -183,7 +183,9 @@ export async function DELETE(
   if (!auth.ok) return auth.response;
 
   const { orderId } = await params;
-  const lineId = new URL(request.url).searchParams.get("lineId");
+  const paramsForLine = new URL(request.url).searchParams;
+  const lineId = paramsForLine.get("lineId");
+  const expected = paramsForLine.get("version");
   if (!orderId || !lineId) {
     return NextResponse.json({ error: "Missing orderId or lineId" }, { status: 400 });
   }
@@ -199,7 +201,7 @@ export async function DELETE(
   const response = await withDeliveryWrite(admin, order.delivery_date, async () => {
     const { data: line } = await (admin as any)
       .from("delivery_items")
-      .select("id, is_bonus, delivery:deliveries(delivery_date, restaurant_id, status, closed_at)")
+      .select("id, is_bonus, field_version, delivery:deliveries(id, delivery_date, restaurant_id, status, closed_at)")
       .eq("id", lineId)
       .single();
     if (!line) return NextResponse.json({ error: "Line not found" }, { status: 404 });
@@ -215,12 +217,27 @@ export async function DELETE(
     }
 
     if (deliveryLocked(d)) return NextResponse.json({ error: lockedMessage }, { status: 409 });
-    const { error } = await (admin as any).from("delivery_items").delete().eq("id", lineId);
+    const changed = () => NextResponse.json({
+      error: "This extra changed or has already been packed, delivered or received. Refresh the sheet before making a correction.",
+    }, { status: 409 });
+    if (expected !== null && expected !== (line.field_version ?? "initial")) return changed();
+
+    // A kitchen can pack or receive the line between our read and the delete.
+    // Check the original identity, progress and version on the write itself.
+    let deletion = (admin as any).from("delivery_items").delete()
+      .eq("id", lineId).eq("delivery_id", d.id)
+      .is("received_at", null).is("packed_at", null).is("dropped_at", null);
+    deletion = line.is_bonus == null ? deletion.is("is_bonus", null) : deletion.eq("is_bonus", line.is_bonus);
+    deletion = line.field_version == null
+      ? deletion.is("field_version", null)
+      : deletion.eq("field_version", line.field_version);
+    const { data: deleted, error } = await deletion.select("id").maybeSingle();
     if (error) {
       console.error("[extras] delete failed:", error);
       return NextResponse.json({ error: "Could not remove the extra" }, { status: 500 });
     }
 
+    if (!deleted) return changed();
     return NextResponse.json({ deleted: true });
   });
   return response ?? NextResponse.json({ error: busyMessage }, { status: 409 });

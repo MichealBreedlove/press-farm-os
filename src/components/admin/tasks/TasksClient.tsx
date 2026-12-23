@@ -84,18 +84,18 @@ export function TasksClient({
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [pending, startTransition] = useTransition();
 
-  const sourceOf = (t: FarmTask) => t.source;
-  const filterBySource = (list: FarmTask[]) =>
+  const filterTasks = (list: FarmTask[]) =>
     list.filter(
       (t) =>
-        (sourceFilter === "all" || sourceOf(t) === sourceFilter) &&
+        (sourceFilter === "all" || t.source === sourceFilter) &&
         (personFilter === "all" ||
           (personFilter === "anyone" ? assigneesOf(t).length === 0 : assigneesOf(t).includes(personFilter))),
     );
 
-  const today = useMemo(() => filterBySource(initialToday), [initialToday, sourceFilter, personFilter, ownerId]);
-  const upcoming = useMemo(() => filterBySource(initialUpcoming), [initialUpcoming, sourceFilter, personFilter, ownerId]);
-  const done = useMemo(() => filterBySource(initialDone), [initialDone, sourceFilter, personFilter, ownerId]);
+  // The roster can change independently of task records on refresh.
+  const today = filterTasks(initialToday);
+  const upcoming = filterTasks(initialUpcoming);
+  const done = filterTasks(initialDone);
 
   async function regenerate() {
     startTransition(async () => {

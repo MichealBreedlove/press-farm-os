@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -187,7 +188,8 @@ export default async function OrderDetailPage({
       <div className="px-4 py-4 space-y-4">
         {justPlaced && (
           <div className="rounded-2xl border border-farm-green/25 bg-farm-green-light/60 px-4 py-4 flex items-start gap-3">
-            <img
+            <Image
+              width={48} height={48}
               src="/assets/pressfarm/logo/png/pressfarm-mandala-only.png"
               alt=""
               aria-hidden="true"

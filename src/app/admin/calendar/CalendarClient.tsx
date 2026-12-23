@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useBrowserPreference } from "@/hooks/useBrowserPreference";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import {
   dayHasActivity,
@@ -20,6 +21,17 @@ interface Props {
   todayIso: string;
   /** Pre-selected day (from ?date=) so deep links open the panel. */
   initialDate: string | null;
+}
+
+async function requestMonth(year: number, month: number, signal: AbortSignal) {
+  const response = await fetch(`/api/calendar?year=${year}&month=${month}`, {
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = (await response.json()) as CalendarMonth;
+  if (data.key !== monthKey(year, month)) throw new Error("Calendar response is for a different month");
+  return data;
 }
 
 const DAY_HEADERS = ["S", "M", "T", "W", "T", "F", "S"];
@@ -43,6 +55,23 @@ function layerCountLabel(layer: CalendarLayer, n: number): string {
 const DEFAULT_LAYERS: CalendarLayer[] = ["orders", "deliveries", "tasks", "plantings", "harvest", "events"];
 const SWIPE_MIN_PX = 56;
 
+function readLayers(raw: string | null): Set<CalendarLayer> {
+  if (raw) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const valid = parsed.filter((layer): layer is CalendarLayer =>
+          VISIBLE_LAYER_META.some((m) => m.key === layer),
+        );
+        if (valid.length) return new Set(valid);
+      }
+    } catch {
+      // Fall back to the usual layers if the stored value is corrupt.
+    }
+  }
+  return new Set(DEFAULT_LAYERS);
+}
+
 /**
  * Interactive admin calendar.
  *
@@ -63,92 +92,80 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
   });
   const [current, setCurrent] = useState({ year: initialMonth.year, month: initialMonth.month });
   const [selected, setSelected] = useState<string | null>(initialDate);
-  const [layers, setLayers] = useState<Set<CalendarLayer>>(() => new Set(DEFAULT_LAYERS));
-  const [loadingKey, setLoadingKey] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const inflight = useRef<Set<string>>(new Set());
-  // Mirror of `months` for the cache check inside fetchMonth, so the
-  // callback stays stable and still sees what's already loaded.
+  const savedLayers = useBrowserPreference(LAYER_STORAGE_KEY);
+  const [chosenLayers, setLayers] = useState<Set<CalendarLayer> | null>(null);
+  const layers = useMemo(() => chosenLayers ?? readLayers(savedLayers), [chosenLayers, savedLayers]);
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
+  const inflight = useRef(new Map<string, AbortController>());
+  // The stable loader should see only committed calendar data.
   const monthsRef = useRef(months);
-  monthsRef.current = months;
+  useEffect(() => {
+    monthsRef.current = months;
+  }, [months]);
   const panelRef = useRef<HTMLDivElement>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   const key = monthKey(current.year, current.month);
   const monthData = months[key];
+  const error = failed[key] ? "Couldn't load that month. Check your connection and try again." : null;
 
   // ── Layer persistence ────────────────────────────────────────────────
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(LAYER_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const valid = parsed.filter((l): l is CalendarLayer =>
-            VISIBLE_LAYER_META.some((m) => m.key === l),
-          );
-          if (valid.length > 0) setLayers(new Set(valid));
-        }
-      }
-    } catch {
-      // localStorage unavailable — defaults stand
-    }
-  }, []);
-
   const toggleLayer = (layer: CalendarLayer) => {
-    setLayers((prev) => {
-      const next = new Set(prev);
-      if (next.has(layer)) next.delete(layer);
-      else next.add(layer);
-      try {
-        window.localStorage.setItem(LAYER_STORAGE_KEY, JSON.stringify(Array.from(next)));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    const next = new Set(layers);
+    if (next.has(layer)) next.delete(layer);
+    else next.add(layer);
+    setLayers(next);
+    try {
+      window.localStorage.setItem(LAYER_STORAGE_KEY, JSON.stringify(Array.from(next)));
+    } catch {
+      // The current view still works without storage.
+    }
   };
 
   // ── Data loading ─────────────────────────────────────────────────────
   const fetchMonth = useCallback(
     async (year: number, month: number, opts: { force?: boolean } = {}) => {
       const k = monthKey(year, month);
-      if (!opts.force && (monthsRef.current[k] || inflight.current.has(k))) return;
-      inflight.current.add(k);
-      try {
-        const res = await fetch(`/api/calendar?year=${year}&month=${month}`, {
-          cache: "no-store",
+      const previous = inflight.current.get(k);
+      if (!opts.force && (monthsRef.current[k] || previous)) return;
+      // A refresh after a change supersedes any older response for this month.
+      previous?.abort();
+      const request = new AbortController();
+      inflight.current.set(k, request);
+      // Only completed requests update the UI. Starting a request does not
+      // overwrite a cached month, a newer refresh or another month's error.
+      return requestMonth(year, month, request.signal)
+        .then((data) => {
+          if (request.signal.aborted) return;
+          setMonths((prev) => ({ ...prev, [k]: data }));
+          setFailed((prev) => prev[k] ? { ...prev, [k]: false } : prev);
+        })
+        .catch((err) => {
+          if (request.signal.aborted) return;
+          console.error("[CALENDAR] fetch failed", err);
+          setFailed((prev) => ({ ...prev, [k]: true }));
+        })
+        .finally(() => {
+          if (inflight.current.get(k) === request) inflight.current.delete(k);
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as CalendarMonth;
-        setMonths((prev) => ({ ...prev, [data.key]: data }));
-        setError(null);
-      } catch (err) {
-        console.error("[CALENDAR] fetch failed", err);
-        setError("Couldn't load that month. Check your connection and try again.");
-      } finally {
-        inflight.current.delete(k);
-      }
     },
     [],
   );
 
   // Load the visible month if it isn't cached, and warm the neighbours.
   useEffect(() => {
-    if (!months[key]) {
-      setLoadingKey(key);
-      fetchMonth(current.year, current.month).finally(() => setLoadingKey(null));
-    }
+    fetchMonth(current.year, current.month);
     const prev = shiftMonth(current.year, current.month, -1);
     const next = shiftMonth(current.year, current.month, 1);
     fetchMonth(prev.year, prev.month);
     fetchMonth(next.year, next.month);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, current.year, current.month, fetchMonth]);
+  }, [current.year, current.month, fetchMonth]);
 
   const refreshMonth = useCallback(
     (iso?: string) => {
       const target = iso ? parseMonthKey(iso) : current;
+      const k = monthKey(target.year, target.month);
+      setFailed((prev) => prev[k] ? { ...prev, [k]: false } : prev);
       return fetchMonth(target.year, target.month, { force: true });
     },
     [current, fetchMonth],
@@ -168,6 +185,13 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
 
   // ── Navigation ───────────────────────────────────────────────────────
   const goTo = (year: number, month: number) => {
+    const target = monthKey(year, month);
+    // A failed background prefetch gets a fresh attempt on navigation.
+    // A same-month Today jump does not trigger the loading effect. Keep
+    // Retry visible in that case instead of leaving a spinner with no request.
+    if (target !== key && !months[target]) {
+      setFailed((prev) => prev[target] ? { ...prev, [target]: false } : prev);
+    }
     setCurrent({ year, month });
     // Keep the selection only if it's inside the new month.
     setSelected((s) => (s && s.startsWith(monthKey(year, month)) ? s : null));
@@ -182,7 +206,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
   };
   const goToday = () => {
     const t = parseMonthKey(todayIso);
-    setCurrent({ year: t.year, month: t.month });
+    goTo(t.year, t.month);
     setSelected(todayIso);
   };
 
@@ -232,16 +256,17 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
   const totals = useMemo(() => (monthData ? monthTotals(monthData) : null), [monthData]);
 
   const cells = useMemo(() => {
+    const prefix = monthKey(current.year, current.month);
     const firstDay = new Date(current.year, current.month - 1, 1).getDay();
     const daysInMonth = new Date(current.year, current.month, 0).getDate();
     const out: Array<{ key: string; iso: string | null }> = [];
     for (let i = 0; i < firstDay; i++) out.push({ key: `pad-${i}`, iso: null });
     for (let d = 1; d <= daysInMonth; d++) {
-      const iso = `${key}-${String(d).padStart(2, "0")}`;
+      const iso = `${prefix}-${String(d).padStart(2, "0")}`;
       out.push({ key: iso, iso });
     }
     return out;
-  }, [current.year, current.month, key]);
+  }, [current.year, current.month]);
 
   // Agenda: days with activity under the active layers, today-forward when
   // viewing the current month (past days are one tap away in the grid).
@@ -291,7 +316,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
     return counts;
   }, [monthData]);
 
-  const isLoading = loadingKey === key && !monthData;
+  const isLoading = !monthData && !error;
 
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-6 lg:items-start">
@@ -384,7 +409,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
             </button>
             <div className="text-center flex items-center gap-2">
               <p className="font-display text-lg text-farm-dark leading-none">{monthLabel}</p>
-              {loadingKey === key && (
+              {isLoading && (
                 <Loader2 className="w-3.5 h-3.5 text-farm-muted animate-spin" aria-label="Loading" />
               )}
               {!isCurrentMonth && (
@@ -548,7 +573,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
           </h3>
           {agenda.length === 0 ? (
             <p className="text-sm text-farm-muted/80 italic px-1">
-              {monthData ? "Nothing on the active layers." : "Loading…"}
+              {monthData ? "Nothing on the active layers." : error ? "Agenda unavailable." : "Loading…"}
             </p>
           ) : (
             <ul className="bg-white rounded-2xl border border-farm-dark/5 shadow-sm divide-y divide-farm-dark/5 overflow-hidden">

@@ -5,3 +5,4 @@ export function createClient(): never {
 }
 const router = { refresh: () => window.location.reload() };
 export function useRouter() { return router; }
+export function usePathname() { return window.location.pathname; }
