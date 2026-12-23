@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CATEGORY_LABELS, CATEGORY_ORDER, EVENT_MENU_KEY_PREFIX, MAX_NOTES_LENGTH, UNIT_LABELS } from "@/lib/constants";
@@ -13,15 +13,14 @@ import type { PickerSource } from "@/lib/order/lines";
 import { OnboardingTour } from "./OnboardingTour";
 import { ChefSuggestionBox } from "./ChefSuggestionBox";
 import type { AvailabilityItemWithItem, ItemCategory } from "@/types";
-import { resolveUnits, isEventOnlyItem } from "@/lib/order-availability";
-import { buildOrderKey } from "@/lib/order-keys";
+import { isEventOnlyItem } from "@/lib/order-availability";
+import { DRAFT_KEY, formIdentity, parseDraft, readDraftText, restoreChefDraft, type DraftScope } from "@/lib/order/chef-draft";
+import { useDraftReady } from "./useDraftReady";
 import { mintIdempotencyKey } from "@/lib/order/idempotency";
 
-interface OrderFormProps {
+interface OrderFormProps extends DraftScope {
   availabilityItems: AvailabilityItemWithItem[];
-  restaurantId: string;
   restaurantName: string;
-  deliveryDate: string;
   deliveryDateFormatted: string;
   initialQuantities?: Record<string, number>;
   /** Per-(quantity-key) color selections, hydrated when editing an existing order. */
@@ -36,8 +35,6 @@ interface OrderFormProps {
   /** Per-row "Add a note..." text (keyed like itemNotes), hydrated when editing. */
   initialItemNotes?: Record<string, string>;
   initialNotes?: string;
-  editingOrderId?: string;
-  editingOrderRevision?: string | null;
   /** Edit mode: lines of the existing order that could not be placed on
    *  this form (their unit/size is no longer offered, or the item went
    *  unavailable). Saving an edit REPLACES the order's items, so these are
@@ -66,10 +63,8 @@ type ChipFilter = "all" | "last" | ItemCategory;
 export type { MenuSection } from "@/lib/order/lines";
 import type { MenuSection } from "@/lib/order/lines";
 
-export interface OrderFormData {
-  restaurantId: string;
+export interface OrderFormData extends DraftScope {
   restaurantName: string;
-  deliveryDate: string;
   deliveryDateFormatted: string;
   items: {
     availabilityItemId: string;
@@ -94,8 +89,6 @@ export interface OrderFormData {
     chefNote: string;
   }[];
   freeformNotes: string;
-  editingOrderId?: string;
-  editingOrderRevision?: string | null;
   /** Non-edit submission onto a date that already has a chef-editable order:
    *  the route will MERGE these lines into it. Lets the review page label the
    *  action honestly ("Add to order"). */
@@ -109,7 +102,15 @@ export interface OrderFormData {
   idempotencyKey: string;
 }
 
-export function OrderForm({
+export function OrderForm(props: OrderFormProps) {
+  const ready = useDraftReady();
+  if (!ready) return <p role="status" className="p-4 text-farm-muted">Loading order…</p>;
+  return <OrderEditor key={formIdentity(props)} {...props} />;
+}
+
+function OrderEditor({
+  actorId,
+  reorderId,
   availabilityItems,
   restaurantId,
   restaurantName,
@@ -132,147 +133,29 @@ export function OrderForm({
   initialSearch = "",
 }: OrderFormProps) {
   const router = useRouter();
-  // The draft's idempotency token. Null until the first Review pass mints
-  // one (or the restore effect below brings a saved draft's token back), so
-  // a retried submission always carries the token of the submission it is
-  // retrying. See OrderFormData.idempotencyKey.
-  const idempotencyKeyRef = useRef<string | null>(null);
-  const picker = useItemPicker({
+  const [revision] = useState(editingOrderRevision);
+  const stale = !!editingOrderId && (!revision || revision !== editingOrderRevision);
+  const [restored] = useState(() => restoreChefDraft(
+    parseDraft(readDraftText(), actorId),
+    { actorId, restaurantId, deliveryDate, editingOrderId, editingOrderRevision, reorderId },
+    availabilityItems,
+  ));
+  const draft = restored && "initial" in restored ? restored.initial : undefined;
+  const idempotencyKeyRef = useRef<string | null>(draft?.token ?? null);
+  const [storageError, setStorageError] = useState(false);
+  const picker = useItemPicker(draft ?? {
     quantities: initialQuantities,
     itemColors: initialColors,
     itemVarieties: initialVarieties,
     itemNotes: initialItemNotes,
   });
-  const { quantities, itemNotes, itemColors, itemVarieties, setQuantities, setItemColors, setItemVarieties, setItemNotes } = picker;
-  const [eventChecked, setEventChecked] = useState<Record<string, boolean>>(initialEventChecked);
-  const [splitOpen, setSplitOpen] = useState<Record<string, boolean>>(initialSplitOpen);
-  const [freeformNotes, setFreeformNotes] = useState(initialNotes);
+  const { quantities, itemNotes, itemColors, itemVarieties } = picker;
+  const [eventChecked, setEventChecked] = useState<Record<string, boolean>>(draft?.eventChecked ?? initialEventChecked);
+  const [splitOpen, setSplitOpen] = useState<Record<string, boolean>>(draft?.splitOpen ?? initialSplitOpen);
+  const [freeformNotes, setFreeformNotes] = useState(draft?.freeformNotes ?? initialNotes);
   const [search, setSearch] = useState(initialSearch);
   const [chip, setChip] = useState<ChipFilter>("all");
   const [reorderDismissed, setReorderDismissed] = useState(false);
-
-  // Rehydrate from sessionStorage on first mount when not editing — this
-  // is what makes "Review Order → Back" preserve quantities. The review
-  // page wrote press_farm_order before navigating; if the chef clicks
-  // Back, OrderForm remounts fresh from server props and would otherwise
-  // wipe the order. Restore it once if the saved snapshot matches this
-  // restaurant + delivery date so we don't accidentally cross-contaminate
-  // a different in-flight session.
-  useEffect(() => {
-    if (editingOrderId) return; // edit mode hydrates from order_items via props
-    if (reorderNotice) return; // reorder prefill wins over any stale draft
-    try {
-      const raw = typeof window !== "undefined"
-        ? sessionStorage.getItem("press_farm_order")
-        : null;
-      if (!raw) return;
-      const saved = JSON.parse(raw);
-      if (
-        saved?.restaurantId !== restaurantId ||
-        saved?.deliveryDate !== deliveryDate
-      ) {
-        return; // not the same draft — don't restore
-      }
-      // A draft saved while EDITING an existing order must never rehydrate
-      // into this (non-edit) form: Submit would then go out without
-      // editing_order_id, the route would find the existing order and MERGE,
-      // and every line would be summed with itself. Clearing is the safe,
-      // simple option — redirecting to /order?edit= would hijack a deliberate
-      // tap on the Order tab and wouldn't preserve the unsaved changes anyway
-      // (edit mode hydrates from the saved order, not from this draft).
-      if (saved?.editingOrderId) {
-        sessionStorage.removeItem("press_farm_order");
-        return;
-      }
-      // Carry the draft's token so a retry of this same submission (Review →
-      // Submit → lost response → Back → Review → Submit) is recognised as one.
-      if (typeof saved?.idempotencyKey === "string" && saved.idempotencyKey) {
-        idempotencyKeyRef.current = saved.idempotencyKey;
-      }
-      // The saved payload is the format the review page reads — a
-      // flattened items[] array. Rebuild the quantity / color maps
-      // using the same composite keys the form computes from
-      // (availabilityItemId, unit, size).
-      const restoredQuantities: Record<string, number> = {};
-      const restoredColors: Record<string, string[]> = {};
-      const restoredVarieties: Record<string, string[]> = {};
-      const restoredNotes: Record<string, string> = {};
-      const restoredEventChecked: Record<string, boolean> = {};
-      const restoredSplitOpen: Record<string, boolean> = {};
-      // Pre-pass: an item with BOTH regular and events lines was split —
-      // its events lines restore under prefixed event-portion keys. An item
-      // with ONLY events lines restores as the whole-item checkmark.
-      const aiIdsWithRegular = new Set<string>();
-      for (const it of saved.items ?? []) {
-        if (it.menuSection !== "events") aiIdsWithRegular.add(it.availabilityItemId as string);
-      }
-      for (const it of saved.items ?? []) {
-        const aiId = it.availabilityItemId as string;
-        const unit = it.unitType as string | undefined;
-        const size = it.sizeLabel as string | null | undefined;
-        const ai = availabilityItems.find((a) => a.id === aiId);
-        // The saved line references an availability row that's no longer on
-        // this form (admin republished between save and restore). Restoring
-        // it would park an invisible quantity under a dead key — drop it.
-        if (!ai) continue;
-        // Match enumerateKeys(): multi-unit is decided from the resolved
-        // (availability-overridden) unit list, not the raw item.unit_type,
-        // or the restored key won't line up with the keys the form renders.
-        const hasMulti = resolveUnits(ai.item, ai.available_units).length > 1;
-        let key = buildOrderKey(aiId, { unit, size, hasMultiUnits: hasMulti });
-        // Row notes are keyed by the row id (the event-portion copy of a
-        // split item uses the prefixed id), not the per-unit quantity key.
-        let noteKey = aiId;
-        if (it.menuSection === "events") {
-          if (aiIdsWithRegular.has(aiId)) {
-            // Split line — event portion lives under the prefixed keys.
-            key = `${EVENT_MENU_KEY_PREFIX}${key}`;
-            noteKey = `${EVENT_MENU_KEY_PREFIX}${aiId}`;
-            restoredSplitOpen[aiId] = true;
-          } else {
-            // Whole item was for the event — restore as the checkmark.
-            restoredEventChecked[aiId] = true;
-          }
-        }
-        restoredQuantities[key] = (restoredQuantities[key] ?? 0) + Number(it.quantity ?? 0);
-        if (it.colorKey) {
-          restoredColors[key] = String(it.colorKey).split(",").filter(Boolean);
-        }
-        if (it.varietyKey) {
-          restoredVarieties[key] = String(it.varietyKey).split(",").filter(Boolean);
-        }
-        if (typeof it.chefNote === "string" && it.chefNote) {
-          restoredNotes[noteKey] = it.chefNote;
-        }
-      }
-      if (Object.keys(restoredQuantities).length > 0) {
-        setQuantities(restoredQuantities);
-      }
-      if (Object.keys(restoredColors).length > 0) {
-        setItemColors(restoredColors);
-      }
-      if (Object.keys(restoredVarieties).length > 0) {
-        setItemVarieties(restoredVarieties);
-      }
-      if (Object.keys(restoredNotes).length > 0) {
-        setItemNotes(restoredNotes);
-      }
-      if (Object.keys(restoredEventChecked).length > 0) {
-        setEventChecked(restoredEventChecked);
-      }
-      if (Object.keys(restoredSplitOpen).length > 0) {
-        setSplitOpen(restoredSplitOpen);
-      }
-      if (typeof saved.freeformNotes === "string") {
-        setFreeformNotes(saved.freeformNotes);
-      }
-    } catch {
-      // Malformed payload — ignore. Worst case the chef re-enters quantities.
-    }
-    // Run once on mount; deps left intentionally empty so re-renders don't
-    // wipe in-progress edits the chef has made since the restore.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Filter to only available/limited items, then by search query
   const allAvailable = availabilityItems.filter((ai) => ai.status !== "unavailable");
@@ -390,6 +273,7 @@ export function OrderForm({
   const hasAnyOrdered = orderedCount > 0;
 
   function handleReview() {
+    if (stale) return;
     // Shared flatten: a split item appears as two sources (regular + event
     // portion) and so produces two distinct lines for the same row.
     const orderedItems: OrderFormData["items"] = collectOrderedLines(orderedSources, picker.maps, realAvailId).map(
@@ -437,6 +321,8 @@ export function OrderForm({
     );
 
     const formData: OrderFormData = {
+      actorId,
+      reorderId,
       restaurantId,
       restaurantName,
       deliveryDate,
@@ -444,7 +330,7 @@ export function OrderForm({
       items: orderedItems,
       freeformNotes,
       editingOrderId,
-      editingOrderRevision,
+      editingOrderRevision: revision,
       addingToOrderId: !editingOrderId && existingOrder ? existingOrder.id : null,
       // One token per draft: minted on the first Review pass and kept across
       // Back → Review round-trips. The review page clears the draft (and so
@@ -452,13 +338,20 @@ export function OrderForm({
       idempotencyKey: (idempotencyKeyRef.current ??= mintIdempotencyKey()),
     };
 
-    sessionStorage.setItem("press_farm_order", JSON.stringify(formData));
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(formData));
+    } catch {
+      setStorageError(true);
+      return;
+    }
+    setStorageError(false);
     router.push("/order/review");
   }
 
   return (
     <div className="flex flex-col min-h-screen bg-farm-cream">
       {!editingOrderId && <OnboardingTour />}
+      {restored?.warning && <p role="alert" className="bg-amber-50 text-amber-950 px-4 py-3 text-sm">{restored.warning}</p>}
       {/* PwaInstallPrompt mounts in /history/layout.tsx instead — /order has
           a sticky Review bar that fights the prompt no matter where it's
           anchored, and SKIP_PATHS alone wasn't reliable when the bundle
@@ -677,10 +570,19 @@ export function OrderForm({
 
       {/* Sticky review button — above ChefNav (h-16 = 64px) */}
       <div className="fixed bottom-nav-safe inset-x-0 bg-white shadow-nav px-4 py-3 z-40">
+        {storageError && <p role="alert" className="mb-2 text-sm text-red-800">
+          This browser could not save the review. Keep this page open, allow site storage and try again. Nothing was sent.
+        </p>}
+        {stale && <div role="alert" className="mb-2 text-sm text-amber-950">
+          The kitchen order changed. Your entries are still here. Reopen the latest order before editing.
+          <button type="button" className="block min-h-11 font-semibold underline" onClick={() => window.location.reload()}>
+            Discard my edits and reload
+          </button>
+        </div>}
         <button
           type="button"
           onClick={handleReview}
-          disabled={!hasAnyOrdered}
+          disabled={!hasAnyOrdered || stale}
           className="w-full bg-farm-green text-white font-semibold py-3 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] transition-opacity"
         >
           {editingOrderId ? "Review Changes" : existingOrder ? "Add to order" : "Review Order"}

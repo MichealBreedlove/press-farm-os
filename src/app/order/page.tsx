@@ -131,6 +131,7 @@ export default async function OrderPage({
         )
       `)
       .eq("id", editOrderId)
+      .eq("restaurant_id", restaurant.id)
       .single() as any;
 
     if (existingOrder && ["submitted", "draft"].includes(existingOrder.status)) {
@@ -331,6 +332,7 @@ export default async function OrderPage({
         )
       `)
       .eq("id", reorderId)
+      .eq("restaurant_id", restaurant.id)
       .single() as any;
     if (past) {
       reorderFromDate = past.delivery_date;
@@ -458,11 +460,9 @@ export default async function OrderPage({
         <PlanterBedsBanner groups={planterBeds} />
       </div>
 
-      {/* Keyed by date: /order?date=X navigations reuse this page instance,
-          so without the key the form carries the previous date's quantity
-          state (keyed by that date's availability IDs) across the switch. */}
       <OrderForm
-        key={deliveryDate.date}
+        actorId={user.id}
+        reorderId={reorderPrefill ? reorderId : undefined}
         availabilityItems={availabilityItems}
         restaurantId={restaurant.id}
         restaurantName={restaurant.name}

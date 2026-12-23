@@ -84,7 +84,7 @@ export default async function HarvestPage({ searchParams }: Props) {
       .from("deliveries")
       .select(`
         id, restaurant_id, status, closed_at,
-        delivery_items ( id, received_at, ${preview ? "" : "field_version,"} quantity, unit, is_bonus, items ( id, name ) )
+        delivery_items ( id, received_at, ${preview ? "" : "field_version, packed_at, dropped_at,"} quantity, unit, is_bonus, items ( id, name ) )
       `)
       .eq("delivery_date", selected),
     // Catalog for the add-extra picker — names + units only, NO prices
@@ -135,6 +135,8 @@ export default async function HarvestPage({ searchParams }: Props) {
       .map((di: any) => ({
         id: di.id,
         itemName: di.items.name,
+        locked: !!(di.received_at || di.packed_at || di.dropped_at),
+        version: di.field_version ?? null,
         quantity: Number(di.quantity ?? 0),
         unit: String(di.unit ?? "").toUpperCase(),
       }));

@@ -52,6 +52,7 @@ beforeEach(() => {
     const chain: any = {
       select(columns: string) { fields = columns; return chain; },
       eq(k: string, v: any) { filters.push(r => r[k] === v); return chain; },
+      is(k: string, v: null) { filters.push(r => (r[k] ?? null) === v); return chain; },
       in(k: string, values: any[]) { filters.push(r => values.includes(r[k])); return chain; },
       lt(k: string, v: any) { filters.push(r => r[k] < v); return chain; },
       order() { return chain; }, limit() { return chain; },
@@ -181,4 +182,25 @@ it("does not duplicate the order if two close-outs run together", async () => {
   expect(lines()).toHaveLength(2);
   expect(header().total_value).toBe(20.5);
   expect((await materializeDeliveryItems(store, date)).created).toBe(0);
+});
+
+it.each(["received_at", "packed_at", "dropped_at"])("keeps an extra after %s, even before sign-off", async stage => {
+  expect((await extra()).ok).toBe(true);
+  const line = lines()[0];
+  line[stage] = "2026-12-21T19:00:00Z";
+  const res = await remove(new Request("https://example.invalid/?lineId=" + line.id), params);
+  expect(res.status).toBe(409);
+  expect(lines()).toHaveLength(1);
+  expect(header().total_value).toBe(4.5);
+});
+
+it("rejects stale and accepts current versions for an extra with the same line ID", async () => {
+  expect((await extra()).ok).toBe(true);
+  const line = lines()[0];
+  line.field_version = requestId;
+  const undo = (v: string) => remove(new Request("https://example.invalid/?lineId=" + line.id + "&version=" + v), params);
+  expect((await undo("initial")).status).toBe(409);
+  expect(lines()).toHaveLength(1);
+  expect((await undo(requestId)).ok).toBe(true);
+  expect(lines()).toHaveLength(0);
 });

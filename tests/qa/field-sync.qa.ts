@@ -11,11 +11,11 @@ const other = (page: Page) => page.getByRole("checkbox", {name:/Sungold, Underst
 const queueLength = (page: Page) => page.evaluate(() =>
   Object.keys(localStorage).filter(key => key.startsWith("pf-check-v1/")).length);
 
-async function isolate(page: Page, admin = false) {
+async function isolate(page: Page, admin = false, extras?: Sample["extras"]) {
   page.setDefaultTimeout(9000);
   await page.setViewportSize({width:320,height:800});
   await page.addInitScript(() => localStorage.setItem("pf-harvest-lang", "en"));
-  const state: Sample = { qty:5, credit:0, version:null, picked:false };
+  const state: Sample = { qty:5, credit:0, version:null, picked:false, extras };
   const requests: Change[] = [];
   const rejected: string[] = [];
   await page.exposeFunction("fieldSnapshot", () => ({...state}));
@@ -44,7 +44,7 @@ async function isolate(page: Page, admin = false) {
     rejected.push(req.method() + " " + url.origin + url.pathname);
     return route.abort();
   });
-  await page.goto(fixture + (admin ? "?admin" : ""));
+  await page.goto(fixture + (admin ? "?admin" : extras ? "?extras" : ""));
   await expect(other(page)).toHaveAttribute("aria-checked","false");
   return { state, requests, rejected };
 }
@@ -148,3 +148,102 @@ test("manager preview separates harvest, packing, delivery and receipt and reset
   expect(requests).toEqual([]);
   expect(rejected).toEqual([]);
 });
+
+const extraUrl = "http://127.0.0.1:4173/api/orders/00000000-0000-4000-8000-000000000020/extras";
+const mint = { id:"00000000-0000-4000-8000-000000000060", itemName:"Mint", quantity:1, unit:"BU" };
+
+for (const lang of ["en","es"] as const) {
+  const es = lang === "es";
+  test("extras wait for signal and retry the same addition only in PRESS · " + lang, async ({page}) => {
+    const { state, rejected, requests } = await isolate(page, false, [mint]);
+    if (es) await page.getByRole("button",{name:"ES",exact:true}).click();
+    const kitchen = page.getByRole("group",{name:"PRESS",exact:true});
+    const remove = kitchen.getByRole("button",{name:es ? "Quitar":"Remove",exact:true});
+    const submit = kitchen.getByRole("button",{name:es ? "Agregar a la entrega":"Add to Delivery",exact:true});
+    const posts: {request_id:string; item_id:string; quantity:number; unit:string}[] = [];
+    let finish!: () => void;
+    const response = new Promise<void>(resolve => { finish = resolve; });
+    await page.route(extraUrl,async route => {
+      if (route.request().method() !== "POST") return route.fallback();
+      const body = route.request().postDataJSON();
+      posts.push(body);
+      const line = {id:body.request_id,itemName:"Basil",quantity:body.quantity,unit:"BU"};
+      // The server saved the first tap but the response never reached the phone.
+      if (!state.extras!.some(l => l.id === line.id)) state.extras!.push(line);
+      if (posts.length === 1) {
+        await response;
+        return route.abort("connectionfailed");
+      }
+      return route.fulfill({json:{line}});
+    });
+    await kitchen.getByRole("button",{name:es ? /Agregar artículo extra/ : /Add Extra Item/}).click();
+    await kitchen.getByRole("button",{name:/Basil/}).click();
+    const qty = kitchen.getByRole("spinbutton");
+    await qty.fill("3");
+    await page.context().setOffline(true);
+    await expect(page.getByText(es ? /^Sin conexión solo/ : /^Only harvest checks/)).toBeVisible();
+    await expect(submit).toBeDisabled();
+    await expect(remove).toBeDisabled();
+    await page.context().setOffline(false);
+    await expect(submit).toBeEnabled();
+    expect(posts).toHaveLength(0);
+    try {
+      await submit.click();
+      await expect(qty).toBeDisabled();
+      await expect(remove).toBeDisabled();
+      await expect(kitchen.getByRole("button",{name:es ? "Cancelar":"Cancel"})).toBeDisabled();
+    } finally { finish(); }
+    await expect(kitchen.getByRole("alert")).toContainText(es ? /misma cantidad/ : /same quantity/);
+    await expect(qty).toHaveValue("3");
+    await submit.click();
+    await expect(kitchen.getByRole("status")).toContainText(es ? /PRESS.*Basil.*3 BU.*Agregado/ : /PRESS.*Basil.*3 BU.*Added/);
+    await expect(kitchen.getByRole("listitem").filter({hasText:"Basil"})).toHaveCount(1);
+    expect(posts).toHaveLength(2);
+    expect(posts[0]).toMatchObject({request_id:expect.stringMatching(/^[0-9a-f-]{36}$/),quantity:3,unit:"bu"});
+    expect(posts[1]).toEqual(posts[0]);
+    // A deliberate second addition of the same quantity must get a new ID.
+    await kitchen.getByRole("button",{name:/Basil/}).click();
+    await qty.fill("3");
+    await submit.click();
+    await expect(kitchen.getByRole("listitem").filter({hasText:"Basil"})).toHaveCount(2);
+    expect(posts[2].request_id).not.toBe(posts[0].request_id);
+    await expect(page.getByRole("group",{name:"Understudy",exact:true}).getByRole("listitem")).toHaveCount(0);
+    expect(await queueLength(page)).toBe(0);
+    expect(requests).toEqual([]);
+    expect(rejected).toEqual([]);
+  });
+
+  test("extras protect packed items and show failed, stale and confirmed removals · " + lang, async ({page}) => {
+    const packed = {...mint, id:"00000000-0000-4000-8000-000000000061",itemName:"Thyme",locked:true};
+    const line = {...mint, version:es ? chefVersion : null};
+    const {state, rejected} = await isolate(page, false, [line,packed]);
+    if (es) await page.getByRole("button",{name:"ES",exact:true}).click();
+    const kitchen = page.getByRole("group",{name:"PRESS",exact:true});
+    const remove = kitchen.getByRole("button",{name:es ? "Quitar":"Remove",exact:true});
+    const locked = kitchen.getByRole("listitem").filter({hasText:"Thyme"});
+    await expect(locked.getByRole("button")).toHaveCount(0);
+    await expect(locked).toContainText(es ? /Empacado/ : /Packed/);
+    const deletes: string[] = [];
+    await page.route(url => url.origin + url.pathname === extraUrl,async route => {
+      const req = route.request();
+      if (req.method() !== "DELETE") return route.fallback();
+      deletes.push(req.url());
+      if (deletes.length === 1) return route.abort();
+      if (deletes.length === 2) return route.fulfill({status:409,json:{error:"stale"}});
+      state.extras = [packed];
+      return route.fulfill({json:{deleted:true}});
+    });
+    await remove.click();
+    await expect(kitchen.getByRole("alert")).toContainText(es ? /No se pudo confirmar/ : /Could not confirm removal/);
+    await remove.click();
+    await expect(kitchen.getByRole("alert")).toContainText(es ? /Actualiza la lista/ : /Refresh the list/);
+    await expect(kitchen.getByRole("listitem")).toHaveCount(2);
+    await kitchen.getByRole("button",{name:es ? "Actualizar lista":"Refresh list"}).click();
+    await remove.click();
+    await expect(kitchen.getByRole("status")).toContainText(es ? /Mint.*Eliminado/ : /Mint.*Removed/);
+    await expect(kitchen.getByRole("listitem")).toHaveCount(1);
+    await expect(locked).toBeVisible();
+    expect(deletes).toEqual(Array(3).fill(extraUrl + "?lineId=" + mint.id + "&version=" + (line.version ?? "initial")));
+    expect(rejected).toEqual([]);
+  });
+}

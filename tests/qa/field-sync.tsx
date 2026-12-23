@@ -2,21 +2,27 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import "@/app/globals.css";
 import "@/app/pressfarm-tokens.css";
-import { HarvestClient } from "@/app/harvest/HarvestClient";
+import { HarvestClient, type HarvestExtra } from "@/app/harvest/HarvestClient";
+import { useRouter as fixtureRouter } from "./harvest-stubs";
 import { AdminHarvestChecklist } from "@/app/admin/orders/[date]/AdminHarvestChecklist";
 import { aggregateHarvest } from "@/lib/harvest";
 import { buildHandoffs } from "@/lib/field/handoffs";
 
-export type Sample = { qty: number; credit: number; picked: boolean; version: string | null };
+export type Sample = { qty: number; credit: number; picked: boolean; version: string | null; extras?: HarvestExtra[] };
 const day = "2026-12-22";
 const actor = "00000000-0000-4000-8000-000000000001";
 const query = new URLSearchParams(location.search);
 
-/** The test router reloads the document on refresh. Read the simulated server
- * snapshot again without loading an app API, session or real order. */
+const root = createRoot(document.getElementById("root")!);
+// Extras use the same mounted form after a Next refresh. The other scenarios
+// keep the full reload to exercise recovery from device storage.
+if (query.has("extras")) {
+  const router = fixtureRouter();
+  router.refresh = () => { void mount(); };
+}
 async function mount() {
   const bridge = (window as Window & { fieldSnapshot?: () => Promise<Sample> }).fieldSnapshot;
-  const state = bridge ? await bridge() : { qty: 5, credit: 0, picked: false, version: null };
+  const state: Sample = bridge ? await bridge() : { qty: 5, credit: 0, picked: false, version: null };
   const orders = ["PRESS","Understudy"].map((name,i) => ({
     id: "00000000-0000-4000-8000-00000000002" + i, status: "submitted",
     restaurant: {id:"00000000-0000-4000-8000-00000000003" + i, name},
@@ -33,14 +39,16 @@ async function mount() {
   const { categories, containers, itemCount } = aggregateHarvest(orders);
   const restaurants = orders.map(o => ({...o.restaurant,orderId:o.id}));
   const props = {date:day, restaurants, categories, containers, revision:state.version ?? "original"};
-  createRoot(document.getElementById("root")!).render(query.has("admin") ?
+  const catalog = state.extras ? [{id:"00000000-0000-4000-8000-000000000050",name:"Basil",unit_type:"bu,lb"}] : [];
+  root.render(query.has("admin") ?
     <div className="mx-auto max-w-3xl space-y-4 p-4">
       <AdminHarvestChecklist {...props} actor={actor} preview handoffs={buildHandoffs(orders,[])}
         lineOrders={Object.fromEntries(orders.map(o => [o.order_items[0].id, o.id]))} />
     </div> :
     <HarvestClient {...props} initialTab="harvest" today={day} dates={[day]} orderDates={[day]}
       invalidDate={false} ordersUnavailable={false} datesUnavailable={false} catalogUnavailable={false}
-      extrasUnavailable={false} itemCount={itemCount} catalog={[]} extrasByRestaurant={{}}
+      extrasUnavailable={false} itemCount={itemCount} catalog={catalog}
+      extrasByRestaurant={state.extras ? {[restaurants[0].id]:state.extras} : {}}
       todayTasks={[]} upcomingTasks={[]} doneTasks={[]} meId={actor} preview={false} />,
   );
 }

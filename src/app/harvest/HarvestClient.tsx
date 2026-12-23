@@ -1,7 +1,7 @@
 "use client";
 
 import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { HarvestDates } from "./HarvestDates";
 import { harvestTab, harvestTabUrl, type HarvestTab } from "@/lib/harvest-days";
@@ -26,6 +26,8 @@ import { isForPerson } from "@/lib/tasks/assign";
 
 export interface HarvestExtra {
   id: string;
+  locked?: boolean;
+  version?: string | null;
   itemName: string;
   quantity: number;
   unit: string;
@@ -67,6 +69,19 @@ interface Props {
 }
 
 const LANG_KEY = "pf-harvest-lang";
+
+function storedLanguage(): HarvestLang {
+  try { return window.localStorage.getItem(LANG_KEY) === "en" ? "en" : "es"; }
+  catch { return "es"; }
+}
+
+function subscribeLanguage(notify: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (!event.key || event.key === LANG_KEY) notify();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
 
 /**
  * Farm Hand portal client shell — holds the EN/ES language state (persisted
@@ -117,12 +132,11 @@ export function HarvestClient({
     return () => window.removeEventListener("popstate", onHistory);
   }, []);
 
-  const [lang, setLang] = useState<HarvestLang>("es");
-  useEffect(() => {
-    let stored;
-    try { stored = window.localStorage.getItem(LANG_KEY); } catch { return; }
-    if (stored === "en" || stored === "es") setLang(stored);
-  }, []);
+  // Hydrate with the server's Spanish default. A choice on this sheet also
+  // works when the browser blocks storage, even if the saved language differs.
+  const savedLang = useSyncExternalStore(subscribeLanguage, storedLanguage, () => "es" as const);
+  const [chosenLang, setLang] = useState<HarvestLang | null>(null);
+  const lang = chosenLang ?? savedLang;
   function pickLang(next: HarvestLang) {
     setLang(next);
     try { window.localStorage.setItem(LANG_KEY, next); } catch { /* Language still works in memory. */ }
@@ -252,7 +266,7 @@ export function HarvestClient({
             </div>
 
             <HarvestGrid
-              captureDate={sheet.pending.length || preview ? undefined : date}
+              captureDate={sheet.pending.length || sheet.badKeys.length || !sheet.online || preview ? undefined : date}
               lang={lang}
               openOnly={openOnly}
               onOpenOnlyChange={setOpenOnly}
@@ -288,9 +302,11 @@ export function HarvestClient({
               <p className="text-xs text-farm-muted mt-1 leading-relaxed">{t.extrasHint}</p>
             </div>
 
+            {!sheet.online && !preview && <p role="status" className="text-sm text-amber-950">{t.extrasOffline}</p>}
             {restaurants.filter(r => r.orderId || extrasByRestaurant[r.id]?.length).map((r) => (
               <ExtrasForRestaurant
-                key={date + ":" + r.orderId}
+                key={date + ":" + r.id + ":" + r.orderId}
+                online={sheet.online}
                 restaurant={preview ? {...r,orderId:null} : r}
                 catalogUnavailable={catalogUnavailable || preview}
                 extras={extrasByRestaurant[r.id] ?? []}
@@ -311,6 +327,7 @@ export function HarvestClient({
 /** One restaurant's extras: existing bonus lines + the add form. */
 function ExtrasForRestaurant({
   restaurant,
+  online,
   catalogUnavailable,
   extras,
   catalog,
@@ -318,6 +335,7 @@ function ExtrasForRestaurant({
 }: {
   restaurant: { id: string; name: string; orderId: string | null };
   extras: HarvestExtra[];
+  online: boolean;
   catalogUnavailable: boolean;
   catalog: CatalogItem[];
   lang: HarvestLang;
@@ -325,23 +343,47 @@ function ExtrasForRestaurant({
   const t = HARVEST_STRINGS[lang];
   const router = useRouter();
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const busy = submitting ? "add" : removingId ? "remove" : null;
+  const [notice, setNotice] = useState<{
+    kind: "added" | "removed" | "removeFailed" | "extraChanged"; item: string;
+  } | null>(null);
 
-  async function handleRemove(lineId: string) {
-    if (!restaurant.orderId) return;
-    setRemovingId(lineId);
+  async function handleRemove(extra: HarvestExtra) {
+    if (!online || !navigator.onLine || !restaurant.orderId || busy || extra.locked) return;
+    setRemovingId(extra.id);
+    setNotice(null);
     try {
-      const res = await fetch(`/api/orders/${restaurant.orderId}/extras?lineId=${lineId}`, {
+      const query = new URLSearchParams({ lineId: extra.id, version: extra.version ?? "initial" });
+      const res = await fetch(`/api/orders/${restaurant.orderId}/extras?${query}`, {
         method: "DELETE",
+        signal: AbortSignal.timeout(15000),
       });
-      if (res.ok) router.refresh();
+      if (res.status === 409 || res.status === 404) {
+        setNotice({ kind: "extraChanged", item: extra.itemName });
+        return;
+      }
+      if (!res.ok || res.redirected || (await res.json())?.deleted !== true) throw new Error();
+      setNotice({ kind: "removed", item: extra.itemName });
+      router.refresh();
+    } catch {
+      setNotice({ kind: "removeFailed", item: extra.itemName });
     } finally {
       setRemovingId(null);
     }
   }
 
+  const failed = notice?.kind === "extraChanged" || notice?.kind === "removeFailed";
   return (
-    <div className="border border-farm-dark/10 rounded-xl p-3 space-y-2">
+    <div role="group" aria-label={restaurant.name} className="border border-farm-dark/10 rounded-xl p-3 space-y-2">
       <p className="text-sm font-semibold text-farm-dark">{restaurant.name}</p>
+      {notice && (
+        <div role={failed ? "alert" : "status"} className={cn("text-sm break-words", failed ? "text-red-700" : "text-farm-green")}>
+          <p>{restaurant.name} · {notice.item} — {t[notice.kind]}</p>
+          {failed && <button type="button" className="min-h-11 underline" disabled={!online}
+            onClick={() => router.refresh()}>{t.refreshExtras}</button>}
+        </div>
+      )}
 
       {extras.length === 0 ? (
         <p className="text-xs text-farm-muted">{t.noExtrasYet}</p>
@@ -353,11 +395,12 @@ function ExtrasForRestaurant({
                 {ex.itemName}
                 <span className="text-farm-muted tabular-nums"> · {ex.quantity} {ex.unit}</span>
               </span>
-              {restaurant.orderId && (
+              {restaurant.orderId && (ex.locked ?
+                <span className="max-w-[55%] text-xs text-farm-muted">{t.extraLocked}</span> :
                 <button
                   type="button"
-                  onClick={() => handleRemove(ex.id)}
-                  disabled={removingId === ex.id}
+                  onClick={() => handleRemove(ex)}
+                  disabled={!!busy || !online}
                   className="flex-shrink-0 min-h-[44px] px-3 rounded-lg text-xs font-medium text-red-700 border border-red-200 hover:bg-red-50 disabled:opacity-50"
                 >
                   {removingId === ex.id ? t.removing : t.remove}
@@ -369,7 +412,9 @@ function ExtrasForRestaurant({
       )}
 
       {restaurant.orderId && !catalogUnavailable && (
-        <AddExtraForm orderId={restaurant.orderId} catalog={catalog} lang={lang} />
+        <AddExtraForm orderId={restaurant.orderId} catalog={catalog}
+          lang={lang} online={online} busy={busy} setSubmitting={setSubmitting}
+          onAdded={item => setNotice({ kind: "added", item })} clearNotice={() => setNotice(null)} />
       )}
     </div>
   );
@@ -380,10 +425,20 @@ function ExtrasForRestaurant({
  * price context, translated, and pointing at one restaurant's order.
  */
 function AddExtraForm({
+  online,
+  busy,
+  setSubmitting,
+  onAdded,
+  clearNotice,
   orderId,
   catalog,
   lang,
 }: {
+  online: boolean;
+  busy: "add" | "remove" | null;
+  setSubmitting: (value: boolean) => void;
+  onAdded: (item: string) => void;
+  clearNotice: () => void;
   orderId: string;
   catalog: CatalogItem[];
   lang: HarvestLang;
@@ -395,9 +450,7 @@ function AddExtraForm({
   const [selected, setSelected] = useState<CatalogItem | null>(null);
   const [unit, setUnit] = useState("");
   const [quantity, setQuantity] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [confirmation, setConfirmation] = useState<string | null>(null);
+  const [error, setError] = useState<"qtyError" | "addFailed" | "extraChanged" | null>(null);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return catalog.slice(0, 12);
@@ -424,10 +477,11 @@ function AddExtraForm({
   }
 
   async function handleSubmit() {
-    if (!selected) return;
-    const qty = parseFloat(quantity);
-    if (!Number.isFinite(qty) || qty <= 0) {
-      setError(t.qtyError);
+    if (!selected || busy || !online || !navigator.onLine) return;
+    clearNotice();
+    const qty = Number(quantity);
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 10_000) {
+      setError("qtyError");
       return;
     }
     setSubmitting(true);
@@ -437,17 +491,21 @@ function AddExtraForm({
       if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
       const res = await fetch(`/api/orders/${orderId}/extras`, {
         method: "POST",
+        signal: AbortSignal.timeout(15000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ item_id: selected.id, quantity: qty, unit, request_id: attempt.current.id }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? t.addFailed);
-      setConfirmation(`${t.added}: ${qty} ${unit.toUpperCase()} — ${selected.name}`);
+      if (res.status === 409 || res.status === 404) {
+        setError("extraChanged");
+        return;
+      }
+      if (!res.ok || res.redirected || !(await res.json())?.line?.id) throw new Error();
+      onAdded(`${selected.name} · ${qty} ${unit.toUpperCase()}`);
       reset();
       router.refresh();
-      setTimeout(() => setConfirmation(null), 3000);
-    } catch (err: any) {
-      setError(err.message);
+    } catch {
+      // A timeout can follow a successful write. Keep the same ID on retry.
+      setError("addFailed");
     } finally {
       setSubmitting(false);
     }
@@ -464,9 +522,6 @@ function AddExtraForm({
           <span className="text-base leading-none">+</span>
           {t.addExtra}
         </button>
-        {confirmation && (
-          <p className="text-xs text-farm-green font-medium text-center mt-2">✓ {confirmation}</p>
-        )}
       </div>
     );
   }
@@ -518,7 +573,7 @@ function AddExtraForm({
   const availableUnits = selected.unit_type.split(",").map((u) => u.trim()).filter(Boolean);
 
   return (
-    <div className="bg-farm-green/[0.04] border border-farm-green/20 rounded-xl p-3 space-y-3">
+    <fieldset disabled={!!busy} className="min-w-0 bg-farm-green/[0.04] border border-farm-green/20 rounded-xl p-3 space-y-3">
       <div className="flex items-baseline justify-between">
         <div>
           <p className="text-xs text-farm-green font-semibold uppercase tracking-wider">{t.adding}</p>
@@ -543,7 +598,7 @@ function AddExtraForm({
             step="0.01"
             inputMode="decimal"
             value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
+            onChange={(e) => { setQuantity(e.target.value); setError(null); }}
             placeholder="0"
             className="w-full text-sm border border-farm-dark/10 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-farm-green"
           />
@@ -555,7 +610,7 @@ function AddExtraForm({
               <button
                 key={u}
                 type="button"
-                onClick={() => setUnit(u)}
+                onClick={() => { setUnit(u); setError(null); }}
                 aria-pressed={unit === u}
                 className={cn(
                   "px-3 rounded-lg text-xs font-medium min-h-[44px] min-w-[44px] transition-colors",
@@ -571,7 +626,11 @@ function AddExtraForm({
         </div>
       </div>
 
-      {error && <p className="text-xs text-red-700">{error}</p>}
+      {error && <div role="alert" className="text-sm text-red-700">
+        <p>{t[error]}</p>
+        {error === "extraChanged" && <button type="button" className="min-h-11 underline" disabled={!online}
+          onClick={() => router.refresh()}>{t.refreshExtras}</button>}
+      </div>}
 
       <div className="flex gap-2">
         <button
@@ -584,13 +643,13 @@ function AddExtraForm({
         <button
           type="button"
           onClick={handleSubmit}
-          disabled={submitting || !quantity}
+          disabled={!!busy || !online || !quantity}
           className="flex-1 min-h-[44px] rounded-lg bg-farm-green text-white text-sm font-semibold disabled:opacity-50 hover:bg-farm-green/90"
         >
-          {submitting ? t.addingBusy : t.addToDelivery}
+          {busy === "add" ? t.addingBusy : t.addToDelivery}
         </button>
       </div>
-    </div>
+    </fieldset>
   );
 }
 
