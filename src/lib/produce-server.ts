@@ -23,7 +23,7 @@ export async function loadProduce(
       .eq("farm_id",farm).gte("created_at",since+"T00:00:00Z")
       .order("created_at",{ascending:false}).order("id").range(lo,hi)),
     fetchAllRows<HarvestRow>((lo,hi) => admin.from("planting_harvests")
-      .select("id,plantings!inner(item_id),unit,quantity,source,field_estimate")
+      .select("id,plantings!inner(item_id),unit,quantity,source,notes,field_estimate")
       .eq("farm_id",farm).eq("plantings.farm_id",farm)
       .gte("harvested_on",since).lte("harvested_on",today).order("id").range(lo,hi))
       .then(r => r.error ? null : referenceTotals(measured(r.data))).catch(() => null),

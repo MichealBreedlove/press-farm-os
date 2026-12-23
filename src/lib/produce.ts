@@ -1,4 +1,5 @@
 import { parseUnits } from "@/lib/utils";
+import { isMeasuredPick } from "@/lib/yield-capture/measurement";
 
 export type StockAction = "count" | "harvest" | "use" | "waste";
 export type StockChange = {
@@ -95,6 +96,7 @@ export type HarvestRow = {
   unit: string;
   quantity: number;
   source: string;
+  notes?: string | null;
   field_estimate: boolean | null;
 };
 
@@ -102,7 +104,7 @@ export function measured(rows: HarvestRow[]): Reference[] {
   return rows.flatMap(r => {
     // Old pick rows with no estimate flag can be the requested amount.
     if (!r.plantings.item_id || r.field_estimate === true ||
-      (r.field_estimate !== false && r.source !== "manual")) return [];
+      (r.field_estimate !== false && r.source !== "manual" && !isMeasuredPick(r))) return [];
     return [{ item_id: r.plantings.item_id, quantity: r.quantity, unit: r.unit }];
   });
 }

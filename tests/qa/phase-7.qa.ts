@@ -52,6 +52,15 @@ for (const width of [320, 1280]) {
         await page.getByRole("button", {name:"Plan a sowing"}).click();
         await expect(page.getByText(/Too late to sow/)).toBeVisible();
       }
+      if (view === "costs") {
+        const report = page.locator("#value");
+        await expect(report).toContainText("1 of 2 delivered crops");
+        await expect(report).toContainText("$3.00 margin per sq ft");
+        await page.getByLabel("Labor cost ($)").fill("45");
+        await page.getByRole("button", { name: "Apply trial" }).click();
+        await expect(report).toContainText("$2.60 margin per sq ft");
+        await expect(report).toContainText("$160.00");
+      }
       await expect(page.locator('a[href^="/admin/"]')).toHaveCount(0);
       await fits(page);
     }

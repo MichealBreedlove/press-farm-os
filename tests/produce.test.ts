@@ -61,6 +61,8 @@ describe("produce inventory",() => {
     expect(referenceTotals([...actual,{item_id,unit:"lbs",quantity:0.125}]))
       .toEqual([{item_id,quantity:2,unit:"bu"},{item_id,quantity:2.125,unit:"lbs"}]);
     expect(referenceTotals([...actual,{item_id,unit:"",quantity:2}])).toBeNull();
+    expect(measured([{...r,field_estimate:null,notes:"Measured at harvest."},
+      {...r,field_estimate:true,notes:"Measured at harvest."}])).toEqual([{item_id,quantity:2,unit:"bu"}]);
   });
 });
 

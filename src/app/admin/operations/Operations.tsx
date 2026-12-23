@@ -17,6 +17,7 @@ import OutlookPanel from "./OutlookPanel";
 const panels = { Overview: ClipboardList, Crew: Users, Stock: Package, Places: MapPin, Costs: Coins };
 type Panel = keyof typeof panels;
 type Props = {
+  initialPanel?: Panel;
   today: string; preview: boolean; crew: CrewData | null; inventory: InventoryData | null;
   places: Places | null; costs: CostData | null; weather: Outlook[];
 };
@@ -29,7 +30,7 @@ function Missing({ name }: { name: string }) {
 
 export default function Operations(props: Props) {
   const { today, preview, places, weather } = props;
-  const [panel, setPanel] = useState<Panel>("Overview");
+  const [panel, setPanel] = useState<Panel>(props.initialPanel ?? "Overview");
   const [site, setSite] = useState<Site>("all");
   const [crew, setCrew] = useState(props.crew);
   const [inventory, setInventory] = useState(props.inventory);
