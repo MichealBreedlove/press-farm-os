@@ -91,7 +91,7 @@ export function ExtrasList({ orderId, extras, readOnly }: Props) {
           </li>
         ))}
       </ul>
-      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>
+      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     </div>
   );
 }
