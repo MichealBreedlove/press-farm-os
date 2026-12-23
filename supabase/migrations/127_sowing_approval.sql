@@ -36,7 +36,9 @@ begin
   if not found then return false; end if;
 
   select jsonb_build_object('id', i.id, 'name', i.name, 'category', i.category,
-    'unit_type', i.unit_type, 'seasonal_months', i.seasonal_months, 'standard_tasks', i.standard_tasks)
+    'unit_type', i.unit_type, 'seasonal_months', i.seasonal_months, 'standard_tasks', i.standard_tasks,
+    'recurring_sow_active', i.recurring_sow_active, 'recurring_sow_interval_days', i.recurring_sow_interval_days,
+    'recurring_sow_anchor_date', i.recurring_sow_anchor_date)
     into current_rows from public.items i where i.id = crop and i.farm_id = farm and not i.is_archived for share;
   if current_rows is null or current_rows is distinct from seen->'item' then return false; end if;
   lock table public.microgreen_crops in share mode;
@@ -74,6 +76,15 @@ begin
         from public.plantings where farm_id = farm and (status is null or status not in ('terminated','cancelled'))
     ) p;
     if current_rows is distinct from seen->'fields' then return false; end if;
+
+    -- A manual or recurring sow job can exist before its planting. Include
+    -- those jobs in the locked comparison so a new task invalidates review.
+    lock table public.farm_tasks in share row exclusive mode;
+    select coalesce(jsonb_agg(to_jsonb(t) order by t.id), '[]'::jsonb) into current_rows from (
+      select id, due_date from public.farm_tasks where farm_id = farm and item_id = crop
+        and type = 'sow' and status in ('open','snoozed','completed') and due_date >= today
+    ) t;
+    if current_rows is distinct from seen->'fieldTasks' then return false; end if;
 
     insert into public.plantings (id, farm_id, item_id, crop_name, variety, category, status, season, planting_stock,
       growing_location, sow_date, transplant_date, harvest_start, harvest_end, termination_date, harvest_size,

@@ -36,7 +36,7 @@ export function deliveryDesk(today: string, orders: Order[], drops: Drop[], shor
   const first = addDaysISO(today, -LOOKBACK), last = addDaysISO(today, 6);
   const relevant = (t: Ticket) => t.delivery_date >= first && t.delivery_date <= last;
   const key = (t: Ticket) => t.delivery_date + "/" + t.restaurant_id;
-  const posted = new Map(drops.filter(d => relevant(d) && ["logged","finalized","closed"].includes(d.status))
+  const posted = new Map(drops.filter(d => relevant(d) && (d.closed_at || ["logged","finalized","closed"].includes(d.status)))
     .map(d => [key(d), d]));
   const valid = new Map(orders.filter(o => relevant(o) &&
     ["submitted","in_progress","fulfilled"].includes(o.status)).map(o => [o.id, o]));
@@ -68,12 +68,12 @@ export function deliveryDesk(today: string, orders: Order[], drops: Drop[], shor
     const o = valid.get(s.order_id);
     if (!o || o.status === "fulfilled" || locked(posted.get(key(o)))) continue;
     const item = s.availability_items?.items;
-    const unit = s.unit_type || item?.unit_type?.split(",")[0] || "units";
-    const missing = s.quantity_requested - (s.quantity_fulfilled ?? 0);
+    const unit = s.unit_type?.trim() || item?.unit_type?.split(",").map(u => u.trim()).find(Boolean) || "units";
+    const missing = Number(s.quantity_requested) - Math.max(0, Number(s.quantity_fulfilled ?? 0));
     if (!(missing > 0)) continue;
     alerts.push({ id: "short/" + s.id, area: "Harvest", day: o.delivery_date, check: true,
       title: (item?.name || "Produce") + " · " + o.restaurants.name, label: "Recorded shortage",
-      detail: amount(missing) + " " + unit + " short of " + amount(s.quantity_requested) +
+      detail: amount(missing) + " " + unit + " short of " + amount(Number(s.quantity_requested)) +
         " ordered." + (s.replacement_label ? " Replacement recorded · " + s.replacement_label : " Confirm with the kitchen."),
       href: "/admin/orders/" + o.delivery_date, action: "Review shortage" });
   }

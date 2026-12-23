@@ -9,7 +9,7 @@ import { attention, LOOKBACK, type Area, type BriefingData } from "@/lib/briefin
 const icons = { Harvest: Leaf, Deliveries: Truck, Planting: CalendarDays, Crew: Users };
 const shortcuts = [
   ["Produce on hand", "/admin/produce"], ["Harvest & sowing", "/admin/planning"],
-  ["Crop margins", "/admin/reports/crops"], ["Crew & costs", "/admin/operations"],
+  ["Crop margins", "/admin/reports/operations#value"], ["Crew & costs", "/admin/operations"],
 ];
 
 export function Briefing({ data, demo = false }: { data: BriefingData; demo?: boolean }) {
@@ -47,7 +47,7 @@ export function Briefing({ data, demo = false }: { data: BriefingData; demo?: bo
       {!!warnings.length && <div role="alert" className="rounded-xl bg-amber-50 p-4 text-amber-950">
         <strong>Some checks are incomplete</strong>
         {warnings.map(w => <p key={w}>{w}</p>)}
-        <button type="button" className="min-h-11 font-bold underline" onClick={() => window.location.reload()}>Retry checks</button>
+        {!demo && <button type="button" className="min-h-11 font-bold underline" onClick={() => window.location.reload()}>Retry checks</button>}
       </div>}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="text-xl font-bold">What needs doing</h2>
@@ -85,12 +85,12 @@ export function Briefing({ data, demo = false }: { data: BriefingData; demo?: bo
             </div>
             {demo ? <button className={action} aria-expanded={selected === a.id} onClick={() => setSelected(selected === a.id ? "" : a.id)}>{a.action} →</button>
               : <Link prefetch={false} href={a.href} className={action}>{a.action} →</Link>}
-            {demo && selected === a.id && <p className="basis-full border-t pt-3">On the farm this opens {a.href.startsWith("/admin/orders/") ? "the kitchen portions for " + formatDateShort(a.day) : a.area === "Crew" ? "the task list" : a.area === "Planting" ? "the planting calendar" : "the demand forecast"}. Sample records stay here.</p>}
+            {demo && selected === a.id && <p className="basis-full border-t pt-3">On the farm this opens {a.href.startsWith("/admin/orders/") ? "the kitchen portions for " + formatDateShort(a.day) : a.href === "/admin/tasks" ? "the task list" : a.area === "Planting" ? "the planting calendar" : "the demand forecast"}. Sample records stay here.</p>}
           </li>;
         })}
       </ul>
       {rows.length > limit && <button type="button" className="min-h-12 w-full rounded-xl border border-farm-green p-3 font-bold" onClick={() => setLimit(l => l+12)}>Show more · {rows.length-limit} remaining</button>}
-      <p className="text-stone-600">Supply estimates cover submitted orders. Confirm actual stock and quantities before acting. Flags here don’t send messages or change orders.</p>
+      <p className="text-stone-600">Harvest checks cover the amount left to pick on submitted orders. Farm planning shows the full requests. Confirm stock before cutting. Flags here don’t send messages or change orders.</p>
     </div>
   </main>;
 }

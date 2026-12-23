@@ -1,4 +1,4 @@
-import { addDays } from "@/lib/forecasting/dates";
+import { addDays, daysBetween } from "@/lib/forecasting/dates";
 import { isIsoDate, plantingCategoryForItem } from "@/lib/planting-calendar/compute";
 import { readStandardTasks } from "@/lib/planting-calendar/growing";
 import { DEFAULT_FIELD_LAYOUT, parseFieldLayout } from "@/lib/planting-calendar/layout";
@@ -14,14 +14,16 @@ export type SowInput = {
   today: string; itemId: string; unit: string; method: "direct_seed" | "transplant" | "trays";
   size: "baby" | "full"; variety: string; first: string; weeks: number; days: number;
   duration: number; target: number; rate: number; capacity: number; indoorWeeks: number;
-  estimates: boolean; trial: boolean;
+  estimates: boolean; trial: boolean; onlyRow?: string;
 };
 export type SowState = {
   item: { id: string; name: string; category: string; unit_type: string | null;
-    seasonal_months: number[] | null; standard_tasks: unknown };
+    seasonal_months: number[] | null; standard_tasks: unknown;
+    recurring_sow_active?: boolean; recurring_sow_interval_days?: number | null; recurring_sow_anchor_date?: string | null };
   recipes: { id: string; name: string; variety: string | null }[];
   layout: string | null;
   fields: DatedField[];
+  fieldTasks?: { id: string; due_date: string }[];
   trayTasks: { id: string; microgreen_crop_id: string | null; due_date: string }[];
   batches: { id: string; crop_id: string; sow_date: string }[];
 };
@@ -47,6 +49,8 @@ export function parseSowing(input: unknown, today: string): SowInput {
       !["trays", "direct_seed", "transplant"].includes(v.method) || !["baby", "full"].includes(v.size) ||
       typeof v.variety !== "string" || v.variety.length > 120 || /[\r\n]/.test(v.variety) ||
       typeof v.estimates !== "boolean" || typeof v.trial !== "boolean" ||
+      (v.onlyRow !== undefined && (v.method === "trays" || typeof v.onlyRow !== "string" ||
+        !/^Q([1-9]|1[0-9]|20) · Row ([1-9]|[1-5][0-9]|60)$/.test(v.onlyRow))) ||
       !whole(v.weeks, 1, WEEKS) || !whole(v.days, 1, 1095) || !whole(v.duration, 1, 730) ||
       !whole(v.capacity, 0, 99999) || !whole(v.indoorWeeks, 0, 52) ||
       !Number.isFinite(v.rate) || v.rate <= 0 || !Number.isFinite(v.target) || v.target <= 0 ||
@@ -60,7 +64,8 @@ export function parseSowing(input: unknown, today: string): SowInput {
   if (v.method !== "transplant" && v.indoorWeeks !== 0)
     fail("Enter indoor weeks only for a transplant.");
   const { itemId, unit, method, size, variety, first, weeks, days, duration, target, rate, capacity, indoorWeeks, estimates, trial } = v;
-  return { today, itemId, unit, method, size, variety: variety.trim(), first, weeks, days, duration, target, rate, capacity, indoorWeeks, estimates, trial };
+  return { today, itemId, unit, method, size, variety: variety.trim(), first, weeks, days, duration, target, rate,
+    capacity, indoorWeeks, estimates, trial, ...(v.onlyRow && { onlyRow:v.onlyRow }) };
 }
 
 type TrayJob = {
@@ -111,6 +116,16 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
       });
     }
   } else {
+    if (state.fieldTasks?.some(t => dates.has(t.due_date)))
+      fail("A sow task already covers this crop on one of these dates. Check the task list.");
+    // The recurring generator only creates the next 30 days of tasks. Check
+    // its cadence beyond that window as well. An unanchored series starts
+    // on each generator run until the first sowing is completed.
+    const interval = item.recurring_sow_interval_days;
+    const anchor = item.recurring_sow_anchor_date;
+    if (item.recurring_sow_active && interval && interval > 0 &&
+        (!anchor || runs.some(r => r.sow > anchor && daysBetween(anchor, r.sow) % interval === 0)))
+      fail("This crop has a recurring sowing on these dates. Check its schedule in the catalog.");
     if (fields.some(p => p.item_id === item.id && p.sow_date && dates.has(p.sow_date)))
       fail("This crop is already scheduled on one of these dates. Review it in the planting calendar.");
     const layout = parseFieldLayout(state.layout);
@@ -123,7 +138,7 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
       warnings.push(why + " before live scheduling. These spaces are illustrative.");
       if (manual && v.capacity) space.rows.push({ label: "Example row", feet: v.capacity, holds: [] });
     }
-    const fit = fitRuns(today, runs, duration, space);
+    const fit = fitRuns(today, runs, duration, space, { onlyRow:v.onlyRow, wholeFeet:true });
     if (fit.some(r => r.left || !r.locations.length)) fail("The rows no longer have enough space. Try a smaller target or later harvest.");
     if (fit.reduce((n, r) => n + r.locations.length, 0) > MAX_PLANTING_BATCH)
       fail("Use fewer weeks or a smaller target to stay within the calendar batch limit.");
@@ -134,7 +149,6 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
       for (const loc of r.locations) {
         const pos = /^Q(\d+) · Row (\d+)$/.exec(loc.label);
         if (!pos && !(ctx.preview && manual)) fail("Check field row labels in the planting calendar.");
-        if (!Number.isInteger(loc.feet)) fail("A split across rows needs fractional feet. Adjust row space or use the calendar.");
         const maturity = days - v.indoorWeeks * 7;
         if (maturity > 730) fail("Check days to maturity against the planting calendar.");
         const p: CalendarRow = {

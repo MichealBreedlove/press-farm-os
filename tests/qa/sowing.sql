@@ -11,7 +11,8 @@ do $$ begin
 end $$;
 create table profiles(id uuid primary key, role text, is_active boolean);
 create table items(id uuid primary key, farm_id uuid, name text, category text, unit_type text,
-  seasonal_months integer[], standard_tasks jsonb, is_archived boolean);
+  seasonal_months integer[], standard_tasks jsonb, is_archived boolean,
+  recurring_sow_active boolean default false, recurring_sow_interval_days integer, recurring_sow_anchor_date date);
 create table microgreen_crops(id uuid primary key, farm_id uuid, item_id uuid, is_active boolean, name text, variety text);
 create table microgreen_batches(id uuid primary key, crop_id uuid, sow_date date);
 create table farm_settings(farm_id uuid, key text, value text);
@@ -51,7 +52,7 @@ begin
   insert into profiles values(owner_id,'admin',true),(hand_id,'harvester',true);
   insert into items values(item_id,farm_id,'Basil','herbs_leaves','sm',array[6],'[]',false);
   insert into farm_settings values(farm_id,'field_layout','measured');
-  snapshot := jsonb_build_object('layout','measured','fields','[]'::jsonb,'recipes','[]'::jsonb,
+  snapshot := jsonb_build_object('layout','measured','fields','[]'::jsonb,'fieldTasks','[]'::jsonb,'recipes','[]'::jsonb,
     'item',(select to_jsonb(i) - 'farm_id' - 'is_archived' from items i));
   row_data := jsonb_build_object('id',planting_id,'farm_id',farm_id,'item_id',item_id,'crop_name','Basil',
     'sow_date',day0,'harvest_start',day0+20,'harvest_end',day0+26,'termination_date',day0+26,'quantity',3,
@@ -67,6 +68,13 @@ begin
   update farm_settings set value='changed';
   if approve_sowing_plan_v1(plan) then raise exception 'Layout mismatch'; end if;
   update farm_settings set value='measured';
+  insert into farm_tasks(farm_id,item_id,title,type,source,status,due_date)
+    values(farm_id,item_id,'Another sowing','sow','manual','open',day0);
+  if approve_sowing_plan_v1(plan) then raise exception 'Concurrent sow task was ignored'; end if;
+  delete from farm_tasks where title='Another sowing';
+  update items set recurring_sow_active=true, recurring_sow_interval_days=7;
+  if approve_sowing_plan_v1(plan) then raise exception 'Recurring schedule changed during review'; end if;
+  update items set recurring_sow_active=false, recurring_sow_interval_days=null;
   begin
     perform approve_sowing_plan_v1(plan || jsonb_build_object('tasks',jsonb_build_array(job - 'title')));
     raise exception 'Missing title should abort both writes';
@@ -91,5 +99,10 @@ begin
   if approve_sowing_plan_v1(plan) then raise exception 'Duplicate tray work'; end if;
   if (select count(*) from farm_tasks where assigned_to=owner_id and microgreen_crop_id=recipe_id) <> 1
      or exists(select 1 from microgreen_batches) then raise exception 'Unexpected tray side effect'; end if;
-end $$;
+end $;
+-- Preserve the synthetic rows for a dump/restore only in the fresh CI database.
+\if :{?retain_fixture}
+commit;
+\else
 rollback;
+\endif

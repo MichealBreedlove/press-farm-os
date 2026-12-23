@@ -91,4 +91,6 @@ jobs:
       - name: Verify sowing approval and rollback
         run: |
           createdb sowing_qa
-          psql -d sowing_qa -v ON_ERROR_STOP=1 -f tests/qa/sowing.sql
+          psql -d sowing_qa -v ON_ERROR_STOP=1 -v retain_fixture=1 -f tests/qa/sowing.sql
+      - name: Recover planting assignments and stock history into fresh databases
+        run: python3 tests/qa/restore-management.py

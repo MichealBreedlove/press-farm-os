@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { KitchenChoice } from "./KitchenChoice";
 import { PressFarmLogo } from "@/components/shared/PressFarmLogo";
 
 interface Restaurant {
@@ -85,9 +86,9 @@ export function SignupForm({ restaurants, preview }: Props) {
   }
 
   return (
-    <main id="main" className="login-bg min-h-screen flex flex-col items-center justify-center px-6 py-12">
+    <main id="main" className="login-bg min-h-screen flex flex-col items-center justify-center px-3 py-6 sm:px-6 sm:py-12">
       <div className="w-full max-w-md">
-        <div className="login-card px-8 py-10 sm:px-12 sm:py-12 space-y-7">
+        <div className="login-card px-4 py-6 sm:px-12 sm:py-12 space-y-7">
           <div className="text-center">
             <PressFarmLogo size="lg" />
             <p className="mt-4 text-[11px] tracking-[0.18em] uppercase text-farm-muted">
@@ -129,41 +130,12 @@ export function SignupForm({ restaurants, preview }: Props) {
               />
             </div>
 
-            <div>
-              <label htmlFor="restaurant" className="login-label">Restaurant</label>
-              {restaurants.length === 0 ? (
-                <p className="text-sm text-red-700 bg-red-50/70 rounded-lg px-4 py-3 border border-red-100/80">
-                  No restaurants available yet. Contact Press Farm.
-                </p>
-              ) : (
-                <select
-                  id="restaurant"
-                  required
-                  aria-label="Select your restaurant"
-                  value={restaurantId}
-                  onChange={(e) => {
-                    setRestaurantId(e.target.value);
-                    setConfirmed(false);
-                    setError(null);
-                  }}
-                  className="login-input"
-                >
-                  <option value="" disabled>Choose your kitchen</option>
-                  {restaurants.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {kitchen && (
-                <label className="mt-2 flex min-h-12 items-center gap-3 rounded-lg border border-farm-green/30 p-3 text-sm font-medium text-farm-dark">
-                  <input type="checkbox" required checked={confirmed} className="h-5 w-5 shrink-0 accent-farm-green" onChange={e => setConfirmed(e.target.checked)} />
-                  I will order for {kitchen.name}
-                </label>
-              )}
-              <p className="mt-2 text-xs text-farm-muted">Missing your kitchen? <Link href="/about#contact" className="underline">Contact Press Farm</Link> before continuing.</p>
-            </div>
+            <KitchenChoice restaurants={restaurants} restaurantId={restaurantId} confirmed={confirmed}
+              onConfirm={setConfirmed} onKitchen={id => {
+                setRestaurantId(id);
+                setConfirmed(false);
+                setError(null);
+              }} />
 
             <div>
               <label htmlFor="password" className="login-label">Password</label>
@@ -207,7 +179,7 @@ export function SignupForm({ restaurants, preview }: Props) {
             </div>
 
             {error && (
-              <p className="text-sm text-red-700 bg-red-50/70 rounded-lg px-4 py-3 border border-red-100/80">
+              <p role="alert" className="text-sm text-red-700 bg-red-50/70 rounded-lg px-4 py-3 border border-red-100/80">
                 {error}
               </p>
             )}

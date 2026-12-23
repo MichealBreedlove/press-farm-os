@@ -1,14 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, Sprout, Scale, CalendarDays, ChartNoAxesColumn } from "lucide-react";
 import { balances, trySupply, weekOf, type Balance, type PlanningData } from "@/lib/planning/plan";
 import { WEEKS } from "@/lib/planning/supply";
 import { day, qty, control, unitName, weekLabel } from "./format";
-import ValuePanel from "./ValuePanel";
-import SowPanel from "./SowPanel";
 import HarvestAdvice from "./HarvestAdvice";
+
+// The initial demand check on a phone does not need scheduling or finance code.
+const ValuePanel = lazy(() => import("./ValuePanel"));
+const SowPanel = lazy(() => import("./SowPanel"));
 
 const tabs = [
   ["Demand", Scale], ["Harvest", Sprout], ["Sowing", CalendarDays], ["Value", ChartNoAxesColumn],
@@ -77,7 +79,7 @@ function DemandRow({ row: r, data, names, onPlan, kitchen, trial, onTrial }: {
       </details>
       <div className="mt-2 flex flex-wrap justify-between gap-x-4">
         {r.need > 0 && !r.item.is_archived && <button type="button" onClick={onPlan} className="min-h-11 font-semibold text-farm-green-dark underline underline-offset-4">Plan a sowing</button>}
-        {r.booked > 0 && <Link href="/admin/orders" className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline underline-offset-4">View orders</Link>}
+        {r.booked > 0 && !data.demo && <Link prefetch={false} href="/admin/orders" className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline underline-offset-4">View orders</Link>}
       </div>
     </article>
   );
@@ -104,18 +106,18 @@ function HarvestPanel({ data }: { data: PlanningData }) {
       </article>)}
     </div>
     {!data.windows.length && <p>No active harvest windows recorded.</p>}
-    <div className="flex flex-wrap gap-4 font-semibold text-farm-green-dark underline">
+    {!data.demo && <div className="flex flex-wrap gap-4 font-semibold text-farm-green-dark underline">
       <Link className="py-3" href="/admin/crop-plan">Planting calendar</Link>
       <Link className="py-3" href="/admin/microgreens/trays">Check trays</Link>
       <Link className="py-3" href="/admin/items">Review item yields</Link>
-    </div>
+    </div>}
   </section>;
 }
 
-export default function Planning({ data }: { data: PlanningData }) {
+export default function Planning({ data, sample = false }: { data: PlanningData; sample?: boolean }) {
   const { today, score } = data;
   const names = { ...data.kitchens, ...labels };
-  const orderDays = [...new Set(data.bookings.map(b => b.day))].sort();
+  const orderDays = useMemo(() => [...new Set(data.bookings.map(b => b.day))].sort(), [data.bookings]);
   const first = orderDays[0] ? weekOf(today, orderDays[0]) : 0;
   const [week, setWeek] = useState(first);
   const [tab, setTab] = useState<Tab>("Demand");
@@ -127,9 +129,10 @@ export default function Planning({ data }: { data: PlanningData }) {
   const [trials, setTrials] = useState<Record<string, string>>({});
   const trialKey = (id: string) => week + "/" + id;
   const compare = tab === "Demand" || tab === "Sowing";
-  const rows = balances(estimate ? data : { ...data, forecast: data.forecast.filter(d => d.booked > 0)
-    .map(d => ({ ...d, estimate: d.booked })) }, week).map(r => trySupply(r, trials[trialKey(r.id)]));
-  const visible = rows.filter(r => (!kitchen || r.demand.some(d => d.kitchen === kitchen)) &&
+  const rows = useMemo(() => balances(estimate ? data : { ...data, forecast: data.forecast.filter(d => d.booked > 0)
+    .map(d => ({ ...d, estimate: d.booked })) }, week), [data, estimate, week]);
+  const scenario = useMemo(() => rows.map(r => trySupply(r, trials[week + "/" + r.id])), [rows, trials, week]);
+  const visible = scenario.filter(r => (!kitchen || r.demand.some(d => d.kitchen === kitchen)) &&
     (r.item.name + " " + r.demand.map(d => d.variant).join(" ")).toLowerCase().includes(search.trim().toLowerCase()));
   const filtered = visible.filter(r => !status || r.status === status);
   const days = orderDays.filter(d => weekOf(today, d) === week).length;
@@ -138,15 +141,15 @@ export default function Planning({ data }: { data: PlanningData }) {
     window.scrollTo(0, 0);
   };
   return (
-    <main className="mx-auto max-w-5xl space-y-4 px-4 pb-10 pt-3 text-sm text-stone-900 [overflow-wrap:anywhere] sm:px-6">
-      <div className="flex flex-wrap justify-between gap-x-4 font-semibold text-farm-green-dark">
-        <Link href="/admin/dashboard" className="inline-flex min-h-11 items-center gap-2"><ArrowLeft size={17} aria-hidden /> Today</Link>
+    <main id="main" className="mx-auto max-w-5xl space-y-4 px-4 pb-10 pt-3 text-sm text-stone-900 [overflow-wrap:anywhere] sm:px-6">
+      {!sample && <div className="flex flex-wrap justify-between gap-x-4 font-semibold text-farm-green-dark">
+        <Link prefetch={false} href="/admin/dashboard" className="inline-flex min-h-11 items-center gap-2"><ArrowLeft size={17} aria-hidden /> Today</Link>
         <Link href="/admin/operations" prefetch={false} className="inline-flex min-h-11 items-center underline">Farm operations</Link>
-      </div>
+      </div>}
       <header className="rounded-3xl bg-pf-master-dark-green p-5 text-white sm:p-7">
         <p className="text-xs font-semibold uppercase tracking-widest text-amber-200">Press Farm · {day(today)} · Pacific</p>
         <h1 className="my-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Farm planning</h1>
-        <p className="text-stone-200">Compare kitchen orders with the harvest. A manager confirms work separately in Sowing. Previews only simulate scheduling.</p>
+        <p className="text-stone-200">Compare kitchen orders with the harvest. {data.demo ? "Practice with a sample crew in Sowing. No dates or tasks will be saved." : "A manager confirms work separately in Sowing."}</p>
         <p className="mt-4 border-t border-white/20 pt-3 font-medium">
           {orderDays.length ? "Next delivery with orders · " + day(orderDays[0]) : "No orders on file for the next 12 weeks"}
         </p>
@@ -232,10 +235,12 @@ export default function Planning({ data }: { data: PlanningData }) {
         </details>
       </>}
       {tab === "Harvest" && <HarvestPanel data={data} />}
+      <Suspense fallback={<p role="status" className="p-4">Loading {tab.toLowerCase()}…</p>}>
       {tab === "Sowing" && <SowPanel key={[week,estimate,selection,JSON.stringify(trials)].join("-")} initial={selection} data={data}
-        estimates={estimate} trials={trials} options={rows.filter(r => r.need > 0 && !r.item.is_archived)} />}
-      {tab === "Value" && (data.value ? <ValuePanel report={data.value} names={Object.fromEntries(data.items.map(i => [i.id,i.name]))} />
+        estimates={estimate} trials={trials} options={scenario.filter(r => r.need > 0 && !r.item.is_archived)} />}
+      {tab === "Value" && (data.value ? <ValuePanel sample={sample} report={data.value} names={Object.fromEntries(data.items.map(i => [i.id,i.name]))} />
         : <p role="alert">Financial records could not load. Refresh before using the totals.</p>)}
+      </Suspense>
     </main>
   );
 }

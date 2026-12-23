@@ -8,6 +8,8 @@ import type { Outlook } from "@/lib/operations/weather";
 import { firstCheck, recentRequests, type PackHistory } from "./readiness";
 
 export type PlanningData = {
+  /** Rehearse assignments locally without contacting the scheduling API. */
+  demo?: boolean;
   today: string; kitchens: Record<string, string>; items: Catalog[]; crops: Micro[]; windows: Supply[];
   forecast: Demand[]; bookings: RequestLine[]; skipped: number;
   score: ReturnType<typeof planDemand>["score"]; value: ValueReport | null;

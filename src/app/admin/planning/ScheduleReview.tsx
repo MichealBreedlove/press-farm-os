@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Balance, PlanningData } from "@/lib/planning/plan";
 import type { ScheduleReview, SowInput } from "@/lib/planning/scheduling";
-import { control, day } from "./format";
+import { control, day, qty } from "./format";
 
 type Props = {
   row: Balance; trays: boolean; example?: PlanningData;
@@ -79,9 +79,15 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
     <button type="button" className={primary} onClick={() => setOpen(true)}>Review {trays ? "tray tasks" : "calendar and tasks"}</button>
   </div>;
   const valid = trays || (size && (method === "direct_seed" || (method === "transplant" && Number(indoor) > 0)));
-  return <section aria-label="Manager review" className="space-y-3 rounded-xl bg-stone-50 p-3 text-stone-900">
+  return <section aria-label="Manager review" className="min-w-0 space-y-3 rounded-xl bg-stone-50 p-3 text-stone-900">
     <h4 className="font-bold">Manager review · {review?.crop ?? row.item.name}</h4>
-    <p>{draft.target} {draft.unit.toUpperCase()} per week for {count(draft.weeks, "week")} · {draft.estimates ? "Includes estimates" : "Confirmed orders view"}
+    <p>{row.supply == null ? "Harvest amount unknown" :
+        "Week of " + day(row.start) + " · " + qty(row.need) + " needed · " + qty(row.supply) +
+        " projected · " + qty(Math.max(0, row.need - row.supply)) + " " + draft.unit.toUpperCase() + " short"}</p>
+    {draft.first > row.by && <p className="font-semibold text-amber-900">
+      The first harvest is after {date(row.by)}. This plan cannot cover the original need on that date.
+    </p>}
+    <p>Planting target · {draft.target} {draft.unit.toUpperCase()} per week for {count(draft.weeks, "week")} · {draft.estimates ? "Includes estimates" : "Confirmed orders view"}
       {draft.trial && " · Includes a trial harvest amount"}</p>
     {!review ? <>
       <p>Change the amount, yield or harvest dates above to revise the plan. Check the space and dates with your team.</p>
@@ -120,6 +126,8 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
           "Live schedule. Approval will add " + (trays ? "" : count(review.plantings, "calendar planting") + " and ") + count(review.jobs.length, "task") + "."}
       </p>
       {review.warning && <p className="font-semibold text-amber-900">{review.warning}</p>}
+      {!trays && <p>{variety.trim() && variety.trim() + " · "}{size === "baby" ? "Baby" : "Full size"} · {
+        method === "transplant" ? "Start in trays for " + count(Number(indoor), "week") : "Sow in the field"}</p>}
       <ol className="max-h-64 divide-y divide-stone-200 overflow-auto">
         {review.runs.map(r => <li className="py-2" key={r.sow}>
           <b>Sow {date(r.sow)} · {r.amount} {trays ? "trays" : "row ft"}</b>
@@ -136,7 +144,7 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
           </li>)}
         </ol>
       </details>
-      <label className="block font-semibold">Who will do this work?
+      <label className="block min-w-0 font-semibold">Who will do this work?
         <select value={person} disabled={busy} className={control} onChange={e => { setPerson(e.target.value); setConfirmed(false); }}>
           <option value="">Choose a person</option>
           {review.people.map(p => <option key={p.id} value={p.id}>{p.name} · {p.role === "admin" ? "Owner" : p.role === "head_farmhand" ? "Head farm hand" : "Farm hand"}</option>)}

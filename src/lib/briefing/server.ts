@@ -3,10 +3,10 @@ import { addDaysISO } from "@/lib/utils";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { loadCrewRecords } from "@/lib/operations/crew-server";
 import { loadPlanning } from "@/lib/planning/server";
-import { balances } from "@/lib/planning/plan";
-import { readiness } from "@/lib/planning/readiness";
-import { LOOKBACK, amount, crewDesk, deliveryDesk, prioritized,
-  type Alert, type BriefingData, type Order, type Drop, type Shortage } from "./alerts";
+import { loadWeather } from "@/lib/operations/weather-server";
+import { harvestDesk } from "./harvest";
+import { LOOKBACK, crewDesk, deliveryDesk, prioritized,
+  type BriefingData, type Order, type Drop, type Shortage } from "./alerts";
 
 type Client = ReturnType<typeof createAdminClient>;
 
@@ -31,21 +31,10 @@ async function kitchenRecords(client: Client, farmId: string, today: string) {
 }
 
 async function harvestRisks(today: string) {
-  const data = await loadPlanning(today,"openWeek");
-  const alerts: Alert[] = [];
-  for (const row of balances(data, 0)) {
-    if (!row.bookings.length) continue;
-    const { deadline } = readiness(data, row);
-    if (!deadline || deadline.gap === 0) continue;
-    const { gap, required, day, kitchens } = deadline;
-    const names = kitchens.map(k => data.kitchens[k] || k).join(", ");
-    const booked = amount(required) + " " + row.unit + " needed through this date.";
-    alerts.push({ id: "risk/" + row.id, day, area: "Harvest", title: row.item.name + " · " + names,
-      label: gap == null ? "Count in field" : "Possible shortage",
-      detail: booked + (gap == null ? " Supply unknown." : " Estimated gap of " + amount(gap) + " " + row.unit + ". Check stock before cutting."),
-      check: gap != null, action: "Review demand", href: "/admin/planning" });
-  }
-  return { alerts, skipped: data.skipped };
+  const [data, weather] = await Promise.all([
+    loadPlanning(today, "openWeek"), loadWeather(today).catch(() => []),
+  ]);
+  return harvestDesk({ ...data, weather });
 }
 
 // Each panel fails independently. Never substitute zero for an unavailable source.
@@ -59,6 +48,7 @@ export async function loadBriefing(db: Client, farmId: string, today: string): P
   if (!kitchen) warnings.push("Orders, recorded shortages and delivery status could not load.");
   if (!field) warnings.push("Crew and planting deadlines could not load.");
   if (!risk) warnings.push("Harvest estimates could not load.");
+  if (risk?.incompleteWeather) warnings.push("Some outdoor forecasts are unavailable. Check harvest conditions in person.");
   if (risk?.skipped) warnings.push("Some order lines lack the details needed for a supply estimate. Check Orders.");
   return { today, warnings, days: kitchen?.days ?? null, orders: kitchen?.orders ?? null,
     alerts: prioritized([...(kitchen?.alerts ?? []), ...(field ?? []), ...(risk?.alerts ?? [])], today) };

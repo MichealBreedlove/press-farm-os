@@ -17,7 +17,7 @@ const stale = "The plan, crew or available space changed. Refresh and review the
  * review a plan, including on previews running before migration 127. */
 async function readState(db: Admin, farmId: string, v: SowInput): Promise<SowState> {
   const [item, recipes] = await Promise.all([
-    db.from("items").select("id,name,category,unit_type,seasonal_months,standard_tasks")
+    db.from("items").select("id,name,category,unit_type,seasonal_months,standard_tasks,recurring_sow_active,recurring_sow_interval_days,recurring_sow_anchor_date")
       .eq("id", v.itemId).eq("farm_id", farmId).eq("is_archived", false).single(),
     db.from("microgreen_crops").select("id,name,variety").eq("farm_id", farmId)
       .eq("item_id", v.itemId).eq("is_active", true).order("id").limit(2),
@@ -35,14 +35,18 @@ async function readState(db: Admin, farmId: string, v: SowInput): Promise<SowSta
     if (trayTasks.error || batches.error) throw new Error("Tray plan unavailable");
     return { ...base, fields: [], layout: null, trayTasks: trayTasks.data, batches: batches.data };
   }
-  const [layout, fields] = await Promise.all([
+  const [layout, fields, fieldTasks] = await Promise.all([
     db.from("farm_settings").select("value").eq("farm_id", farmId).eq("key", "field_layout").maybeSingle(),
     fetchAllRows<unknown>((lo, hi) => db.from("plantings")
       .select("id,crop_name,item_id,variety,status,sow_date,transplant_date,harvest_start,harvest_end,termination_date,bed_feet,quantity,quantity_unit,location_place,location_quadrant,location_rows,harvest_size")
       .eq("farm_id", farmId).or("status.is.null,status.not.in.(terminated,cancelled)").order("id").range(lo, hi)),
+    fetchAllRows<{ id: string; due_date: string }>((lo, hi) => db.from("farm_tasks").select("id,due_date")
+      .eq("farm_id", farmId).eq("item_id", v.itemId).eq("type", "sow")
+      .in("status", ["open", "snoozed", "completed"]).gte("due_date", v.today).order("id").range(lo, hi)),
   ]);
-  if (layout.error || fields.error) throw new Error("Field space unavailable");
-  return { ...base, fields: fields.data as SowState["fields"], layout: layout.data?.value ?? null, trayTasks: [], batches: [] };
+  if (layout.error || fields.error || fieldTasks.error) throw new Error("Field space unavailable");
+  return { ...base, fields: fields.data as SowState["fields"], fieldTasks: fieldTasks.data,
+    layout: layout.data?.value ?? null, trayTasks: [], batches: [] };
 }
 
 export async function POST(request: Request) {

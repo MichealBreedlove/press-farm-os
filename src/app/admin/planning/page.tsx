@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { todayPacific } from "@/lib/utils";
 import { loadPlanning } from "@/lib/planning/server";
 import { loadWeather } from "@/lib/operations/weather-server";
+import { previewOnly } from "@/lib/operations/preview";
 import Planning from "./Planning";
 
 export const dynamic = "force-dynamic";
@@ -24,5 +25,5 @@ export default async function PlanningPage() {
       <Link href="/admin/dashboard" className="inline-block py-3 font-semibold text-farm-green underline">Back to Today</Link>
     </main>
   );
-  return <Planning data={{ ...data, weather }} />;
+  return <Planning data={{ ...data, weather, demo: previewOnly() }} />;
 }

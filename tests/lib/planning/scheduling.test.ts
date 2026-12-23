@@ -33,6 +33,33 @@ describe("sowing review", () => {
     expect(result.tasks).toContainEqual(expect.objectContaining({type:"sow",title_es:expect.any(String),location_place:"greenhouse"}));
     expect(result.tasks).toContainEqual(expect.objectContaining({planting_step:"care",due_date:"2027-01-06"}));
   });
+  it("restricts planting to a measured row and never spills into another row without permission", () => {
+    const onlyRow = "Q1 · Row 2";
+    const restricted = parseSowing({...input,onlyRow,target:8},today);
+    const result = buildSchedule(restricted,state,ctx);
+    expect(result.review.runs[0].rows).toBe(onlyRow+" · 4 ft");
+    expect(result.plantings[0]).toMatchObject({location_quadrant:1,location_rows:"2",task_assignee_ids:["hand"]});
+    expect(() => buildSchedule({...restricted,target:10},state,ctx)).toThrow(/space/);
+    expect(() => buildSchedule({...restricted,onlyRow:"Q2 · Row 2"},state,ctx)).toThrow(/space/);
+    expect(() => parseSowing({...input,onlyRow:"unknown"},today)).toThrow();
+    expect(() => parseSowing({...input,method:"trays",onlyRow},today)).toThrow();
+  });
+  it("uses whole feet on fractional rows, even on the busiest day of a sowing", () => {
+    const measured = {...state, layout:JSON.stringify({quadrants:{1:{rows:2,rowFeet:4.5}}})};
+    expect(buildSchedule(input,measured,ctx).plantings.map(p => p.bed_feet)).toEqual([4,1]);
+    expect(() => buildSchedule({...input,target:18},measured,ctx)).toThrow(/space/);
+    const upcoming = buildSchedule({...input,first:"2027-01-26",target:6,onlyRow:"Q1 · Row 1"},measured,ctx);
+    const held = {...measured, fields:upcoming.plantings};
+    expect(() => buildSchedule({...input,target:4,onlyRow:"Q1 · Row 1"},held,ctx)).toThrow(/space/);
+    expect(buildSchedule(input,held,ctx).plantings.map(p => p.location_rows)).toEqual(["2","1"]);
+  });
+  it("creates distinct care tasks for duplicate full-length job keys", () => {
+    const job = { id:"abcdefghij123456", title:"Weed", day:2, from:"sow" };
+    const withJobs = {...state,item:{...state.item,standard_tasks:[job,{...job,title:"Thin"}]}};
+    const tasks = buildSchedule({...input,target:6},withJobs,ctx).tasks;
+    const keys = tasks.flatMap(t => t.source==="planting" && t.planting_step==="care" ? [t.generator_key] : []);
+    expect(new Set(keys).size).toBe(2);
+  });
   it("rejects overlapping cycles, duplicate days, lost space and missing layout", () => {
     const original = buildSchedule(input,state,ctx);
     const occupied = {...state,fields:original.plantings};
@@ -41,6 +68,12 @@ describe("sowing review", () => {
     expect(() => buildSchedule({...input,weeks:2},state,ctx)).toThrow(/space/);
     expect(() => buildSchedule({...input,capacity:5},{...state,layout:null},ctx)).toThrow(/measured/);
     expect(buildSchedule({...input,capacity:5},{...state,layout:null},{...ctx,preview:true}).review.warning).toMatch(/illustrative/);
+  });
+  it("checks recurring commitments beyond the generated task horizon", () => {
+    const pending = {...state,item:{...state.item,recurring_sow_active:true,recurring_sow_interval_days:7,
+      recurring_sow_anchor_date:today}};
+    expect(() => buildSchedule({...input,first:"2027-02-15"},pending,ctx)).toThrow(/recurring/);
+    expect(buildSchedule({...input,first:"2027-02-16"},pending,ctx).plantings).toHaveLength(2);
   });
   it("keeps trays out of the field calendar and checks recipe, peak additional space and duplicate batches", () => {
     const v:SowInput = {...input,method:"trays",capacity:10,weeks:2};
@@ -112,6 +145,27 @@ describe("manager approval route", () => {
     expect(rpc).toHaveBeenCalledWith("approve_sowing_plan_v1",{p_plan:expect.objectContaining({person:"hand",actor:"owner"})});
     tables.plantings = buildSchedule(input,state,ctx).plantings;
     expect((await post("approve",revision)).status).toBe(409);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+  it("rejects a manual or generated sow job added after review", async () => {
+    const {rpc,tables} = fixture(false);
+    const {revision} = await (await post("review")).json();
+    tables.farm_tasks = [{id:"manual",due_date:today}];
+    const res = await post("approve",revision);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/sow task/);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it("requires a new review when the roster, row selection or in-flight transaction changes", async () => {
+    const {rpc} = fixture(false);
+    const plan = {...input,target:6,onlyRow:"Q1 · Row 1"};
+    const {revision} = await (await post("review",undefined,plan)).json();
+    expect((await post("approve",revision,{...plan,onlyRow:"Q1 · Row 2"})).status).toBe(409);
+    fake.people.mockResolvedValueOnce([{id:"owner",name:"Owner",role:"admin"}]);
+    expect((await post("approve",revision,plan)).status).toBe(409);
+    expect(rpc).not.toHaveBeenCalled();
+    rpc.mockResolvedValueOnce({data:false,error:null});
+    expect((await post("approve",revision,plan)).status).toBe(409);
     expect(rpc).toHaveBeenCalledTimes(1);
   });
   it("never offers or accepts farm hands for tray work", async () => {
