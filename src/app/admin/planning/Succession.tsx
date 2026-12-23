@@ -72,7 +72,9 @@ export default function Succession({ data,row,runs,trays,duration,weeks,target,r
     {runs[0].harvest !== row.by && <p className="font-semibold text-amber-900">The first harvest date differs from the original need on {day(row.by)}. Check with the kitchens.</p>}
     {weeks>1 && <p>This trial repeats your target. Check each week separately for changes and one-time events.</p>}
     {ready && <>
-      {canSchedule ? <ReviewSowing key={capacity + "/" + onlyRow} row={row} trays={trays}
+      {canSchedule && !data.demo && !trays && (manual || !!space?.unresolved)
+        ? <p className="font-semibold text-amber-900">Save measured rows and resolve missing locations before approving a calendar entry. A draft is still available below.</p>
+        : canSchedule ? <ReviewSowing key={capacity + "/" + onlyRow} row={row} trays={trays}
         example={data.demo ? data : undefined} draft={{
         today:data.today,itemId:row.item.id,unit:row.unit,first:runs[0].harvest,weeks,target,rate,duration,
         days:daysBetween(runs[0].sow,runs[0].harvest),capacity:available,estimates,trial,onlyRow:onlyRow || undefined,

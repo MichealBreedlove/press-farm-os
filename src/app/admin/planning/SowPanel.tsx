@@ -44,6 +44,12 @@ function Schedule({ data, row, estimates, trials }: Source & { row: Balance }) {
         {event && "This includes an event. Repeat only if you expect the same need again. "}
         {base.note}
       </p>
+      {!trays && !base.rate && <div className="rounded-lg bg-farm-cream p-3">
+        <p>Enter the total {unit.toLowerCase()} yield from one row foot over the entire picking period. Use a measured rate for this crop, size and pack.</p>
+        {!data.demo && <Link href={"/admin/items/" + row.item.id} prefetch={false} className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline">
+          Set yield per row foot and pack unit in Items →
+        </Link>}
+      </div>}
       {repeats && <div className="space-y-2 rounded-xl bg-farm-green-light p-3">
         <h4 className="font-bold text-farm-green-dark">Repeat shortage · {repeats.weeks} consecutive weeks</h4>
         <p>The smallest gap is {repeats.amount} {row.unit.toUpperCase()} per week across all kitchens.

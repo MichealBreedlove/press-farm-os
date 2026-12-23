@@ -99,7 +99,7 @@ begin
   if approve_sowing_plan_v1(plan) then raise exception 'Duplicate tray work'; end if;
   if (select count(*) from farm_tasks where assigned_to=owner_id and microgreen_crop_id=recipe_id) <> 1
      or exists(select 1 from microgreen_batches) then raise exception 'Unexpected tray side effect'; end if;
-end $;
+end $$;
 -- Preserve the synthetic rows for a dump/restore only in the fresh CI database.
 \if :{?retain_fixture}
 commit;

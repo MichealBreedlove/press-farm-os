@@ -114,13 +114,13 @@ function HarvestPanel({ data }: { data: PlanningData }) {
   </section>;
 }
 
-export default function Planning({ data, sample = false }: { data: PlanningData; sample?: boolean }) {
+export default function Planning({ data, sample }: { data: PlanningData; sample?: "planting" | "harvest" }) {
   const { today, score } = data;
   const names = { ...data.kitchens, ...labels };
   const orderDays = useMemo(() => [...new Set(data.bookings.map(b => b.day))].sort(), [data.bookings]);
   const first = orderDays[0] ? weekOf(today, orderDays[0]) : 0;
-  const [week, setWeek] = useState(first);
-  const [tab, setTab] = useState<Tab>("Demand");
+  const [week, setWeek] = useState(sample === "planting" ? 3 : first);
+  const [tab, setTab] = useState<Tab>(sample === "planting" ? "Sowing" : "Demand");
   const [estimate, setEstimate] = useState(false);
   const [kitchen, setKitchen] = useState("");
   const [search, setSearch] = useState("");
@@ -161,6 +161,16 @@ export default function Planning({ data, sample = false }: { data: PlanningData;
           <Icon size={18} aria-hidden />{label}
         </button>)}
       </nav>
+      {!sample && tab === "Sowing" && (!data.succession?.rows.length || !!data.succession.unresolved) &&
+        <section className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+          <h2 className="font-bold">Before scheduling field work</h2>
+          {!data.succession?.rows.length
+            ? <p>Open the planting calendar and choose Plan tools, then Change next to Field. Confirm the row counts and measured lengths in each quadrant and save. The initial numbers are suggestions.</p>
+            : <p>Review {data.succession.unresolved} existing planting records with incomplete locations. Confirm their quadrants and rows before reserving space.</p>}
+          <p>You can still check a draft by hand. Microgreens use tray space separately.</p>
+          {data.demo ? <p>Save layout changes on the live site only after checking the field.</p> :
+            <Link href="/admin/crop-plan" prefetch={false} className="inline-flex min-h-11 items-center font-semibold underline">Open planting calendar →</Link>}
+        </section>}
       {compare && <>
         {Object.values(trials).some(Boolean) && <div className="flex flex-wrap items-center justify-between gap-x-4 rounded-xl bg-blue-50 px-3 py-1 text-blue-950">
           <span>Trial harvest amounts in use · no changes saved</span>
@@ -238,7 +248,7 @@ export default function Planning({ data, sample = false }: { data: PlanningData;
       <Suspense fallback={<p role="status" className="p-4">Loading {tab.toLowerCase()}…</p>}>
       {tab === "Sowing" && <SowPanel key={[week,estimate,selection,JSON.stringify(trials)].join("-")} initial={selection} data={data}
         estimates={estimate} trials={trials} options={scenario.filter(r => r.need > 0 && !r.item.is_archived)} />}
-      {tab === "Value" && (data.value ? <ValuePanel sample={sample} report={data.value} names={Object.fromEntries(data.items.map(i => [i.id,i.name]))} />
+      {tab === "Value" && (data.value ? <ValuePanel sample={!!sample} report={data.value} names={Object.fromEntries(data.items.map(i => [i.id,i.name]))} />
         : <p role="alert">Financial records could not load. Refresh before using the totals.</p>)}
       </Suspense>
     </main>
