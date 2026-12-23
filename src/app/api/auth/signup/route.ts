@@ -13,6 +13,9 @@ import { rateLimit } from "@/lib/ratelimit";
  * places orders for flowers/branches and other event items.
  */
 export async function POST(request: Request) {
+  if (process.env.VERCEL_ENV === "preview") {
+    return NextResponse.json({ error: "Account creation is disabled in previews." }, { status: 403 });
+  }
   // Public endpoint — cap account-creation bursts per IP (10 per hour, enough
   // for a kitchen onboarding staff from one address, but not a bot flood).
   // Inert until the UPSTASH_* env vars are set; fail-open if the limiter errors.

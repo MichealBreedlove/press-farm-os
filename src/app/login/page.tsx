@@ -128,7 +128,7 @@ export default function LoginPage() {
           </Link>
 
           <p className="text-[11px] tracking-wide text-center text-farm-muted">
-            Trouble signing in? Contact Press Farm.
+            Trouble signing in? <Link href="/about#contact" className="underline">Contact Press Farm</Link>.
           </p>
         </div>
 

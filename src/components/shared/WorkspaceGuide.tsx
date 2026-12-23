@@ -1,3 +1,4 @@
+import { FirstShift } from "./FirstShift";
 import Link from "next/link";
 import { workspaceGuide, type GuideKind, type GuideLanguage } from "@/lib/workspace-guide";
 
@@ -14,6 +15,7 @@ export function WorkspaceGuide({ kind, lang = "en", bilingual = false }: {
         {g.steps.map((step) => <li key={step}>{step}</li>)}
       </ol>
       <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-900">{g.warning}</p>
+      <FirstShift key={kind + language} kind={kind} lang={language} />
     </div>
   );
   return (
