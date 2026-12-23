@@ -1,0 +1,126 @@
+import { describe, expect, it, vi } from "vitest";
+import { buildSchedule, parseSowing, type SowInput, type SowState } from "@/lib/planning/scheduling";
+
+const id = "00000000-0000-4000-8000-000000000001";
+const today = "2026-12-21";
+const input: SowInput = {
+  itemId:id, today, first:"2027-01-11", weeks:1, duration:7, days:21, target:10, rate:2, unit:"sm",
+  method:"direct_seed", size:"full", variety:"", capacity:0, indoorWeeks:0, estimates:false, trial:false,
+};
+const state: SowState = {
+  item:{ id, name:"Basil", category:"herbs_leaves", unit_type:"sm,lg", seasonal_months:[],
+    standard_tasks:[{ id:"weed", title:"Weed", day:2, from:"transplant" }] },
+  recipes:[], layout:JSON.stringify({ quadrants:{1:{rows:2,rowFeet:4}} }), fields:[], trayTasks:[], batches:[],
+};
+const ctx = { farmId:"farm", actor:"owner", person:"hand", id:() => crypto.randomUUID(), preview:false };
+
+describe("sowing review", () => {
+  it("ignores arbitrary task bodies, farm IDs and requested locations", () => {
+    expect(parseSowing({...input, farmId:"other", tasks:[{}], location_rows:"9"},today)).toEqual(input);
+  });
+  it.each([{today:"2026-12-20"}, {first:"2027-01-10"}, {first:"2027-02-30"}, {method:"transplant"},
+    {rate:0}, {days:1.5}, {target:Infinity}, {weeks:13}, {capacity:-1}])("rejects stale or invalid choices %o", patch => {
+    expect(() => parseSowing({...input,...patch},today)).toThrow();
+  });
+  it("splits across measured rows, preserving calendar links, assignment, seasons and care dates", () => {
+    const result = buildSchedule({...input,method:"transplant",indoorWeeks:2},state,ctx);
+    expect(result.plantings.map(p => p.bed_feet)).toEqual([4,1]);
+    expect(result.plantings[0]).toMatchObject({ season:2026,status:"planned",sow_date:today,
+      transplant_date:"2027-01-04", harvest_start:"2027-01-11", termination_date:"2027-01-17", days_to_maturity:7 });
+    expect(result.tasks).toHaveLength(8);
+    expect(result.tasks.every(t => t.source === "planting" && t.assigned_to === "hand" &&
+      result.plantings.some(p => p.id === t.planting_id))).toBe(true);
+    expect(result.tasks).toContainEqual(expect.objectContaining({type:"sow",title_es:expect.any(String),location_place:"greenhouse"}));
+    expect(result.tasks).toContainEqual(expect.objectContaining({planting_step:"care",due_date:"2027-01-06"}));
+  });
+  it("rejects overlapping cycles, duplicate days, lost space and missing layout", () => {
+    const original = buildSchedule(input,state,ctx);
+    const occupied = {...state,fields:original.plantings};
+    expect(() => buildSchedule(input,occupied,ctx)).toThrow(/already/);
+    expect(() => buildSchedule({...input,first:"2027-01-12"},occupied,ctx)).toThrow(/space/);
+    expect(() => buildSchedule({...input,weeks:2},state,ctx)).toThrow(/space/);
+    expect(() => buildSchedule({...input,capacity:5},{...state,layout:null},ctx)).toThrow(/measured/);
+    expect(buildSchedule({...input,capacity:5},{...state,layout:null},{...ctx,preview:true}).review.warning).toMatch(/illustrative/);
+  });
+  it("keeps trays out of the field calendar and checks recipe, peak additional space and duplicate batches", () => {
+    const v:SowInput = {...input,method:"trays",capacity:10,weeks:2};
+    const crops = {...state,recipes:[{id:"crop",name:"Basil micros",variety:null}]};
+    const owner = {...ctx,person:"owner"};
+    const result = buildSchedule(v,crops,owner);
+    expect(result.plantings).toEqual([]);
+    expect(result.tasks).toHaveLength(2);
+    expect(result.tasks[0]).toMatchObject({source:"manual",microgreen_crop_id:"crop",assigned_to:"owner"});
+    expect(() => buildSchedule({...v,capacity:9},crops,owner)).toThrow(/too few/);
+    expect(() => buildSchedule(v,{...crops,recipes:[...crops.recipes,...crops.recipes]},owner)).toThrow(/single/);
+    expect(() => buildSchedule(v,{...crops,batches:[{id:"batch",crop_id:"crop",sow_date:today}]},owner)).toThrow(/already/);
+  });
+});
+
+const fake = vi.hoisted(() => ({ auth:vi.fn(), admin:vi.fn(), preview:vi.fn(), people:vi.fn() }));
+vi.mock("@/lib/api-auth", () => ({requireAdmin:fake.auth}));
+vi.mock("@/lib/supabase/server", () => ({createClient:() => ({})}));
+vi.mock("@/lib/supabase/admin", () => ({createAdminClient:fake.admin}));
+vi.mock("@/lib/tasks/people", () => ({listTaskPeople:fake.people}));
+vi.mock("@/lib/operations/preview", () => ({previewOnly:fake.preview}));
+vi.mock("@/lib/utils", async importOriginal => ({...await importOriginal<typeof import("@/lib/utils")>(), todayPacific:() => "2026-12-21"}));
+import { POST } from "@/app/api/planning/sowing/route";
+
+function fixture(preview:boolean) {
+  const rpc = vi.fn().mockResolvedValue({data:true,error:null});
+  const tables:Record<string,unknown> = {
+    farms:{id:"farm"},items:state.item,plantings:[],farm_settings:{value:state.layout},microgreen_crops:[],
+    farm_tasks:[],microgreen_batches:[],
+  };
+  function from(table:string) {
+    const result = () => ({data:tables[table],error:null});
+    const q = {
+      select:() => q, eq:() => q, or:() => q, in:() => q, gte:() => q, not:() => q, order:() => q,
+      limit:result, single:result, maybeSingle:result, range:result,
+    };
+    return q;
+  }
+  fake.admin.mockReturnValue({from,rpc});
+  fake.auth.mockResolvedValue({ok:true,user:{id:"owner"}});
+  fake.preview.mockReturnValue(preview);
+  fake.people.mockResolvedValue([{id:"owner",name:"Owner",role:"admin"},{id:"hand",name:"Farm hand",role:"harvester"}]);
+  return {rpc,tables};
+}
+async function post(action:string, revision?:string, plan = input) {
+  return POST(new Request("https://example.org/api/planning/sowing",{
+    method:"POST", headers:{"content-type":"application/json"},
+    body:JSON.stringify({plan,person:"hand",action,revision,confirmed:true}),
+  }));
+}
+
+describe("manager approval route", () => {
+  it("requires admin and makes forged preview approvals and simulations write-free", async () => {
+    const {rpc} = fixture(true);
+    fake.auth.mockResolvedValueOnce({ok:false,response:new Response(null,{status:403})});
+    expect((await post("review")).status).toBe(403);
+    const {revision} = await (await post("review")).json();
+    expect((await post("approve",revision)).status).toBe(403);
+    expect(await (await post("simulate",revision)).json()).toEqual({plantings:2,tasks:6,simulated:true});
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it("recomputes the entire preview before writing, with one transaction and no partial retries", async () => {
+    const {rpc,tables} = fixture(false);
+    const {revision} = await (await post("review")).json();
+    expect((await post("approve",revision,{...input,target:8})).status).toBe(409);
+    expect(rpc).not.toHaveBeenCalled();
+    expect((await post("approve",revision)).status).toBe(200);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("approve_sowing_plan_v1",{p_plan:expect.objectContaining({person:"hand",actor:"owner"})});
+    tables.plantings = buildSchedule(input,state,ctx).plantings;
+    expect((await post("approve",revision)).status).toBe(409);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+  it("never offers or accepts farm hands for tray work", async () => {
+    const {rpc,tables} = fixture(false);
+    tables.microgreen_crops = [{id:"crop",name:"Basil micros",variety:null}];
+    const trays:SowInput = {...input,method:"trays",capacity:10};
+    const {revision,people} = await (await post("review",undefined,trays)).json();
+    expect(people.map((p:{id:string}) => p.id)).toEqual(["owner"]);
+    expect((await post("approve",revision,trays)).status).toBe(409);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});

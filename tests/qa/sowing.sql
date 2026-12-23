@@ -1,0 +1,95 @@
+-- Only the empty PostgreSQL CI database. No application credentials.
+\set ON_ERROR_STOP on
+begin;
+do $$ begin
+  if current_database() <> 'sowing_qa' or to_regclass('public.plantings') is not null then
+    raise exception 'Requires the blank sowing_qa test database';
+  end if;
+  if not exists (select 1 from pg_roles where rolname='anon') then create role anon; end if;
+  if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated; end if;
+  if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role; end if;
+end $$;
+create table profiles(id uuid primary key, role text, is_active boolean);
+create table items(id uuid primary key, farm_id uuid, name text, category text, unit_type text,
+  seasonal_months integer[], standard_tasks jsonb, is_archived boolean);
+create table microgreen_crops(id uuid primary key, farm_id uuid, item_id uuid, is_active boolean, name text, variety text);
+create table microgreen_batches(id uuid primary key, crop_id uuid, sow_date date);
+create table farm_settings(farm_id uuid, key text, value text);
+create table plantings(id uuid primary key, farm_id uuid, item_id uuid, crop_name text, variety text, category text,
+  status text, season int, planting_stock text, growing_location text, sow_date date, transplant_date date,
+  harvest_start date, harvest_end date, termination_date date, harvest_size text, days_to_maturity int,
+  quantity int, quantity_unit text, bed_feet numeric, location_place text, location_quadrant int, location_rows text,
+  tasks_on boolean, task_assignee_ids uuid[], notes text);
+create type farm_task_source as enum('planting','manual');
+create type farm_task_type as enum('sow','transplant','terminate','maintenance');
+create table farm_tasks(id uuid primary key default gen_random_uuid(), farm_id uuid, title text not null,
+  title_es text, description text, description_es text, type farm_task_type, source farm_task_source, source_ref jsonb,
+  generator_key text unique, due_date date, priority int, status text, item_id uuid, location_place text,
+  location_quadrant int, location_rows text, planting_id uuid references plantings(id), planting_step text,
+  microgreen_crop_id uuid, assignee_ids uuid[], assigned_to uuid);
+grant all on all tables in schema public to service_role;
+\ir ../../supabase/migrations/127_sowing_approval.sql
+set local role service_role;
+do $$
+declare
+  day0 date := (clock_timestamp() at time zone 'America/Los_Angeles')::date;
+  owner_id uuid := gen_random_uuid();
+  hand_id uuid := gen_random_uuid();
+  farm_id uuid := gen_random_uuid();
+  item_id uuid := gen_random_uuid();
+  planting_id uuid := gen_random_uuid();
+  recipe_id uuid := gen_random_uuid();
+  snapshot jsonb;
+  plan jsonb;
+  job jsonb;
+  row_data jsonb;
+begin
+  if has_function_privilege('authenticated','public.approve_sowing_plan_v1(jsonb)','execute')
+    or has_function_privilege('anon','public.approve_sowing_plan_v1(jsonb)','execute') then
+    raise exception 'Service-only grants missing';
+  end if;
+  insert into profiles values(owner_id,'admin',true),(hand_id,'harvester',true);
+  insert into items values(item_id,farm_id,'Basil','herbs_leaves','sm',array[6],'[]',false);
+  insert into farm_settings values(farm_id,'field_layout','measured');
+  snapshot := jsonb_build_object('layout','measured','fields','[]'::jsonb,'recipes','[]'::jsonb,
+    'item',(select to_jsonb(i) - 'farm_id' - 'is_archived' from items i));
+  row_data := jsonb_build_object('id',planting_id,'farm_id',farm_id,'item_id',item_id,'crop_name','Basil',
+    'sow_date',day0,'harvest_start',day0+20,'harvest_end',day0+26,'termination_date',day0+26,'quantity',3,
+    'bed_feet',3,'location_quadrant',1,'location_rows','2');
+  job := jsonb_build_object('farm_id',farm_id,'planting_id',planting_id,'planting_step','sow','title','Sow basil',
+    'type','sow','source','planting','item_id',item_id,'due_date',day0,'priority',2);
+  plan := jsonb_build_object('actor',owner_id,'person',hand_id,'farm',farm_id,'today',day0,'trays',false,
+    'snapshot',snapshot,'plantings',jsonb_build_array(row_data),'tasks',jsonb_build_array(job));
+  if approve_sowing_plan_v1(plan || jsonb_build_object('actor',hand_id)) then raise exception 'Non-manager approval'; end if;
+  update profiles set is_active=false where id=hand_id;
+  if approve_sowing_plan_v1(plan) then raise exception 'Inactive assignee'; end if;
+  update profiles set is_active=true where id=hand_id;
+  update farm_settings set value='changed';
+  if approve_sowing_plan_v1(plan) then raise exception 'Layout mismatch'; end if;
+  update farm_settings set value='measured';
+  begin
+    perform approve_sowing_plan_v1(plan || jsonb_build_object('tasks',jsonb_build_array(job - 'title')));
+    raise exception 'Missing title should abort both writes';
+  exception when not_null_violation then null;
+  end;
+  if exists(select 1 from plantings) or exists(select 1 from farm_tasks) then raise exception 'Partial save'; end if;
+  if approve_sowing_plan_v1(plan) is not true then raise exception 'Valid plan failed'; end if;
+  if approve_sowing_plan_v1(plan) then raise exception 'Duplicate/stale snapshot'; end if;
+  if (select count(*) from plantings where task_assignee_ids=array[hand_id] and status='planned') <> 1
+     or (select count(*) from farm_tasks where assigned_to=hand_id and status='open') <> 1 then
+    raise exception 'Assignment missing';
+  end if;
+
+  insert into microgreen_crops values(recipe_id,farm_id,item_id,true,'Basil micros',null);
+  snapshot := jsonb_build_object('batches','[]'::jsonb,'trayTasks','[]'::jsonb,'item',snapshot->'item',
+    'recipes',jsonb_build_array(jsonb_build_object('id',recipe_id,'name','Basil micros','variety',null)));
+  job := (job - 'planting_id' - 'planting_step') || jsonb_build_object('source','manual','microgreen_crop_id',recipe_id);
+  plan := plan || jsonb_build_object('trays',true,'snapshot',snapshot,'plantings','[]'::jsonb,'tasks',jsonb_build_array(job));
+  if approve_sowing_plan_v1(plan) then raise exception 'Farm hand assigned tray work'; end if;
+  plan := plan || jsonb_build_object('person',owner_id);
+  if approve_sowing_plan_v1(plan) is not true then raise exception 'Valid owner task failed'; end if;
+  if approve_sowing_plan_v1(plan) then raise exception 'Duplicate tray work'; end if;
+  if (select count(*) from farm_tasks where assigned_to=owner_id and microgreen_crop_id=recipe_id) <> 1
+     or exists(select 1 from microgreen_batches) then raise exception 'Unexpected tray side effect'; end if;
+end $$;
+rollback;

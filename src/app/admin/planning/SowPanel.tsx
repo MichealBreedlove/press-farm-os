@@ -101,7 +101,7 @@ export default function SowPanel({ data, options, initial, estimates, trials }: 
   return (
     <div className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-6">
       <h2 className="text-xl font-semibold">Plan a sowing</h2>
-      <p className="my-2 text-stone-600">Try a weekly target for {weekLabel(data.today, row?.week ?? 0)}. Changes here reset when you leave this panel. Nothing is planted or assigned.</p>
+      <p className="my-2 text-stone-600">Try a weekly target for {weekLabel(data.today, row?.week ?? 0)}. Estimates reset when you leave. Only a separate manager approval can schedule work.</p>
       {row ? <>
         <label>Crop and pack size
           <select className={control} value={row.id} onChange={e => setSelection(e.target.value)}>

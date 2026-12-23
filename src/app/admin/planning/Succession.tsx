@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { Balance, PlanningData, sowings } from "@/lib/planning/plan";
 import { fitRuns, traySpace } from "@/lib/planning/succession";
+import ReviewSowing from "./ScheduleReview";
+import { daysBetween } from "@/lib/forecasting/dates";
 import { control, day, qty } from "./format";
 
 type Props = {
@@ -66,6 +68,11 @@ export default function Succession({ data,row,runs,trays,duration,weeks,target,r
             download={"sowing-"+runs[0].sow+".txt"} href={"data:text/plain;charset=utf-8,"+encodeURIComponent(draft)}>Download sowing draft</a>
           <button type="button" className="min-h-11 underline" onClick={()=>setApproved(false)}>Undo approval</button>
         </div>}
+      <ReviewSowing key={capacity} row={row} trays={trays}
+        example={(data as PlanningData & {demo?:boolean}).demo ? data : undefined} draft={{
+        today:data.today,itemId:row.item.id,unit:row.unit,first:runs[0].harvest,weeks,target,rate,duration,
+        days:daysBetween(runs[0].sow,runs[0].harvest),capacity:available,estimates,trial,
+      }}/>
     </>}
   </section>;
 }

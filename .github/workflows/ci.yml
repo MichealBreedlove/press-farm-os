@@ -88,3 +88,7 @@ jobs:
         run: |
           createdb produce_qa
           psql -d produce_qa -v ON_ERROR_STOP=1 -f tests/qa/produce-inventory.sql
+      - name: Verify sowing approval and rollback
+        run: |
+          createdb sowing_qa
+          psql -d sowing_qa -v ON_ERROR_STOP=1 -f tests/qa/sowing.sql
