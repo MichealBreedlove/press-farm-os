@@ -99,11 +99,9 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
         `,
         )
         .gte("deliveries.delivery_date", from)
-        .lte("deliveries.delivery_date", to)
-        .order("id")
-        .range(lo, hi);
+        .lte("deliveries.delivery_date", to);
       if (restaurantFilter) q = q.eq("deliveries.restaurant_id", restaurantFilter);
-      return q;
+      return q.order("id").range(lo, hi);
     }),
     // Orders in window — demand. order_items → availability_items → items.
     fetchAllRows((lo, hi) => {
@@ -117,11 +115,9 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
         `,
         )
         .gte("orders.delivery_date", from)
-        .lte("orders.delivery_date", to)
-        .order("id")
-        .range(lo, hi);
+        .lte("orders.delivery_date", to);
       if (restaurantFilter) q = q.eq("orders.restaurant_id", restaurantFilter);
-      return q;
+      return q.order("id").range(lo, hi);
     }),
     // Keep each kitchen order, including ones with no item rows.
     fetchAllRows((lo, hi) => {
@@ -129,11 +125,9 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
         .from("orders")
         .select("id, delivery_date, restaurant_id, status, restaurants ( name )")
         .gte("delivery_date", from)
-        .lte("delivery_date", to)
-        .order("id")
-        .range(lo, hi);
+        .lte("delivery_date", to);
       if (restaurantFilter) q = q.eq("restaurant_id", restaurantFilter);
-      return q;
+      return q.order("id").range(lo, hi);
     }),
   ]);
 
