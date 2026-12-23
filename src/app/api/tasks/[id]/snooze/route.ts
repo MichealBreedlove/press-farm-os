@@ -40,7 +40,7 @@ export async function POST(request: Request, ctx: RouteCtx) {
     );
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.userId);
   const { data, error } = await admin
     .from("farm_tasks")
     .update({ due_date: newDate, snoozed_until: newDate })

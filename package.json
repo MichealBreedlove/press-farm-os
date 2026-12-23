@@ -47,5 +47,10 @@
     "tailwindcss": "^3.4.1",
     "typescript": "^5",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "htmlparser2": {
+      "domutils": "4.1.2"
+    }
   }
 }

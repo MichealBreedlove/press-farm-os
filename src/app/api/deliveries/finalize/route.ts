@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   const lastDay = new Date(year, mon, 0).getDate();
   const end = `${month}-${String(lastDay).padStart(2, "0")}`;
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user?.id);
 
   const response = await withDeliveryWrite(admin, month, async () => {
     const { data, error } = await admin

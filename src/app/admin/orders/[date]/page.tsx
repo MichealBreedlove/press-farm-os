@@ -1,3 +1,6 @@
+import { previewOnly } from "@/lib/operations/preview";
+import { sheetRevision } from "@/lib/field/revision";
+import { buildHandoffs } from "@/lib/field/handoffs";
 import { createClient } from "@/lib/supabase/server";
 import { formatDeliveryDate, formatTimePacific, cn } from "@/lib/utils";
 import { laneStyle } from "@/lib/lanes";
@@ -37,28 +40,32 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
   const supabase = await createClient();
 
   const admin = createAdminClient();
+  const preview = previewOnly();
 
   // All five queries are independent of each other — run them in parallel
   // (this page is the daily pick-and-pack hot path; serially they cost
   // ~5 round-trips).
   const [
-    { data: ordersRaw },
+    { data: {user} },
+    { data: ordersRaw, error:orderError },
     { data: catalogRaw },
-    { data: deliveriesRaw },
+    { data: deliveriesRaw, error:deliveryError },
     { data: auditRaw },
     { count: activeReceiverCount },
   ] = await Promise.all([
+    supabase.auth.getUser(),
     // Orders with full item detail
     (supabase as any)
       .from("orders")
       .select(`
-        id, delivery_date, status, freeform_notes, submitted_at, last_edited_by, last_edited_at,
+        id, delivery_date, status, updated_at, freeform_notes, submitted_at, last_edited_by, last_edited_at,
         event_date, event_name,
         restaurant:restaurants(id, name),
         chef:profiles!orders_chef_id_fkey(id, full_name),
         edited_by:profiles!orders_last_edited_by_fkey(id, full_name),
         order_items(
-          id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, unit_type, size_label, color_key, variety_key, menu_section, picked_at, notes,
+          id, updated_at, received_at, ${preview ? "" : "field_version, pick_credit, packed_at, dropped_at,"}
+          quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, unit_type, size_label, color_key, variety_key, menu_section, picked_at, notes,
           replacement_item_id, replacement_label, replacement_quantity, replacement_unit,
           availability_item:availability_items(
             id,
@@ -80,8 +87,9 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
     (admin as any)
       .from("deliveries")
       .select(`
-        id, restaurant_id, delivery_date,
+        id, restaurant_id, delivery_date, status, closed_at, closed_by_name,
         delivery_items (
+          received_at, ${preview ? "" : "field_version, packed_at, dropped_at,"}
           id, item_id, quantity, unit, unit_price, is_bonus,
           items ( id, name, unit_type )
         )
@@ -104,7 +112,16 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
       .eq("is_active", true),
   ]);
 
-  const orders: any[] = ordersRaw ?? [];
+  if (orderError || deliveryError || !ordersRaw || !deliveriesRaw || !user) return (
+    <main id="main" className="p-6">
+      <p role="alert">Could not confirm the orders and delivery status. Reload this day before packing.</p>
+      <Link href="/admin/orders" className="block py-4 underline">Return to orders</Link>
+    </main>
+  );
+  const locked = new Set(deliveriesRaw.filter((d:any) => d.closed_at || d.status === "finalized" || d.status === "closed").map((d:any) => d.restaurant_id));
+  const orders: any[] = ordersRaw.map((o:any) => ({ ...o, locked:locked.has(o.restaurant?.id) }));
+  const revision = sheetRevision(ordersRaw,deliveriesRaw);
+  const handoffs = buildHandoffs(orders,deliveriesRaw);
   const catalogItems = catalogRaw ?? [];
 
   const auditByOrder = new Map<string, OrderAudit[]>();
@@ -171,7 +188,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
     const items = order.order_items ?? [];
     orderProgress.set(order.id, {
       total: items.length,
-      picked: items.filter((oi: any) => oi.picked_at).length,
+      picked: items.filter((oi: any) => oi.picked_at && !oi.is_shorted).length,
       shorted: items.filter((oi: any) => oi.is_shorted).length,
     });
   }
@@ -197,7 +214,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         <EditorialHero
           eyebrow={formatDeliveryDate(date)}
           title="Harvest & Packing"
-          subtitle={`${orders.length} restaurant${orders.length !== 1 ? "s" : ""} ordering for this date`}
+          subtitle={`${restaurantsInPlay.length} restaurant${restaurantsInPlay.length !== 1 ? "s" : ""} ordering for this date`}
           flower="squash-blossom"
           backHref="/admin/orders"
         />
@@ -220,21 +237,20 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
             column per restaurant. This is the print artifact; the
             interactive per-restaurant workflow below is hidden on print. */}
         {harvestItemCount > 0 && (
-          <>
           <div className="print:hidden">
             <h2 className="text-xl font-semibold text-farm-dark">Harvest checklist</h2>
             <p className="text-sm text-farm-muted">Check each crop when harvested. Uncheck it if needed. Kitchen allocations stay separate; record shortages and extras below.</p>
           </div>
+        )}
           <AdminHarvestChecklist
-            date={date}
+            key={user.id+date}
+            date={date} actor={user.id} revision={revision} preview={preview} handoffs={handoffs}
             lineOrders={Object.fromEntries(orders.flatMap((o: any) => (o.order_items ?? []).map((line: any) => [line.id, o.id])))}
             restaurants={restaurantsInPlay}
             categories={harvestCategories}
             containers={harvestContainers}
             sources={pickSources}
           />
-          </>
-        )}
 
         {/* Interactive per-restaurant workflow — screen only. Printing the
             page produces just the harvest grid above. */}
@@ -354,7 +370,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
               )}
 
               {/* Items by category — tap any row to mark/edit shortage */}
-              {(order.status !== "fulfilled" && order.status !== "cancelled") && (
+              {(!preview && !order.locked && order.status !== "fulfilled" && order.status !== "cancelled") && (
                 <div className="px-4 py-1.5 bg-pf-master-orange/[0.04] border-b border-pf-master-orange/20">
                   <p className="text-[11px] text-pf-master-orange">
                     Tap any item to mark a shortage
@@ -383,7 +399,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
                           <InlineShortageRow
                             key={oi.id}
                             orderId={order.id}
-                            canEdit={order.status !== "fulfilled" && order.status !== "cancelled"}
+                            canEdit={!preview && !order.locked && !oi.dropped_at && !oi.received_at && order.status !== "fulfilled" && order.status !== "cancelled"}
                             catalogItems={catalogItems}
                             orderItem={{
                               id: oi.id,
@@ -411,6 +427,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
                               isShorted: oi.is_shorted,
                               shortageReason: oi.shortage_reason,
                               pickedAt: oi.picked_at ?? null,
+                              packed: !!oi.packed_at,
                               replacementItemId: oi.replacement_item_id ?? null,
                               replacementLabel: oi.replacement_label ?? null,
                               replacementQuantity: oi.replacement_quantity ?? null,
@@ -427,19 +444,19 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
               {/* Extras already added (delivery_items not on the original order).
                   Always renders if any exist — admin needs visibility on what's
                   going out beyond the chef's order even after fulfillment. */}
-              <ExtrasList orderId={order.id} extras={extrasByRestaurant[order.id] ?? []} />
+              <ExtrasList readOnly={preview || order.locked} orderId={order.id} extras={extrasByRestaurant[order.id] ?? []} />
 
               {/* Add extras during pick-and-pack — only when the order is still
                   open (not fulfilled or cancelled). Shows up inline below the
                   items list so admin can throw produce in without leaving the page. */}
-              {order.status !== "fulfilled" && order.status !== "cancelled" && (
+              {!preview && !order.locked && order.status !== "fulfilled" && order.status !== "cancelled" && (
                 <div className="px-4 py-3 border-t border-farm-dark/5">
                   <AddExtraRow orderId={order.id} allItems={catalogItems} />
                 </div>
               )}
 
               {/* Actions */}
-              <div className="px-4 py-3 border-t border-farm-dark/5 flex items-center justify-between">
+              {!preview && !order.locked && <div className="px-4 py-3 border-t border-farm-dark/5 flex items-center justify-between">
                 {order.status !== "fulfilled" && order.status !== "cancelled" ? (
                   <FulfillButton orderId={order.id} currentStatus={order.status} />
                 ) : (
@@ -449,7 +466,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
                   <EditOrderLink href={`/admin/orders/${date}/${order.id}/edit`} />
                   <DeleteOrderButton orderId={order.id} restaurantName={order.restaurant?.name ?? "this"} />
                 </div>
-              </div>
+              </div>}
 
               {/* Activity timeline — who placed/edited/shorted/fulfilled, when. */}
               {(auditByOrder.get(order.id)?.length ?? 0) > 0 && (
@@ -468,12 +485,13 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
           process. Tracks pick + shortage progress and fires the
           send-to-receiver flow (status bump + email). Screen only. */}
       <div className="print:hidden">
-        <SendToReceiverBar
+        {!preview && <SendToReceiverBar
           date={date}
+          actor={user.id}
           totalLines={totalLines}
           resolvedLines={resolvedLines}
           submittedOrderCount={submittedOrderCount}
-        />
+        />}
       </div>
     </main>
   );

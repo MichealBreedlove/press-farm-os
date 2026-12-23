@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { addDays } from "@/lib/forecasting/dates";
 import { recipe, sowings, type Balance, type PlanningData } from "@/lib/planning/plan";
 import { WEEKS } from "@/lib/planning/supply";
+import { fieldYields, repeatTarget } from "@/lib/planning/succession";
+import Succession from "./Succession";
 import { day, control, qty, unitName, weekLabel } from "./format";
 
-function Schedule({ data, row }: { data: PlanningData; row: Balance }) {
+type Source = { data: PlanningData; estimates:boolean; trials:Record<string,string> };
+function Schedule({ data, row, estimates, trials }: Source & { row: Balance }) {
   const base = recipe(row, data.crops);
   const [target, setTarget] = useState(row.supply == null ? "" : String(Math.ceil(Math.max(0, row.need - row.supply) * 100) / 100));
   const [rate, setRate] = useState(base.rate ? String(base.rate) : "");
@@ -16,6 +19,8 @@ function Schedule({ data, row }: { data: PlanningData; row: Balance }) {
   const unit = unitName(row.unit);
   const trays = base.method === "trays";
   const event = row.demand.some(d => d.eventQty > 0);
+  const repeats = useMemo(()=>repeatTarget(data,row,estimates,trials),[data,row,estimates,trials]);
+  const yields = trays ? [] : fieldYields(row,data.succession);
   const runs = first && first >= data.today && first <= addDays(data.today, 365)
     ? sowings(first, row.unit, Number(target), weeks, { ...base, days: Number(days), rate: Number(rate), harvestDays: Number(span) })
     : [];
@@ -28,6 +33,20 @@ function Schedule({ data, row }: { data: PlanningData; row: Balance }) {
         {event && "This includes an event. Repeat only if you expect the same need again. "}
         {base.note}
       </p>
+      {repeats && <div className="space-y-2 rounded-xl bg-farm-green-light p-3">
+        <h4 className="font-bold text-farm-green-dark">Repeat shortage · {repeats.weeks} consecutive weeks</h4>
+        <p>The smallest gap is {repeats.amount} {row.unit.toUpperCase()} per week across all kitchens.
+          {" "}{estimates ? "Includes estimates." : "Based on confirmed orders."} Verify delivery days and any larger gaps.</p>
+        <button type="button" className="min-h-11 rounded-xl bg-farm-green-dark px-4 font-semibold text-white"
+          onClick={()=>{setFirst(repeats.first); setTarget(String(repeats.amount)); setWeeks(repeats.weeks);}}>Try this weekly amount</button>
+      </div>}
+      {!!yields.length && <div className="rounded-xl border border-stone-200 p-3">
+        <h4 className="font-semibold">Measured Yountville yields</h4>
+        <p>Choose a matching variety to try its median per foot.</p>
+        {yields.map(y=><button type="button" key={y.variety} onClick={()=>setRate(String(y.perFoot))}
+          className="mt-2 block min-h-11 rounded-xl bg-farm-green-light px-3 py-2 text-left font-semibold text-farm-green-dark">
+          Use {qty(y.perFoot)} {y.unit.toUpperCase()} · {y.variety || "Variety unrecorded"} · {y.size} · {y.plantings} finished plantings</button>)}
+      </div>}
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className="min-w-0">Additional {unit} per week
           <input type="number" min="0" step="any" inputMode="decimal" className={control} placeholder="Enter extra needed" value={target} onChange={e => setTarget(e.target.value)} />
@@ -53,7 +72,11 @@ function Schedule({ data, row }: { data: PlanningData; row: Balance }) {
       <div aria-live="polite" className="rounded-xl bg-stone-50 p-4">
         {!runs.length ? <p>{target === "0" ? "No additional planting indicated for this amount." : "Enter positive quantities, whole days and a harvest date in the next year to see sow dates."}</p> : <>
           <h3 className="font-bold text-farm-green-dark">Estimated schedule · {runs.length} {runs.length === 1 ? "sowing" : "sowings"}</h3>
-          {runs[0].sow < data.today && <p className="mt-2 font-semibold text-amber-900">Too late to sow for the first date. Check standing crops or discuss a substitute with the kitchen.</p>}
+          {runs[0].sow < data.today && <>
+            <p className="mt-2 font-semibold text-amber-900">Too late to sow for the first date. Check standing crops or discuss a substitute with the kitchen.</p>
+            {Number(days)<=365 && <button type="button" className="min-h-11 font-semibold text-farm-green-dark underline"
+              onClick={()=>setFirst(addDays(data.today,Number(days)))}>Try sowing today for harvest {day(addDays(data.today,Number(days)))}</button>}
+          </>}
           <ol className="mt-2 divide-y divide-stone-200">{runs.map(r => (
             <li key={r.sow} className="flex flex-wrap justify-between gap-1 py-3">
               <div><b>{r.sow < data.today ? "Missed " : "Sow "}<time dateTime={r.sow}>{day(r.sow)}, {r.sow.slice(0,4)}</time></b><p>For harvest {day(r.harvest)}</p></div>
@@ -63,12 +86,16 @@ function Schedule({ data, row }: { data: PlanningData; row: Balance }) {
           <p className="text-stone-600">Rounded up per sowing. Check field space, season and other pack sizes before adding a planting.</p>
         </>}
       </div>
+      {!!runs.length && runs[0].sow >= data.today &&
+        <Succession key={[row.id,target,rate,days,span,weeks,first].join("/")} data={data} row={row} runs={runs}
+          trays={trays} duration={Number(span)} weeks={weeks} target={Number(target)} rate={Number(rate)}
+          estimates={estimates} trial={Object.values(trials).some(Boolean)}/>}
       <Link href={trays ? "/admin/microgreens" : "/admin/crop-plan"} className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline">Review {trays ? "microgreens" : "the planting calendar"} →</Link>
     </section>
   );
 }
 
-export default function SowPanel({ data, options, initial }: { data: PlanningData; options: Balance[]; initial: string }) {
+export default function SowPanel({ data, options, initial, estimates, trials }: Source & { options: Balance[]; initial: string }) {
   const [selection, setSelection] = useState(initial);
   const row = options.find(r => r.id === selection) ?? options[0];
   return (
@@ -81,7 +108,7 @@ export default function SowPanel({ data, options, initial }: { data: PlanningDat
             {options.map(r => <option key={r.id} value={r.id}>{r.item.name} · {unitName(r.unit)}</option>)}
           </select>
         </label>
-        <Schedule key={row.id} data={data} row={row} />
+        <Schedule key={row.id} data={data} row={row} estimates={estimates} trials={trials} />
       </> : <p>No demand for this selection. Choose another week or include estimates.</p>}
     </div>
   );

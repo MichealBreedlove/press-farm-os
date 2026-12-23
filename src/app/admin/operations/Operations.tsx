@@ -101,11 +101,15 @@ export default function Operations(props: Props) {
             </button>)}
           </div>
         </section>
+        <nav aria-label="More farm tools" className="grid gap-2 sm:grid-cols-2">
+          <Link href="/admin/reports/operations" prefetch={false} className="flex items-center justify-between min-h-12 rounded-xl border border-stone-200 bg-white px-4 py-3 text-farm-green-dark font-semibold">Reports and activity<ArrowRight size={16} aria-hidden /></Link>
+          <Link href="/practice?lang=en" prefetch={false} className="flex items-center justify-between min-h-12 rounded-xl border border-stone-200 bg-white px-4 py-3 text-farm-green-dark font-semibold">Practice a delivery<ArrowRight size={16} aria-hidden /></Link>
+        </nav>
         <OutlookPanel today={today} site={site} weather={weather} />
       </>}
       {panel === "Crew" && (crew ? <CrewPanel data={crew} site={site} preview={preview} onChange={setCrew} /> : <Missing name="Crew" />)}
       {panel === "Stock" && (inventory ? <InventoryPanel data={inventory} site={site} preview={preview} onChange={setInventory} /> : <Missing name="Stock" />)}
-      {panel === "Places" && (places ? <PlacesPanel data={places} site={site} today={today} /> : <Missing name="Growing area" />)}
+      {panel === "Places" && (places ? <PlacesPanel data={places} site={site} today={today} crew={crew} /> : <Missing name="Growing area" />)}
       {panel === "Costs" && (costs ? <CostsPanel data={costs} preview={preview} onChange={setCosts} /> : <Missing name="Cost" />)}
     </div>
   </main>;

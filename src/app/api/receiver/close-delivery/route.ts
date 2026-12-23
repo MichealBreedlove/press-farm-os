@@ -51,7 +51,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "closed_by_name too long (max 100)" }, { status: 400 });
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user?.id);
 
   // Receivers may only close deliveries inside the dashboard's ±7-day
   // window — service-role client below bypasses RLS, so without this any

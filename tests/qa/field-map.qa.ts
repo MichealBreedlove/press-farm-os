@@ -1,0 +1,50 @@
+import { expect, test } from "@playwright/test";
+
+for (const width of [320,1200]) {
+  test("field details and manager-only sowing draft at "+width,async ({page})=>{
+    page.setDefaultTimeout(8000);
+    await page.setViewportSize({width,height:800});
+    const writes:string[] = [];
+    page.on("request",r=>{if (r.method()!=="GET") writes.push(r.method());});
+    const button = (name:string | RegExp)=>page.getByRole("button",{name,exact:typeof name==="string"});
+    const fit = async ()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.goto("/tests/qa/?operations");
+    await button("Places").click();
+    await expect(page.getByText("Quadrant 2")).toBeVisible();
+    await button(/Row 3.*Carrots/).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Check irrigation");
+    await expect(dialog).toContainText("4 lb");
+    await expect(dialog).toContainText("Alex");
+    expect(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await button(/Shelf A/).click();
+    await expect(dialog).toContainText("T-104");
+    await button("Close").click();
+    await button(/Herb box/).click();
+    await expect(dialog).toContainText("Greek basil");
+    await button("Close").click();
+    await button("List").click();
+    await expect(page.getByText("Open crop plan")).toBeVisible();
+    await fit();
+    await page.goto("/tests/qa/?planning");
+    const row = page.getByRole("article").filter({hasText:"2 short"});
+    await row.getByText("Plan a sowing").click();
+    await expect(button("Approve draft for download")).toHaveCount(0);
+    await button(/Try sowing today/).click();
+    await page.getByLabel("Repeat this target for").selectOption("4");
+    const capacity = page.getByLabel("Available row feet for the entire plan");
+    await capacity.fill("2");
+    await expect(page.getByText(/more ft for this sowing/)).toBeVisible();
+    await expect(button("Approve draft for download")).toHaveCount(0);
+    await capacity.fill("4");
+    await button("Approve draft for download").click();
+    const download = page.getByRole("link",{name:"Download sowing draft"});
+    await expect(download).toHaveAttribute("download","sowing-2026-12-21.txt");
+    await fit();
+    await page.getByLabel("Days from sowing to harvest").fill("20");
+    await expect(download).toHaveCount(0);
+    expect(writes).toEqual([]);
+  });
+}

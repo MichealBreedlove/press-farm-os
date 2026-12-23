@@ -231,7 +231,8 @@ export default function Planning({ data }: { data: PlanningData }) {
         </details>
       </>}
       {tab === "Harvest" && <HarvestPanel data={data} />}
-      {tab === "Sowing" && <SowPanel key={[week,estimate,selection,Object.values(trials).some(Boolean)].join("-")} initial={selection} data={data} options={rows.filter(r => r.need > 0 && !r.item.is_archived)} />}
+      {tab === "Sowing" && <SowPanel key={[week,estimate,selection,JSON.stringify(trials)].join("-")} initial={selection} data={data}
+        estimates={estimate} trials={trials} options={rows.filter(r => r.need > 0 && !r.item.is_archived)} />}
       {tab === "Value" && (data.value ? <ValuePanel report={data.value} names={Object.fromEntries(data.items.map(i => [i.id,i.name]))} />
         : <p role="alert">Financial records could not load. Refresh before using the totals.</p>)}
     </main>

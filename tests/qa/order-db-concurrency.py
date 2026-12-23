@@ -30,6 +30,8 @@ def uid():
 psql(file="tests/qa/order-db-fixture.sql")
 psql(file="supabase/migrations/123_atomic_kitchen_submissions.sql")
 psql(file="supabase/migrations/124_restrict_submission_grants.sql")
+psql(file="tests/qa/field-db-fixture.sql")
+psql(file="supabase/migrations/126_field_progress.sql")
 chef_a, chef_b, chef_u, outsider = [uid() for _ in range(4)]
 press, under = uid(), uid()
 tomato, basil, mint, under_tomato = [uid() for _ in range(4)]
@@ -102,3 +104,107 @@ submission(chef_a,press,[(tomato,99)],"closed",error="ORDERING_CLOSED")
 assert float(qty(a["order_id"],tomato))==10
 print("PASS: retry after cutoff succeeds without mutation; new orders rejected")
 print("All 5 database scenarios passed (disposable Postgres, synthetic membership and RLS)")
+
+# Exercise actual triggers against the same two chefs, rather than setting
+# expected trigger outputs in a mock client.
+manager, hand, disabled = uid(),uid(),uid()
+psql(f"INSERT INTO profiles VALUES ('{manager}','admin',true),('{hand}','harvester',true),('{disabled}','admin',false); UPDATE delivery_dates SET ordering_open=true;")
+def field_line(item, bonus=False):
+    table, column, condition = ("delivery_items","quantity","id") if bonus else ("order_items","quantity_requested","availability_item_id")
+    return json.loads(psql(f"SELECT json_build_object('id',id,'qty',{column},'version',field_version,'bonus',{'true' if bonus else 'false'}) FROM {table} WHERE {condition}='{item}';"))
+def tap(lines,stage="pick",checked=True,actor=manager,token=None,error=None,role="service_role",date=day):
+    data = lit(json.dumps(lines))
+    sql = f"SET ROLE {role}; SELECT apply_field_change('{actor}','{date}','{token or uid()}','{stage}',{str(checked).lower()},{data}::jsonb);"
+    result=psql(sql,error=error)
+    if not error:
+        return json.loads(result)
+mint0=field_line(mint)
+tap([mint0],actor=disabled,error="FIELD_FORBIDDEN")
+tap([mint0],date="2099-01-06",error="FIELD_CHANGED")
+tap([mint0],role="authenticated",error="permission denied")
+tap([mint0],role="anon",error="permission denied")
+token=uid()
+out=parallel(lambda:tap([mint0],actor=hand,token=token),lambda:tap([mint0],actor=hand,token=token))
+assert sorted([e["replayed"] for e in out])==[False,True]
+assert field_line(mint)["version"]==token
+assert psql(f"SELECT count(*) FROM field_activity WHERE actor_id='{hand}' AND changes ? 'picked_at'")=="1"
+tap([mint0],checked=False,actor=hand,token=token,error="FIELD_CHANGED")
+tap([field_line(mint)],stage="pack",actor=hand,error="FIELD_FORBIDDEN")
+print("PASS: offline replay, version, role, date, identity and single audit event")
+submission(chef_a,press,[(mint,2)],"extra-1")
+submission(chef_b,press,[(mint,3)],"extra-2")
+assert psql(f"SELECT quantity_requested=8 AND pick_credit=3 AND picked_at IS NULL FROM order_items WHERE availability_item_id='{mint}'")=="t"
+old=field_line(mint)
+psql(f"SET ROLE service_role; INSERT INTO planting_harvests (id,order_item_id,source,quantity,unit) VALUES ('{uid()}','{mint0['id']}','pick',3,'lbs');")
+assert psql("SELECT count(*) FROM planting_harvests")=="0"
+tap([old],actor=hand)
+psql(f"SET ROLE service_role; INSERT INTO planting_harvests (id,order_item_id,source,quantity,unit) VALUES ('{uid()}','{mint0['id']}','pick',8,'lbs');")
+tap([field_line(mint)],actor=hand,checked=False)
+assert psql("SELECT quantity=3 AND field_estimate FROM planting_harvests")=="t"
+tap([field_line(mint)],actor=hand)
+assert psql("SELECT quantity=8 AND field_estimate FROM planting_harvests")=="t"
+psql("SET ROLE service_role; UPDATE planting_harvests SET quantity=4, notes=NULL")
+submission(chef_b,press,[(mint,3)],"extra-3")
+assert psql(f"SELECT quantity_requested=11 AND pick_credit=8 AND picked_at IS NULL FROM order_items WHERE availability_item_id='{mint}'")=="t"
+tap([old,field_line(under_tomato)],error="FIELD_CHANGED")
+assert not field_line(under_tomato)["version"]==token
+assert psql(f"SELECT picked_at IS NULL FROM order_items WHERE availability_item_id='{under_tomato}'")=="t"
+revision=psql("SELECT last_edited_at FROM orders WHERE id="+lit(a["order_id"]))
+submission(chef_a,press,[(mint,1)],"replace",edit=a["order_id"],revision=revision,error="HARVEST_STARTED")
+assert float(qty(a["order_id"],tomato))==10
+print("PASS: additions expose remaining quantity, stale batch rolls back, chef replacement protects picked lines")
+delivery, bonus = uid(),uid()
+psql(f"INSERT INTO deliveries VALUES ('{delivery}','{press}','{day}','logged',NULL); INSERT INTO delivery_items VALUES ('{bonus}','{delivery}','{tomato}',4,'lbs',true,NULL,NULL,NULL,NULL);")
+psql(f"UPDATE order_items SET is_shorted=true,quantity_fulfilled=0 WHERE availability_item_id='{basil}'")
+tap([field_line(basil)],error="FIELD_CHANGED")
+tap([field_line(basil)],stage="pack",error="FIELD_CHANGED")
+psql(f"UPDATE order_items SET replacement_label='Alternative',replacement_quantity=2 WHERE availability_item_id='{basil}'")
+tap([field_line(mint)])
+assert psql("SELECT quantity=4 AND NOT field_estimate FROM planting_harvests")=="t"
+tap([field_line(mint)],checked=False)
+assert psql("SELECT quantity FROM planting_harvests")=="4"
+psql("UPDATE planting_harvests SET quantity=2,notes='Measured at harvest.'")
+print("PASS: delayed estimate insert, supplemental undo and blank-note manager correction")
+tap([field_line(mint)])
+assert psql("SELECT quantity FROM planting_harvests")=="2"
+def load_pack():
+    return [field_line(mint),field_line(basil),field_line(bonus,True)]
+tap(load_pack(),stage="drop",error="FIELD_CHANGED")
+tap(load_pack(),stage="pack")
+tap([field_line(mint)],checked=False,error="FIELD_CHANGED")
+tap(load_pack(),stage="drop")
+psql(f"UPDATE order_items SET size_label='large' WHERE id='{mint0['id']}'",error="HARVEST_STARTED")
+tap(load_pack(),stage="pack",checked=False,error="FIELD_CHANGED")
+tap(load_pack(),stage="drop",checked=False)
+tap(load_pack(),stage="drop")
+psql(f"UPDATE delivery_items SET received_at=now() WHERE id='{bonus}'")
+tap(load_pack(),stage="drop",checked=False,error="FIELD_CHANGED")
+psql("UPDATE deliveries SET status='finalized',closed_at=now()")
+tap([field_line(tomato)],error="FIELD_CHANGED")
+tap([field_line(under_tomato)])
+print("PASS: independent packing and delivery, shortage, substitution, extra, measured pick, receipt and signed kitchen locks")
+psql(f"""SET ROLE service_role; SET request.headers='{{"x-pf-actor":"{manager}"}}';
+INSERT INTO farm_settings VALUES ('{uid()}','ops_stock_v1_sample','{{"secret":"omit"}}'),('{uid()}','misc','{{}}');
+INSERT INTO farm_tasks VALUES ('{uid()}','open');""")
+assert psql(f"SELECT count(*) FROM field_activity WHERE actor_id='{manager}' AND entity IN ('farm_tasks','farm_settings') AND NOT changes::text LIKE '%secret%'")=="2"
+assert psql(f"SELECT count(*)>0 FROM field_activity WHERE actor_id='{chef_b}' AND changes ? 'quantity_requested'")=="t"
+psql("SET ROLE authenticated; SELECT * FROM field_activity",error="permission denied")
+psql("SET ROLE service_role; DELETE FROM field_activity",error="permission denied")
+print("PASS: actor IDs, stock redaction and restricted history access")
+# Read back a real custom-format dump into a fresh database in the same CI service.
+# The image's client tools always match the service's PostgreSQL major version.
+if os.environ.get("GITHUB_ACTIONS") == "true":
+    containers=subprocess.check_output(["docker","ps","--filter","ancestor=postgres:17","--format","{{.ID}}"],text=True).splitlines()
+    assert len(containers)==1
+    def pgtool(*args, data=None):
+        return subprocess.run(["docker","exec","-i",containers[0],*args],input=data,capture_output=True,check=True,timeout=30).stdout
+    archive=pgtool("pg_dump","-U","postgres","-Fc","pressfarm_qa")
+    pgtool("createdb","-U","postgres","field_restore_qa")
+    pgtool("pg_restore","-U","postgres","--exit-on-error","-d","field_restore_qa",data=archive)
+    query="""SELECT jsonb_build_array((SELECT jsonb_agg(x ORDER BY id) FROM orders x),
+      (SELECT jsonb_agg(x ORDER BY id) FROM order_items x),(SELECT jsonb_agg(x ORDER BY id) FROM field_activity x),
+      (SELECT jsonb_agg(x ORDER BY token) FROM field_receipts x),(SELECT jsonb_agg(x ORDER BY id) FROM delivery_items x),
+      (SELECT jsonb_agg(x ORDER BY id) FROM farm_settings x),(SELECT jsonb_agg(x ORDER BY id) FROM planting_harvests x),
+      (SELECT jsonb_agg(x ORDER BY id) FROM deliveries x),(SELECT jsonb_agg(x ORDER BY id) FROM farm_tasks x));"""
+    assert pgtool("psql","-U","postgres","-XqAt","-d","field_restore_qa","-c",query).decode().strip()==psql(query)
+    print("PASS: restored the synthetic database and compared orders, progress, receipts, activity, work, stock, yields and deliveries")

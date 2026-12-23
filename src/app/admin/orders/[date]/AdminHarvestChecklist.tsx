@@ -1,55 +1,54 @@
 "use client";
-
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { HarvestGrid, type HarvestGridSources } from "./HarvestGrid";
-import { announcePickChange, subscribePickChanges } from "./pick-events";
-import { harvestEditableIds, harvestRowKey, type HarvestGridCategory, type HarvestGridContainer, type HarvestGridRow } from "@/lib/harvest";
+import { FieldSync, useFieldSheet } from "@/app/harvest/FieldSync";
+import { KitchenHandoff } from "./KitchenHandoff";
+import { submitChange, type Change } from "@/lib/field/change";
+import { applyToParcels, type Handoff, type Parcel } from "@/lib/field/handoffs";
+import type { HarvestGridCategory, HarvestGridContainer } from "@/lib/harvest";
 
 type Props = {
-  date: string;
-  restaurants: { id: string; name: string }[];
-  categories: HarvestGridCategory[];
-  containers: HarvestGridContainer[];
-  sources?: HarvestGridSources;
-  lineOrders: Record<string, string>;
+  date:string; actor:string; revision:string; preview:boolean; handoffs:Handoff[];
+  restaurants:{id:string;name:string}[]; categories:HarvestGridCategory[];
+  containers:HarvestGridContainer[]; sources?:HarvestGridSources; lineOrders:Record<string,string>;
 };
 
-export function AdminHarvestChecklist({ date, restaurants, categories, containers, sources, lineOrders }: Props) {
+export function AdminHarvestChecklist({date,actor,revision,preview,handoffs,restaurants,categories,containers,sources,lineOrders}:Props) {
   const router = useRouter();
-  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
-  const [busy, setBusy] = useState<string | null>(null);
+  const sheet = useFieldSheet({date,actor,revision,preview,categories,lineOrders});
+  const [openOnly,setOpenOnly] = useState(false);
+  const [moves,setMoves] = useState<Change[]>([]);
+  const [saving,setSaving] = useState(false);
+  const [error,setError] = useState("");
   const lock = useRef(false);
-  const [error, setError] = useState<string | null>(null);
-  const [openOnly, setOpenOnly] = useState(false);
-  useEffect(() => { setOverrides({}); }, [categories]);
-  useEffect(() => subscribePickChanges(change => {
-    if (change.lineId) setOverrides(current => ({ ...current, [change.lineId!]: change.delta === 1 }));
-  }), []);
-  const display = categories.map(category => ({ ...category, rows: category.rows.map(row => {
-    if (!row.lineStates) return row;
-    const lineStates = row.lineStates.map(line => ({ ...line, picked: overrides[line.id] ?? line.picked }));
-    return { ...row, lineStates, resolvedLineCount: lineStates.filter(line => line.picked || line.shorted).length };
-  }) }));
-
-  async function toggle(row: HarvestGridRow, picked: boolean) {
-    if (lock.current) return;
-    const ids = harvestEditableIds(row);
-    const changed = row.lineStates?.filter(line => ids.includes(line.id) && line.picked !== picked) ?? [];
-    if (!changed.length) return;
-    lock.current = true; setBusy(harvestRowKey(row)); setError(null);
+  const current = useMemo(() => applyToParcels(handoffs,[...sheet.changes,...moves]),[handoffs,sheet.changes,moves]);
+  const locked = useMemo(() => new Set(current.flatMap(g => g.lines.filter(l => l.packed || l.received).map(l => l.id))),[current]);
+  const display = sheet.display.map(group => ({...group,rows:group.rows.map(row => ({...row,
+    lineStates:row.lineStates?.map(l => locked.has(l.id) ? {...l,editable:false} : l),
+  }))}));
+  const waiting = sheet.pending.some(c => c.date===date) || sheet.badKeys.length>0 || !sheet.online;
+  async function mark(line:Parcel,stage:"pack"|"drop") {
+    if (lock.current || waiting) return;
+    lock.current=true;
+    setSaving(true); setError("");
     try {
-      const res = await fetch("/api/harvest/picked", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date, line_ids: changed.map(line => line.id), picked }) });
-      if (!res.ok) { router.refresh(); throw new Error(); }
-      const result = await res.json();
-      if (result.updated !== changed.length) { router.refresh(); throw new Error(); }
-      for (const line of changed) announcePickChange({ orderId: lineOrders[line.id], lineId: line.id, delta: picked ? 1 : -1, shorted: false });
-    } catch { setError("Could not confirm the harvest update. Please try again."); }
-    finally { lock.current = false; setBusy(null); }
+      const {id,qty,version,bonus} = line;
+      const change:Change = {actor,date,stage,checked:!(stage==="pack"?line.packed:line.dropped),
+        token:crypto.randomUUID(),lines:[{id,qty,version,bonus}]};
+      const result = preview ? "ok" : await submitChange(change,AbortSignal.timeout(15000));
+      if (result==="ok") setMoves(old => [...old,change]);
+      else setError(result==="review" ? "The order changed. Check the latest quantities." : "Could not confirm the change. Check this kitchen again before retrying.");
+    } catch { setError("Could not confirm the change. Refresh before retrying."); }
+    finally { lock.current=false; setSaving(false); if (!preview) router.refresh(); }
   }
-
   return <>
-    {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
-    <HarvestGrid captureDate={date} restaurants={restaurants} categories={display} containers={containers} sources={sources} nothingInHarvestLabel="Not in harvest on the calendar" onToggleRow={toggle} busyRowKey={busy} openOnly={openOnly} onOpenOnlyChange={setOpenOnly} />
+    <FieldSync sheet={sheet}/>
+    {display.length>0 && <HarvestGrid captureDate={preview || waiting ? undefined : date} restaurants={restaurants}
+      categories={display} containers={containers} sources={sources} nothingInHarvestLabel="Not in harvest on the calendar"
+      onToggleRow={sheet.toggle} busyRowKey={saving ? "packing" : null} openOnly={openOnly} onOpenOnlyChange={setOpenOnly}/>}
+    {waiting && <p className="text-sm text-amber-950">Connect and sync your checks before packing.</p>}
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    <KitchenHandoff groups={current} blocked={waiting || saving} mark={mark}/>
   </>;
 }

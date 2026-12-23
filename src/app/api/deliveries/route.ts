@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const month = searchParams.get("month"); // e.g. "2026-04"
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user?.id);
   let query = admin
     .from("deliveries")
     .select(`
@@ -116,7 +116,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user?.id);
 
   const response = await withDeliveryWrite(admin, delivery_date, async () => {
     // Upsert delivery record
@@ -277,7 +277,7 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user?.id);
 
   // Compute "before" stats for the response so the UI can confirm what
   // was nuked. Cheap aggregate, runs against the same scope as the

@@ -10,11 +10,13 @@ import type { Database } from "@/types/database";
  *
  * NEVER expose this client or the service role key to the browser.
  */
-export function createAdminClient() {
+export function createAdminClient(actorId?: string) {
   return createClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     {
+      // Server-authenticated account only. Never copy an incoming request header.
+      ...(actorId ? { global: { headers: { "x-pf-actor": actorId } } } : {}),
       auth: {
         autoRefreshToken: false,
         persistSession: false,

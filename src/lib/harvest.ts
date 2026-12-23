@@ -20,7 +20,7 @@ export interface HarvestGridRow {
   /** Contributing lines already resolved — picked_at set OR shorted. */
   resolvedLineCount: number;
   /** Exact line state, so shortages and completed deliveries are never toggled accidentally. */
-  lineStates?: { id: string; restaurantId?: string; picked: boolean; shorted: boolean; editable: boolean }[];
+  lineStates?: { qty?: number; credit?: number; version?: string | null; id: string; restaurantId?: string; picked: boolean; shorted: boolean; editable: boolean }[];
 }
 
 /** Stable identity for a grid row — item × container × size × color × variety. */
@@ -57,6 +57,19 @@ export function overlayHarvestPicks(row: HarvestGridRow, overrides: Record<strin
   if (!row.lineStates) return row;
   const lineStates = row.lineStates.map(line => ({ ...line, picked: overrides[line.id] ?? line.picked }));
   return { ...row, lineStates, resolvedLineCount: lineStates.filter(line => line.picked || line.shorted).length };
+}
+
+/** Only show a remainder for comparable, open portions. A recorded shortage
+ * changes the portion to the fulfilled quantity and never creates a new pick. */
+export function harvestRemainder(row: HarvestGridRow) {
+  let picked = 0, remaining = 0;
+  for (const line of row.lineStates ?? []) {
+    if (line.shorted || !line.qty) continue;
+    const done = line.picked ? line.qty : Math.min(line.qty, Math.max(0,line.credit ?? 0));
+    picked += done;
+    if (line.editable) remaining += line.qty - done;
+  }
+  return { picked: +picked.toFixed(4), remaining: +remaining.toFixed(4) };
 }
 
 /** Search only the displayed crop/variant/location; never alter the order allocations. */
@@ -102,6 +115,10 @@ export interface HarvestOrderItem {
   color_key?: string | null;
   variety_key?: string | null;
   picked_at?: string | null;
+  received_at?: string | null;
+  packed_at?: string | null;
+  pick_credit?: number | null;
+  field_version?: string | null;
   availability_item?: {
     item?: {
       id: string;
@@ -113,6 +130,7 @@ export interface HarvestOrderItem {
 }
 
 export interface HarvestOrder {
+  locked?: boolean;
   status: string;
   restaurant?: { id: string; name: string } | null;
   order_items?: HarvestOrderItem[] | null;
@@ -237,7 +255,12 @@ export function aggregateHarvest(orders: HarvestOrder[]): HarvestAggregate {
       row.total += qty;
       if (oi.id) {
         row.lineIds.push(oi.id);
-        row.lineStates!.push({ id: oi.id, restaurantId, picked: Boolean(oi.picked_at), shorted: Boolean(oi.is_shorted), editable: order.status === "submitted" || order.status === "in_progress" });
+        row.lineStates!.push({
+          id: oi.id, restaurantId, picked: Boolean(oi.picked_at), shorted: Boolean(oi.is_shorted),
+          qty, version: oi.field_version ?? null, credit: Number(oi.pick_credit ?? 0),
+          editable: !order.locked && !oi.packed_at && !oi.received_at &&
+            (order.status === "submitted" || order.status === "in_progress"),
+        });
         if (oi.picked_at || oi.is_shorted) row.resolvedLineCount += 1;
       }
     }

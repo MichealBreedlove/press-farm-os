@@ -29,10 +29,10 @@ export async function PATCH(
   // Verify admin (full_name doubles as the audit actor snapshot below)
   const { data: profileRaw } = await (supabase as any)
     .from("profiles")
-    .select("role, full_name")
+    .select("role, full_name, is_active")
     .eq("id", user.id)
     .single();
-  if (!profileRaw || profileRaw.role !== "admin") {
+  if (!profileRaw || profileRaw.role !== "admin" || !profileRaw.is_active) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -49,7 +49,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
 
-  const adminClient = createAdminClient();
+  const adminClient = createAdminClient(user.id);
 
   // Load the order first: the fulfilled path has work to do BEFORE the
   // status flips, and every path needs delivery_date / chef_id / restaurant_id.
@@ -244,14 +244,14 @@ export async function DELETE(
 
   const { data: profileRaw } = await (supabase as any)
     .from("profiles")
-    .select("role")
+    .select("role, is_active")
     .eq("id", user.id)
     .single();
-  if (!profileRaw || profileRaw.role !== "admin") {
+  if (!profileRaw || profileRaw.role !== "admin" || !profileRaw.is_active) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const adminClient = createAdminClient();
+  const adminClient = createAdminClient(user.id);
 
   // Delete order_items first (FK constraint)
   await (adminClient.from("order_items") as any).delete().eq("order_id", orderId);

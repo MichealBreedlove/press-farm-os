@@ -3,11 +3,13 @@ import { sizeFromTarget } from "@/lib/planting-calendar/supply";
 import { planDemand, type RequestLine, type Demand } from "./demand";
 import { portion, rates, WEEKS, type Supply, type Catalog, type Micro } from "./supply";
 import type { ValueReport } from "./finance";
+import type { SuccessionData } from "./succession";
 
 export type PlanningData = {
   today: string; kitchens: Record<string, string>; items: Catalog[]; crops: Micro[]; windows: Supply[];
   forecast: Demand[]; bookings: RequestLine[]; skipped: number;
   score: ReturnType<typeof planDemand>["score"]; value: ValueReport | null;
+  succession?: SuccessionData;
 };
 export function predictions(lines: RequestLine[], today: string) {
   return {

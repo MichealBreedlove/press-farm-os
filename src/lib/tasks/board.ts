@@ -6,6 +6,7 @@ import { listTaskPeople, ownerOf } from "./people";
 import { currentStagesOnly } from "./stages";
 import type { TaskPlace } from "./location";
 import { lowestOpenStages, stageCounts } from "./stage-server";
+import { cropReference } from "./crew-day";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -42,6 +43,8 @@ export interface BoardTask {
   is_microgreen: boolean;
   /** Linked crop / item name, when the task has one. */
   subject: string | null;
+  /** A catalog reference, never an order quantity or a work instruction. */
+  crop?: { photo: string | null; unit: string | null };
 }
 
 export interface TaskBoard {
@@ -101,11 +104,12 @@ export async function loadTaskBoard(
 
   const none = Promise.resolve({ data: [] as any[] });
   const [{ data: items }, { data: crops }, { data: people }] = await Promise.all([
-    itemIds.length ? admin.from("items").select("id, name").in("id", itemIds) : none,
+    itemIds.length ? admin.from("items").select("id, name, unit_type, image_url").eq("farm_id", farmId).in("id", itemIds) : none,
     cropIds.length ? admin.from("microgreen_crops").select("id, name").in("id", cropIds) : none,
     personIds.length ? admin.from("profiles").select("id, full_name").in("id", personIds) : none,
   ]);
   const itemName = new Map<string, string>((items ?? []).map((r: any) => [r.id, r.name]));
+  const references = new Map((items ?? []).map((item) => [item.id, cropReference(item)] as const));
   const cropName = new Map<string, string>((crops ?? []).map((r: any) => [r.id, r.name]));
   const personName = new Map<string, string>(
     (people ?? []).filter((r: any) => r.full_name).map((r: any) => [r.id, r.full_name]),
@@ -138,6 +142,7 @@ export async function loadTaskBoard(
     is_microgreen: isMicrogreenTask(t),
     assignee_ids: ids,
     assignee_names: ids.map((id) => assigneeName.get(id) as string),
+    crop: t.item_id && !t.microgreen_crop_id ? references.get(t.item_id) : undefined,
     subject:
       (t.microgreen_crop_id && cropName.get(t.microgreen_crop_id)) ||
       (t.item_id && itemName.get(t.item_id)) ||

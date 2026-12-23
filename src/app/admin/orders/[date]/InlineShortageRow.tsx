@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { announcePickChange, subscribePickChanges } from "./pick-events";
 import { AlertTriangle, Check, X, Repeat } from "lucide-react";
 import { formatQty } from "@/lib/utils";
 import { UNIT_LABELS } from "@/lib/constants";
@@ -31,6 +30,7 @@ interface OrderItemForRow {
   shortageReason: string | null;
   /** ISO timestamp when admin marked the line picked; null = not yet. */
   pickedAt?: string | null;
+  packed?: boolean;
   /** Substitution — what was sent in place of this shorted line, if any. */
   replacementItemId?: string | null;
   replacementLabel?: string | null;
@@ -101,11 +101,16 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
   // Optimistic local state for the pick checkbox so the tap feels
   // instant while the API round-trip happens. Reverts on error.
   const [pickedLocal, setPickedLocal] = useState<boolean>(Boolean(orderItem.pickedAt));
-  const [pickToggling, setPickToggling] = useState(false);
+  const canPick = canEdit && !orderItem.packed && !orderItem.isShorted;
   useEffect(() => { setPickedLocal(Boolean(orderItem.pickedAt)); }, [orderItem.pickedAt]);
-  useEffect(() => subscribePickChanges(change => {
-    if (change.lineId === orderItem.id) setPickedLocal(change.delta === 1);
-  }), [orderItem.id]);
+  useEffect(() => {
+    function reflect(e:Event) {
+      const picked = (e as CustomEvent<Record<string,boolean>>).detail[orderItem.id];
+      if (typeof picked === "boolean") setPickedLocal(picked);
+    }
+    window.addEventListener("pf:display-checks",reflect);
+    return () => window.removeEventListener("pf:display-checks",reflect);
+  },[orderItem.id]);
 
   const isShorted = orderItem.isShorted;
   const isPicked = pickedLocal;
@@ -114,28 +119,9 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
    * Toggle the picked_at timestamp. Stops event bubbling so tapping the
    * checkbox doesn't also expand the shortage editor.
    */
-  async function togglePicked(e: React.MouseEvent) {
+  function togglePicked(e: React.MouseEvent) {
     e.stopPropagation();
-    if (!canEdit || pickToggling) return;
-    const next = !isPicked;
-    setPickedLocal(next);
-    setPickToggling(true);
-    try {
-      const res = await fetch(`/api/orders/${orderId}/picked`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ order_item_id: orderItem.id, picked: next }),
-      });
-      if (!res.ok) throw new Error("Failed to update");
-      // No router.refresh(): the tick is saved and shown already, and the
-      // counters follow through pick-events.ts. Reloading the whole page per
-      // tick took 7–9 s in the field and could blank the page.
-      announcePickChange({ orderId, lineId: orderItem.id, delta: next ? 1 : -1, shorted: Boolean(isShorted) });
-    } catch {
-      setPickedLocal(!next);
-    } finally {
-      setPickToggling(false);
-    }
+    if (canPick) window.dispatchEvent(new CustomEvent("pf:pick-line",{detail:orderItem.id}));
   }
 
   async function saveShortage(opts: { fulfilled: number; reason: string }) {
@@ -276,10 +262,11 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
           role="checkbox"
           aria-checked={isPicked}
           aria-label={isPicked ? "Mark as not picked" : "Mark as picked"}
-          tabIndex={canEdit ? 0 : -1}
-          onClick={canEdit ? togglePicked : undefined}
+          aria-disabled={!canPick}
+          tabIndex={canPick ? 0 : -1}
+          onClick={togglePicked}
           onKeyDown={(e) => {
-            if (canEdit && (e.key === " " || e.key === "Enter")) {
+            if (canPick && (e.key === " " || e.key === "Enter")) {
               e.preventDefault();
               togglePicked(e as unknown as React.MouseEvent);
             }
@@ -290,7 +277,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
               : canEdit
                 ? "bg-white border-farm-dark/25 hover:border-farm-green"
                 : "bg-farm-cream/40 border-farm-dark/15"
-          } ${pickToggling ? "opacity-60" : ""} ${canEdit ? "cursor-pointer" : "cursor-default"}`}
+          } ${canPick ? "cursor-pointer" : "cursor-default"}`}
         >
           {isPicked && (
             <svg

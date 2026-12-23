@@ -12,7 +12,7 @@ export async function POST(_req: Request, ctx: RouteCtx) {
   if (!auth.ok) return auth.res;
   const { id } = await ctx.params;
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.userId);
   const { error } = await admin
     .from("farm_tasks")
     .update({ status: "cancelled" })

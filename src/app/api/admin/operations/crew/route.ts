@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   if (typeof body?.review !== "string" || !body.review || body.review.length > 5000 ||
       typeof body.personId !== "string" || !body.personId) return fail("Review the task and choose a crew member.");
 
-  const db = createAdminClient();
+  const db = createAdminClient(auth.user?.id);
   const conflict = () => fail("This work has changed or is already assigned. Refresh and check Tasks.", 409);
   try {
     const farm = await db.from("farms").select("id").single();

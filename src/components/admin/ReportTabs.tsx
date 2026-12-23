@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-export type ReportTab = "overview" | "executive" | "income" | "yoy" | "items" | "crops" | "production-value";
+export type ReportTab = "overview" | "operations" | "executive" | "income" | "yoy" | "items" | "crops" | "production-value";
 
 export const REPORT_TABS: { key: ReportTab; label: string; href: string }[] = [
   { key: "overview", label: "Overview", href: "/admin/reports" },
+  { key: "operations", label: "Operations", href: "/admin/reports/operations" },
   { key: "executive", label: "Executive", href: "/admin/reports/executive" },
   { key: "income", label: "Income", href: "/admin/reports/income" },
   { key: "yoy", label: "Year over Year", href: "/admin/reports/yoy" },

@@ -34,7 +34,7 @@ export async function POST(_req: Request, ctx: RouteCtx) {
   if (!auth.ok) return auth.res;
   const { id } = await ctx.params;
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.userId);
   // Microgreen tasks are the farm owner's alone — farm hands can't touch them.
   if (auth.role !== "admin") {
     const { data: existing } = await admin

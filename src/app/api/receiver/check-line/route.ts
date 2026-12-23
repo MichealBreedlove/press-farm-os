@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   if (typeof received !== "boolean") return NextResponse.json({ error: "received must be a boolean" }, { status: 400 });
 
   const table = kind === "order_item" ? "order_items" : "delivery_items";
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user?.id);
   const parentSelect = kind === "order_item"
     ? "id, order:orders(delivery_date,restaurant_id)"
     : "id, delivery:deliveries(delivery_date,restaurant_id,status,closed_at)";

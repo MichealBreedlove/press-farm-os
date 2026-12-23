@@ -27,10 +27,10 @@ export async function PATCH(
   // Verify admin (full_name doubles as the audit actor snapshot below)
   const { data: profileRaw } = await (supabase as any)
     .from("profiles")
-    .select("role, full_name")
+    .select("role, full_name, is_active")
     .eq("id", user.id)
     .single();
-  if (!profileRaw || profileRaw.role !== "admin") {
+  if (!profileRaw || profileRaw.role !== "admin" || !profileRaw.is_active) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -71,7 +71,7 @@ export async function PATCH(
     return NextResponse.json({ error: 'Invalid shortage item data' }, { status: 400 });
   }
 
-  const adminClient = createAdminClient();
+  const adminClient = createAdminClient(user.id);
 
   // Verify the order exists, fetch order_items to compare quantities
   const { data: order, error: orderError } = await (adminClient.from("orders") as any)
@@ -86,6 +86,10 @@ export async function PATCH(
   const itemQtyMap = new Map<string, number>(
     (order.order_items ?? []).map((oi: any) => [oi.id, oi.quantity_requested])
   );
+
+  if (items.some(i => !itemQtyMap.has(i.order_item_id))) {
+    return NextResponse.json({ error: "A line changed. Review this order before saving." },{status:409});
+  }
 
   // Track per-line outcome (marked vs cleared) for the audit trail below.
   const lineOutcome = new Map<string, { cleared: boolean; reason: string | null; replacementLabel: string | null }>();
@@ -129,6 +133,8 @@ export async function PATCH(
 
   const firstError = updates.find((r) => r.error);
   if (firstError?.error) {
+    if (firstError.error.message?.includes("HARVEST_STARTED"))
+      return NextResponse.json({error:"This delivery has already arrived. Review it with receiving."},{status:409});
     console.error("Shortage update error:", firstError.error);
     return NextResponse.json({ error: "Failed to update shortage info" }, { status: 500 });
   }

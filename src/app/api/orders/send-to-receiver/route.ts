@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "date required (YYYY-MM-DD)" }, { status: 400 });
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user?.id);
 
   // Auto-create delivery_items FIRST so the financial reports light up
   // without anyone visiting the legacy /admin/deliveries log page. If this
