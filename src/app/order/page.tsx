@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDeliveryDate, minOrderableDatePacific, closesTodayPacific, ORDER_CUTOFF_LABEL } from "@/lib/utils";
-import { EVENT_MENU_KEY_PREFIX, UNIT_LABELS } from "@/lib/constants";
+import { UNIT_LABELS } from "@/lib/constants";
 import { OrderForm } from "@/components/order/OrderForm";
 import { DeliveryWeatherBanner } from "@/components/shared/DeliveryWeatherBanner";
 import { GreenhouseReadyBanner } from "@/components/shared/GreenhouseReadyBanner";
@@ -15,9 +15,7 @@ import { fetchAvailabilityWithRollover, materializeRollover, visibleChefAvailabi
 import { getReadyMicrogreens } from "@/lib/microgreens/getReadyToHarvest";
 import { PlanterBedsBanner } from "@/components/shared/PlanterBedsBanner";
 import { getPlanterBedsForOrder } from "@/lib/planter-beds/server";
-import { buildOrderKey } from "@/lib/order-keys";
-import { enumerateCells } from "@/lib/order/lines";
-import { resolveUnits } from "@/lib/order-availability";
+import { placeChefLines } from "@/lib/order/chef-draft";
 import type { AvailabilityItemWithItem } from "@/types";
 
 /**
@@ -96,38 +94,20 @@ export default async function OrderPage({
   // order must land on the NEXT harvest day, not a still-open same-day date.
   const minOrderable = minOrderableDatePacific();
 
-  // If editing, fetch the existing order to get its delivery date and quantities.
-  // We also pull unit_type/size_label/color_key so the hydrated quantity keys
-  // match what OrderForm.enumerateKeys() will produce — without those, a chef
-  // who ordered "5 sm + 3 lg" would see all 8 fall onto a single bare-id key
-  // and the multi-unit/size selection state would silently reset.
-  let initialQuantities: Record<string, number> = {};
-  let initialColors: Record<string, string[]> = {};
-  let initialVarieties: Record<string, string[]> = {};
-  let initialEventChecked: Record<string, boolean> = {};
-  let initialSplitOpen: Record<string, boolean> = {};
-  let initialItemNotes: Record<string, string> = {};
+  // Hold the original units until we know exactly which cells are offered.
   let initialNotes = "";
   let targetDate: string | null = null;
   let editingOrderRevision: string | null = null;
-  // Every hydrated line's quantity key + a human label, so that once this
-  // date's availability is known we can name the lines the form can't place
-  // (and would therefore drop on a replace-save).
-  const hydratedLines: { key: string; label: string }[] = [];
+  const editLines: Parameters<typeof placeChefLines>[0] = [];
 
   if (editOrderId) {
-    // available_units is part of the join on purpose: the form decides
-    // "multi-unit" from resolveUnits(item, available_units), so hydration
-    // must too, or a "sm,lg" item overridden to "lg" hydrates under
-    // id__unit:lg while the form only renders the bare id — the quantity is
-    // invisible and lost on save.
     const { data: existingOrder } = await supabase
       .from("orders")
       .select(`
         id, delivery_date, freeform_notes, status, last_edited_at, submitted_at,
         order_items(
           quantity_requested, unit_type, size_label, color_key, variety_key, menu_section, notes,
-          availability_items(id, status, available_units, item:items(name, unit_type))
+          availability_items(id, item:items(name))
         )
       `)
       .eq("id", editOrderId)
@@ -138,63 +118,21 @@ export default async function OrderPage({
       targetDate = existingOrder.delivery_date;
       editingOrderRevision = existingOrder.last_edited_at ?? existingOrder.submitted_at ?? null;
       initialNotes = existingOrder.freeform_notes ?? "";
-      // Pre-pass: an item with BOTH regular and events lines hydrates as a
-      // SPLIT (events lines under prefixed event-portion keys); an item with
-      // ONLY events lines hydrates as the whole-item "For an event" checkmark.
-      const aiIdsWithRegular = new Set<string>();
-      for (const oi of existingOrder.order_items ?? []) {
-        const aiId = oi.availability_items?.id;
-        if (aiId && oi.menu_section !== "events") aiIdsWithRegular.add(aiId);
-      }
       for (const oi of existingOrder.order_items ?? []) {
         const ai = oi.availability_items;
-        const aiId = ai?.id;
-        if (!aiId) continue;
-        const hasMultiUnits = resolveUnits(
-          { unit_type: String(ai.item?.unit_type ?? "") },
-          ai.available_units,
-        ).length > 1;
-        const persistedUnit: string | null = oi.unit_type ?? null;
-        const persistedSize: string | null = oi.size_label ?? null;
-
-        // Mirror the key shapes OrderForm.enumerateKeys() yields so the
-        // hydrated quantities land on the same keys the form computes.
-        let key = buildOrderKey(aiId, {
-          unit: persistedUnit,
-          size: persistedSize,
-          hasMultiUnits,
+        const unit = oi.unit_type?.trim() || null;
+        const label = unit ? ((UNIT_LABELS as Record<string, string>)[unit] ?? unit.toUpperCase()) : null;
+        editLines.push({
+          availabilityItemId: ai?.id ?? "",
+          itemName: [ai?.item?.name ?? "Item", label, oi.size_label].filter(Boolean).join(" · "),
+          unitType: unit,
+          sizeLabel: oi.size_label ?? null,
+          colorKey: oi.color_key ?? null,
+          varietyKey: oi.variety_key ?? null,
+          menuSection: oi.menu_section ?? null,
+          quantity: Number(oi.quantity_requested ?? 0),
+          chefNote: oi.notes ?? "",
         });
-        // Row notes key on the row id (prefixed for a split's event portion).
-        let noteKey = aiId;
-        if (oi.menu_section === "events") {
-          if (aiIdsWithRegular.has(aiId)) {
-            // Split line — the event portion lives under the prefixed keys.
-            key = `${EVENT_MENU_KEY_PREFIX}${key}`;
-            noteKey = `${EVENT_MENU_KEY_PREFIX}${aiId}`;
-            initialSplitOpen[aiId] = true;
-          } else {
-            // Whole item was for the event — hydrate as the checkmark.
-            initialEventChecked[aiId] = true;
-          }
-        }
-
-        initialQuantities[key] = (initialQuantities[key] ?? 0) + Number(oi.quantity_requested ?? 0);
-        const unitLabel = persistedUnit
-          ? ((UNIT_LABELS as Record<string, string>)[persistedUnit] ?? persistedUnit.toUpperCase())
-          : null;
-        hydratedLines.push({
-          key,
-          label: [String(ai.item?.name ?? "Item"), unitLabel, persistedSize].filter(Boolean).join(" · "),
-        });
-        if (oi.color_key) {
-          initialColors[key] = String(oi.color_key).split(",").filter(Boolean);
-        }
-        if (oi.variety_key) {
-          initialVarieties[key] = String(oi.variety_key).split(",").filter(Boolean);
-        }
-        if (oi.notes) {
-          initialItemNotes[noteKey] = String(oi.notes);
-        }
       }
     }
   }
@@ -225,13 +163,6 @@ export default async function OrderPage({
 
   if (!deliveryDate) {
     // Fall back to next open date (edit date closed or not editing)
-    initialQuantities = {};
-    initialColors = {};
-    initialVarieties = {};
-    initialItemNotes = {};
-    initialEventChecked = {};
-    initialSplitOpen = {};
-    initialNotes = "";
     const { data: nextDate } = await supabase
       .from("delivery_dates")
       .select("id, date, day_of_week, ordering_open")
@@ -291,31 +222,11 @@ export default async function OrderPage({
 
   const isEditing = editOrderId && targetDate === deliveryDate.date;
 
-  // ── Edit mode: which hydrated lines can the form actually place? ──
-  // The form only renders cells enumerateCells() yields for the rows it
-  // shows (status != unavailable, not archived). A line whose key isn't
-  // among them — unit/size no longer offered this cycle, or the item flipped
-  // to unavailable after the order was placed — would sit invisibly in the
-  // maps and vanish on the replace-save. Strip it and tell the chef instead.
-  let editingDropped: string[] = [];
-  if (isEditing && hydratedLines.length > 0) {
-    const placeable = new Set<string>();
-    for (const ai of availabilityItems) {
-      if (ai.status === "unavailable") continue;
-      for (const { key } of enumerateCells(ai)) placeable.add(key);
-    }
-    const realKey = (key: string) =>
-      key.startsWith(EVENT_MENU_KEY_PREFIX) ? key.slice(EVENT_MENU_KEY_PREFIX.length) : key;
-    const droppedLabels = new Set<string>();
-    for (const { key, label } of hydratedLines) {
-      if (placeable.has(realKey(key))) continue;
-      droppedLabels.add(label);
-      delete initialQuantities[key];
-      delete initialColors[key];
-      delete initialVarieties[key];
-    }
-    editingDropped = Array.from(droppedLabels);
-  }
+  const {
+    quantities: initialQuantities, itemColors: initialColors, itemVarieties: initialVarieties,
+    itemNotes: initialItemNotes, eventChecked: initialEventChecked, splitOpen: initialSplitOpen,
+    missing: editingDropped,
+  } = placeChefLines(isEditing ? editLines : [], availabilityItems);
 
   // ── Reorder: prefill from a past order, mapped onto THIS date's rows ──
   // (RLS scopes the read to the chef's own restaurant.)

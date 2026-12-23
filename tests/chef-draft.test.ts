@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { clearConfirmedDraft, formIdentity, parseDraft, restoreChefDraft } from "@/lib/order/chef-draft";
+import { clearConfirmedDraft, formIdentity, parseDraft, placeChefLines, restoreChefDraft } from "@/lib/order/chef-draft";
 import type { OrderFormData } from "@/components/order/OrderForm";
 import type { AvailabilityItemWithItem } from "@/types";
 import { EVENT_MENU_KEY_PREFIX } from "@/lib/constants";
@@ -48,6 +48,28 @@ describe("chef drafts on a shared device", () => {
   it("does not turn each into a different single unit or restore only part of an edit", () => {
     const old = { ...saved, items: [line, { ...line, unitType: "lg" }] };
     expect(restoreChefDraft(old, edit, offered)).toEqual({ warning: expect.stringContaining("Mint") });
+  });
+
+  it("does not combine a retired unit with the single unit still on the menu", () => {
+    const oldLine = { ...line, itemName: "Mint (large)", unitType: "lg", quantity: 7 };
+    const current = placeChefLines([oldLine, line], offered);
+    expect(current.quantities).toEqual({mint:3});
+    expect(current.missing).toEqual(["Mint (large)"]);
+    const previous = placeChefLines([{ ...line, unitType:null, menuSection:null }], offered);
+    expect(previous.quantities).toEqual({mint:3});
+  });
+
+  it("keeps regular and event amounts separate when sizes and units are available", () => {
+    const catalog = [{...offered[0], item:{...offered[0].item, unit_type:"sm,lg", size:"Quarter,Palm"}}] as unknown as AvailabilityItemWithItem[];
+    const main = { ...line, unitType:"sm", sizeLabel:"Quarter" };
+    const event = { ...line, menuSection:"events", unitType:"lg", sizeLabel:"Palm", quantity:5, chefNote:"Reserve" };
+    const restored = placeChefLines([main, event], catalog);
+    expect(restored.missing).toEqual([]);
+    expect(restored.quantities).toEqual({
+      "mint__unit:sm__Quarter": 3,
+      [EVENT_MENU_KEY_PREFIX + "mint__unit:lg__Palm"]: 5,
+    });
+    expect(restored.itemNotes[EVENT_MENU_KEY_PREFIX + "mint"]).toBe("Reserve");
   });
 
   it("rejects incomplete, ownerless and unreadable review data", () => {

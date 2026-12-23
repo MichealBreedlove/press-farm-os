@@ -29,6 +29,11 @@ test("same-day add/edit switches do not carry an edit into the add form", async 
   await qty(page).fill("1");
   await button(page, "Switch to edit").click();
   await expect(qty(page)).toHaveValue("4");
+  await expect(page.getByText(/Draft restored for PRESS/)).toBeVisible();
+  await button(page, "Discard draft and show saved order").click();
+  await expect(qty(page)).toHaveValue("5");
+  await expect(notes(page)).toHaveValue("Original");
+  await expect(page.getByText(/Draft restored for PRESS/)).toHaveCount(0);
 });
 
 test("a second chef's addition blocks replacement by an older edit", async ({page}) => {

@@ -50,29 +50,31 @@ export function parseDraft(raw: string | null, actorId: string): OrderFormData |
   } catch { return null; }
 }
 
-export function restoreChefDraft(saved: OrderFormData | null, scope: DraftScope, catalog: AvailabilityItemWithItem[]) {
-  if (!saved || formIdentity(saved) !== formIdentity(scope)) return null;
-  if (scope.editingOrderId && (!scope.editingOrderRevision || scope.editingOrderRevision !== saved.editingOrderRevision)) {
-    return { warning: "This order changed while you were reviewing it. The latest kitchen order is shown. Check it before re-entering your changes." } as const;
-  }
+type ChefLine = Pick<OrderFormData["items"][number],
+  "availabilityItemId" | "itemName" | "sizeLabel" | "colorKey" | "varietyKey" | "quantity" | "chefNote"
+> & { unitType: string | null; menuSection: string | null };
 
+/** Use the same currently offered cells for server edits and saved drafts.
+ * Never combine a retired unit with the remaining single-unit quantity. */
+export function placeChefLines(items: ChefLine[], catalog: AvailabilityItemWithItem[]) {
   const quantities: Record<string, number> = {};
   const itemColors: Record<string, string[]> = {};
   const itemVarieties: Record<string, string[]> = {};
   const itemNotes: Record<string, string> = {};
   const eventChecked: Record<string, boolean> = {};
   const splitOpen: Record<string, boolean> = {};
-  const mainRows = new Set(saved.items.filter(it => it.menuSection !== "events").map(it => it.availabilityItemId));
+  const mainRows = new Set(items.filter(it => it.menuSection !== "events").map(it => it.availabilityItemId));
   const offered = new Map(catalog.filter(ai => ai.status !== "unavailable").map(ai => [ai.id, ai]));
   const missing: string[] = [];
 
-  for (const it of saved.items) {
+  for (const it of items) {
     const ai = offered.get(it.availabilityItemId);
     const units = ai ? resolveUnits(ai.item, ai.available_units) : [];
     // Single-unit keys omit the unit. Check the actual unit as well to avoid
     // silently turning a saved number of bunches into pounds after a republish.
     const cell = ai && Array.from(enumerateCells(ai)).find(c =>
-      (c.unit ?? units[0]) === it.unitType && (c.size ?? null) === it.sizeLabel);
+      (it.unitType ? (c.unit ?? units[0]) === it.unitType : units.length === 1) &&
+      (c.size ?? null) === (it.sizeLabel ?? null));
     if (!ai || !cell || (it.menuSection === "events" && !ai.item.is_event_item)
         || (it.menuSection === "regular" && isEventOnlyItem(ai.item))
         || (it.menuSection === "press_bar" && !ai.item.is_press_bar_item)) {
@@ -90,6 +92,16 @@ export function restoreChefDraft(saved: OrderFormData | null, scope: DraftScope,
     if (it.varietyKey) itemVarieties[key] = it.varietyKey.split(",").filter(Boolean);
     if (it.chefNote) itemNotes[prefix + ai.id] = it.chefNote;
   }
+  return { missing, quantities, itemColors, itemVarieties, itemNotes, eventChecked, splitOpen };
+}
+
+export function restoreChefDraft(saved: OrderFormData | null, scope: DraftScope, catalog: AvailabilityItemWithItem[]) {
+  if (!saved || formIdentity(saved) !== formIdentity(scope)) return null;
+  if (scope.editingOrderId && (!scope.editingOrderRevision || scope.editingOrderRevision !== saved.editingOrderRevision)) {
+    return { warning: "This order changed while you were reviewing it. The latest kitchen order is shown. Check it before re-entering your changes." } as const;
+  }
+
+  const { missing, ...mapped } = placeChefLines(saved.items, catalog);
   // Never restore a partial list into a replacement edit.
   if (missing.length && scope.editingOrderId) {
     return { warning: "The menu changed for " + missing.join(", ") + ". Your draft was set aside. Check the kitchen order before editing." } as const;
@@ -97,7 +109,7 @@ export function restoreChefDraft(saved: OrderFormData | null, scope: DraftScope,
   return {
     warning: missing.length ? "No longer offered in the selected unit or size. Check these items before submitting — " + missing.join(", ") : null,
     initial: {
-      quantities, itemNotes, itemColors, itemVarieties, eventChecked, splitOpen,
+      ...mapped,
       freeformNotes: saved.freeformNotes, token: saved.idempotencyKey,
     },
   };

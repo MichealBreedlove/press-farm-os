@@ -104,11 +104,13 @@ export interface OrderFormData extends DraftScope {
 
 export function OrderForm(props: OrderFormProps) {
   const ready = useDraftReady();
+  const [reset, setReset] = useState(0);
   if (!ready) return <p role="status" className="p-4 text-farm-muted">Loading order…</p>;
-  return <OrderEditor key={formIdentity(props)} {...props} />;
+  return <OrderEditor key={formIdentity(props) + ":" + reset} {...props} onDiscard={() => setReset(n => n + 1)} />;
 }
 
 function OrderEditor({
+  onDiscard,
   actorId,
   reorderId,
   availabilityItems,
@@ -131,18 +133,32 @@ function OrderEditor({
   lastOrderItemIds = [],
   lastOrderDate = null,
   initialSearch = "",
-}: OrderFormProps) {
+}: OrderFormProps & { onDiscard: () => void }) {
   const router = useRouter();
   const [revision] = useState(editingOrderRevision);
   const stale = !!editingOrderId && (!revision || revision !== editingOrderRevision);
+  const [savedText] = useState(readDraftText);
   const [restored] = useState(() => restoreChefDraft(
-    parseDraft(readDraftText(), actorId),
+    parseDraft(savedText, actorId),
     { actorId, restaurantId, deliveryDate, editingOrderId, editingOrderRevision, reorderId },
     availabilityItems,
   ));
   const draft = restored && "initial" in restored ? restored.initial : undefined;
   const idempotencyKeyRef = useRef<string | null>(draft?.token ?? null);
   const [storageError, setStorageError] = useState(false);
+  const [discardError, setDiscardError] = useState(false);
+  function discardDraft() {
+    try {
+      if (sessionStorage.getItem(DRAFT_KEY) !== savedText) {
+        setDiscardError(true);
+        return;
+      }
+      sessionStorage.removeItem(DRAFT_KEY);
+      onDiscard();
+    } catch {
+      setDiscardError(true);
+    }
+  }
   const picker = useItemPicker(draft ?? {
     quantities: initialQuantities,
     itemColors: initialColors,
@@ -351,6 +367,13 @@ function OrderEditor({
   return (
     <div className="flex flex-col min-h-screen bg-farm-cream">
       {!editingOrderId && <OnboardingTour />}
+      {draft && <div className="bg-amber-50 text-amber-950 px-4 py-2 text-sm">
+        <p role="status">Draft restored for {restaurantName}. Check the quantities before sending.</p>
+        <button type="button" className="min-h-11 font-semibold underline" onClick={discardDraft}>
+          {editingOrderId ? "Discard draft and show saved order" : reorderId ? "Discard draft and start over" : "Discard draft and clear items"}
+        </button>
+        {discardError && <p role="alert">Could not discard this draft. Reload the page to check the latest version.</p>}
+      </div>}
       {restored?.warning && <p role="alert" className="bg-amber-50 text-amber-950 px-4 py-3 text-sm">{restored.warning}</p>}
       {/* PwaInstallPrompt mounts in /history/layout.tsx instead — /order has
           a sticky Review bar that fights the prompt no matter where it's
@@ -358,7 +381,7 @@ function OrderEditor({
           was cached by the service worker. */}
       {editingOrderId && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 space-y-1">
-          <p className="text-xs text-amber-700 font-medium">Editing existing order — changes will replace your previous submission</p>
+          <p className="text-xs text-amber-700 font-medium">Editing the shared kitchen order. Keep everything the other chefs still need.</p>
           {editingDropped.length > 0 && (
             <p className="text-xs text-amber-800 leading-snug">
               {editingDropped.length} line{editingDropped.length === 1 ? "" : "s"} from your order{" "}
