@@ -135,6 +135,8 @@ export interface CalendarMonth {
   from: string;
   to: string;
   days: Record<string, CalendarDay>;
+  /** A failed order query must not be presented as a zero-order month. */
+  ordersUnavailable?: boolean;
   /** Restaurant names in display order, for consistent lane ordering. */
   restaurants: string[];
   /** In season to forage this month, peak first. */

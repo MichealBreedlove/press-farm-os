@@ -12,6 +12,7 @@ import {
 } from "@/lib/calendar";
 import type { CalendarDay, CalendarLayer, CalendarMonth } from "@/lib/calendar";
 import { PLANTING_STEP_LABELS } from "@/lib/calendar";
+import { countsAsOrder, orderDayCount } from "@/lib/order-day";
 import { cn, formatDateShort } from "@/lib/utils";
 import { LAYER_META, LAYER_STORAGE_KEY, VISIBLE_LAYER_META } from "./layers";
 import { DayPanel } from "./DayPanel";
@@ -37,7 +38,7 @@ async function requestMonth(year: number, month: number, signal: AbortSignal) {
 const DAY_HEADERS = ["S", "M", "T", "W", "T", "F", "S"];
 
 const COUNT_NOUNS: Record<CalendarLayer, [string, string]> = {
-  orders: ["order", "orders"],
+  orders: ["order day", "order days"],
   deliveries: ["delivery", "deliveries"],
   tasks: ["task", "tasks"],
   harvest: ["harvest", "harvest"],
@@ -107,7 +108,9 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
 
   const key = monthKey(current.year, current.month);
   const monthData = months[key];
-  const error = failed[key] ? "Couldn't load that month. Check your connection and try again." : null;
+  const error = failed[key]
+    ? "Couldn't load that month. Check your connection and try again."
+    : monthData?.ordersUnavailable ? "Kitchen orders could not load. Other calendar entries are still available." : null;
 
   // ── Layer persistence ────────────────────────────────────────────────
   const toggleLayer = (layer: CalendarLayer) => {
@@ -326,8 +329,15 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
           <p className="text-xs text-farm-muted leading-relaxed">
             <span className="font-medium text-farm-dark">{monthLabel}</span>
             {" · "}
-            {totals.orders} order{totals.orders === 1 ? "" : "s"}
-            {totals.pendingOrders > 0 && ` (${totals.pendingOrders} pending)`}
+            {monthData?.ordersUnavailable ? (
+              <span>Order counts unavailable</span>
+            ) : (
+              <>
+                <span>{layerCountLabel("orders", totals.orders)}{totals.pendingOrders > 0 && ` (${totals.pendingOrders} pending)`}</span>
+                {" · "}
+                <span>{totals.kitchenOrders} kitchen {totals.kitchenOrders === 1 ? "order" : "orders"}</span>
+              </>
+            )}
             {" · "}
             {totals.deliveries} deliver{totals.deliveries === 1 ? "y" : "ies"}
             {totals.deliveryTotal > 0 && ` · $${totals.deliveryTotal.toFixed(0)}`}
@@ -461,6 +471,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
               const isDelivery = Boolean(day?.deliveryDate);
               const isPast = iso < todayIso;
               const visibleLayers = LAYER_META.filter((m) => layers.has(m.key) && day && m.count(day) > 0);
+              const hasOrders = layers.has("orders") && day && orderDayCount(day.orders) > 0;
               const overdueTasks =
                 day && layers.has("tasks") && isPast
                   ? day.tasks.filter((t) => t.status === "open").length
@@ -472,7 +483,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
                   type="button"
                   onClick={() => selectDay(iso)}
                   aria-pressed={isSelected}
-                  aria-label={`${formatDateShort(iso)}${isDelivery ? ", delivery day" : ""}`}
+                  aria-label={`${formatDateShort(iso)}${isDelivery ? ", delivery day" : ""}${hasOrders ? ", 1 order day" : ""}`}
                   className={cn(
                     "relative min-h-[56px] sm:min-h-[76px] border-r border-b border-farm-dark/5 last:border-r-0 p-1 sm:p-1.5 flex flex-col items-stretch gap-0.5 text-left transition-colors",
                     "hover:bg-farm-cream/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-farm-green/50",
@@ -573,7 +584,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
           </h3>
           {agenda.length === 0 ? (
             <p className="text-sm text-farm-muted/80 italic px-1">
-              {monthData ? "Nothing on the active layers." : error ? "Agenda unavailable." : "Loading…"}
+              {error ? "Agenda unavailable." : monthData ? "Nothing on the active layers." : "Loading…"}
             </p>
           ) : (
             <ul className="bg-white rounded-2xl border border-farm-dark/5 shadow-sm divide-y divide-farm-dark/5 overflow-hidden">
@@ -607,7 +618,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
                             m.key === "labor" && d.labor
                               ? `${d.labor.hours}h · ${d.labor.workers.join(", ")}`
                               : m.key === "orders"
-                                ? d.orders.map((o) => o.restaurant).join(", ")
+                                ? d.orders.filter((o) => countsAsOrder(o.status)).map((o) => o.restaurant).join(", ")
                                 : m.key === "deliveries"
                                   ? `$${d.deliveries.reduce((s, x) => s + x.total, 0).toFixed(0)} · ${d.deliveries.map((x) => x.restaurant).join(", ")}`
                                   : m.key === "tasks"
@@ -644,6 +655,7 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
           <DayPanel
             key={selectedDay.date}
             day={selectedDay}
+            ordersUnavailable={monthData?.ordersUnavailable}
             todayIso={todayIso}
             layers={layers}
             onClose={() => setSelected(null)}

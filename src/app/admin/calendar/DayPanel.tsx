@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { CalendarDay, CalendarLayer } from "@/lib/calendar";
+import { countsAsOrder } from "@/lib/order-day";
 import { PLANTING_STEP_LABELS } from "@/lib/calendar";
 import { cn, formatDateShort, formatDeliveryDate } from "@/lib/utils";
 import { laneStyle } from "@/lib/lanes";
@@ -26,6 +27,7 @@ import { LAYER_META } from "./layers";
 
 interface Props {
   day: CalendarDay;
+  ordersUnavailable?: boolean;
   todayIso: string;
   layers: ReadonlySet<CalendarLayer>;
   onClose: () => void;
@@ -76,7 +78,7 @@ function SectionHeader({ layer, count, action }: { layer: CalendarLayer; count: 
     <div className="flex items-center justify-between gap-2 mb-1.5">
       <p className="text-[10px] tracking-[0.18em] uppercase text-farm-muted font-semibold inline-flex items-center gap-1.5">
         <span className={cn("inline-block w-2 h-2 rounded-full", m.dot)} />
-        {m.label}
+        {layer === "orders" ? "Kitchen orders" : m.label}
         <span className="tabular-nums text-farm-muted/70">{count}</span>
       </p>
       {action}
@@ -89,7 +91,7 @@ function SectionHeader({ layer, count, action }: { layer: CalendarLayer; count: 
  * reaches for from a date: open/close ordering, tick off / snooze tasks,
  * add a task or field note, and jump to the deeper pages.
  */
-export function DayPanel({ day, todayIso, layers, onClose, onChanged }: Props) {
+export function DayPanel({ day, ordersUnavailable, todayIso, layers, onClose, onChanged }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [taskOpen, setTaskOpen] = useState(false);
@@ -311,14 +313,17 @@ export function DayPanel({ day, todayIso, layers, onClose, onChanged }: Props) {
       )}
 
       <div className="px-4 py-4 space-y-5">
-        {nothing && !taskOpen && !noteOpen && (
+        {ordersUnavailable && layers.has("orders") && (
+          <p className="text-sm text-amber-800">Kitchen orders unavailable. Retry the calendar to check this day.</p>
+        )}
+        {!ordersUnavailable && nothing && !taskOpen && !noteOpen && (
           <p className="text-sm text-farm-muted/80 italic">Nothing scheduled. Add a task or a note below.</p>
         )}
 
         {/* Orders */}
         {layers.has("orders") && day.orders.length > 0 && (
           <div>
-            <SectionHeader layer="orders" count={day.orders.length} />
+            <SectionHeader layer="orders" count={day.orders.filter((o) => countsAsOrder(o.status)).length} />
             <ul className="space-y-1.5">
               {day.orders.map((o) => {
                 const lane = laneStyle(o.restaurant);

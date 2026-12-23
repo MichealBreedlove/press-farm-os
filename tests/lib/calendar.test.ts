@@ -221,6 +221,38 @@ describe("buildCalendarMonth", () => {
     expect(m.restaurants).toEqual(["Events", "Press", "Under-Study"]);
   });
 
+  it("counts seven order days across nine kitchen orders without collapsing any rows", () => {
+    const orders = ["01", "03", "05", "10", "15", "21", "31", "31", "31"].map((day, i) => ({
+      id: String(i), delivery_date: "2026-12-" + day,
+      status: i < 5 ? "fulfilled" : i < 7 ? "in_progress" : "submitted",
+      event_name: i > 6 ? "Event " + i : null,
+      event_date: i > 6 ? "2027-01-01" : null,
+      restaurant: { name: i > 6 ? "Events" : "Press" },
+      order_items: [{ id: "line-" + i, is_shorted: i === 7 }],
+    }));
+    const m = buildCalendarMonth(2026, 12, emptyRows({ orders }));
+    expect(monthTotals(m)).toMatchObject({ orders: 7, kitchenOrders: 9, pendingOrders: 1 });
+    const last = m.days["2026-12-31"].orders;
+    expect(last).toHaveLength(3);
+    expect(last.filter(o => o.restaurant === "Events").map(o => o.eventName)).toEqual(["Event 7", "Event 8"]);
+    expect(last.find(o => o.id === "7")?.shortedCount).toBe(1);
+    expect(m.days["2027-01-01"]).toBeUndefined();
+  });
+
+  it("keeps drafts and cancelled rows accessible without counting them or a blank delivery day", () => {
+    const m = buildCalendarMonth(2026, 12, emptyRows({
+      orders: ["draft", "cancelled"].map(status => ({
+        id: status, delivery_date: "2026-12-04", status,
+        event_name: null, event_date: null, restaurant: null, order_items: [],
+      })),
+      deliveryDates: [{id: "empty", date: "2026-12-05", ordering_open: true, day_of_week: "saturday"}],
+    }));
+    expect(monthTotals(m)).toMatchObject({orders: 0, kitchenOrders: 0, pendingOrders: 0});
+    expect(m.days["2026-12-04"].orders).toHaveLength(2);
+    expect(dayHasActivity(m.days["2026-12-04"], new Set(["orders"]))).toBe(false);
+    expect(dayHasActivity(m.days["2026-12-05"], new Set(["orders"]))).toBe(true);
+  });
+
   it("monthTotals sums across days and rounds money", () => {
     const m = buildCalendarMonth(
       2026,

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { countsAsOrder } from "@/lib/order-day";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { formatCurrency, formatQty, formatDeliveryDate } from "@/lib/utils";
@@ -16,7 +17,7 @@ interface ItemRollup {
   name: string;
   category: string;
   unit: string;
-  orderIds: Set<string>; // distinct orders the item appeared on
+  orderDays: Set<string>; // distinct delivery dates across all matching kitchens
   qtyOrdered: number; // sum of quantity_requested
   qtyDelivered: number; // sum of delivered quantity ("brought in")
   deliveryLines: number;
@@ -78,10 +79,14 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
     .order("name", { ascending: true });
   const restaurants: { id: string; name: string }[] = restaurantsRaw ?? [];
 
-  // Both reads are paginated: a this_year / last_year window is well past
+  // All reads are paginated: a this_year / last_year window is well past
   // Supabase's silent 1,000-row cap (delivery_items alone is 1,700+ rows
   // for 2026), and an un-ranged select would understate "brought in".
-  const [{ data: deliveryItems }, { data: orderItems }] = await Promise.all([
+  const [
+    { data: deliveryItems, error: deliveryError },
+    { data: orderItems, error: itemError },
+    { data: orders, error: orderError },
+  ] = await Promise.all([
     // Deliveries in window — what was actually brought in (source of truth).
     fetchAllRows((lo, hi) => {
       let q = admin
@@ -106,9 +111,9 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
         .from("order_items")
         .select(
           `
-          quantity_requested, unit_type,
+          order_id, quantity_requested, unit_type,
           availability_items ( items ( id, name, category, unit_type ) ),
-          orders!inner ( id, delivery_date, restaurant_id, status, restaurants ( name ) )
+          orders!inner ( delivery_date, restaurant_id )
         `,
         )
         .gte("orders.delivery_date", from)
@@ -118,7 +123,23 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
       if (restaurantFilter) q = q.eq("orders.restaurant_id", restaurantFilter);
       return q;
     }),
+    // Keep each kitchen order, including ones with no item rows.
+    fetchAllRows((lo, hi) => {
+      let q = admin
+        .from("orders")
+        .select("id, delivery_date, restaurant_id, status, restaurants ( name )")
+        .gte("delivery_date", from)
+        .lte("delivery_date", to)
+        .order("id")
+        .range(lo, hi);
+      if (restaurantFilter) q = q.eq("restaurant_id", restaurantFilter);
+      return q;
+    }),
   ]);
+
+  if (deliveryError || itemError || orderError) {
+    return <p role="alert" className="p-4">Could not load all orders and deliveries. Refresh to retry.</p>;
+  }
 
   // ---- Roll up per item ----
   const rollup = new Map<string, ItemRollup>();
@@ -132,7 +153,7 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
         name: item.name,
         category: item.category,
         unit: item.unit_type ?? "",
-        orderIds: new Set(),
+        orderDays: new Set(),
         qtyOrdered: 0,
         qtyDelivered: 0,
         deliveryLines: 0,
@@ -156,34 +177,28 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
 
   // ---- Orders browser + per-item demand ----
   const ordersMap = new Map<string, OrderRow>();
-  for (const oi of orderItems ?? []) {
-    const item = (oi as any).availability_items?.items;
-    const order = (oi as any).orders;
+  for (const order of orders) {
+    ordersMap.set(order.id, {
+      orderId: order.id,
+      date: order.delivery_date,
+      restaurant: order.restaurants?.name ?? "—",
+      status: order.status,
+      lines: [],
+    });
+  }
+  for (const oi of orderItems) {
+    const row = ordersMap.get(oi.order_id);
+    if (!row) continue;
+    const item = oi.availability_items?.items;
+    const qty = Number(oi.quantity_requested ?? 0);
+    if (item?.name) {
+      row.lines.push({ name: item.name, qty, unit: oi.unit_type ?? item.unit_type ?? "" });
+    }
+    if (!countsAsOrder(row.status)) continue;
     const r = ensure(item);
-    if (r && order?.id) {
-      r.orderIds.add(order.id);
-      r.qtyOrdered += Number((oi as any).quantity_requested ?? 0);
-    }
-    if (order?.id) {
-      let row = ordersMap.get(order.id);
-      if (!row) {
-        row = {
-          orderId: order.id,
-          date: order.delivery_date,
-          restaurant: order.restaurants?.name ?? "—",
-          status: order.status,
-          lines: [],
-        };
-        ordersMap.set(order.id, row);
-      }
-      if (item?.name) {
-        row.lines.push({
-          name: item.name,
-          qty: Number((oi as any).quantity_requested ?? 0),
-          unit: (oi as any).unit_type ?? item.unit_type ?? "",
-        });
-      }
-    }
+    if (!r) continue;
+    r.orderDays.add(row.date);
+    r.qtyOrdered += qty;
   }
 
   const allItems = Array.from(rollup.values());
@@ -193,15 +208,22 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
     .filter(matchesFilter)
     .sort((a, b) => b.revenue - a.revenue || b.qtyDelivered - a.qtyDelivered);
 
-  const orderRows = Array.from(ordersMap.values()).sort((a, b) =>
+  const allRows = Array.from(ordersMap.values()).sort((a, b) =>
     b.date.localeCompare(a.date) || a.restaurant.localeCompare(b.restaurant),
   );
+
+  const orderRows = allRows.filter((row) => countsAsOrder(row.status));
+  const otherRows = allRows.filter((row) => !countsAsOrder(row.status));
+  const allOrderDays = new Set(orderRows.map((row) => row.date)).size;
 
   // ---- Headline totals (respect the item search when present) ----
   const totalsSource = query ? itemRows : allItems;
   const totalRevenue = totalsSource.reduce((s, r) => s + r.revenue, 0);
   const totalDelivered = totalsSource.reduce((s, r) => s + r.qtyDelivered, 0);
-  const totalOrderedTimes = totalsSource.reduce((s, r) => s + r.orderIds.size, 0);
+  // An item search can match multiple crops on the same delivery date.
+  const totalOrderDays = query
+    ? new Set(itemRows.flatMap((r) => Array.from(r.orderDays))).size
+    : allOrderDays;
   const totalQtyOrdered = totalsSource.reduce((s, r) => s + r.qtyOrdered, 0);
 
   const restaurantValue = restaurantRaw ?? "all";
@@ -304,8 +326,8 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
           )}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div className="card p-3 text-center">
-              <p className="text-xl font-bold text-farm-dark">{totalOrderedTimes}</p>
-              <p className="text-[10px] text-farm-muted mt-0.5">Times Ordered</p>
+              <p className="text-xl font-bold text-farm-dark">{totalOrderDays}</p>
+              <p className="text-[10px] text-farm-muted mt-0.5">Order days</p>
             </div>
             <div className="card p-3 text-center">
               <p className="text-xl font-bold text-farm-dark">{formatQty(totalQtyOrdered)}</p>
@@ -338,7 +360,7 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
               <>
                 <div className="hidden sm:grid grid-cols-[1fr_auto_auto_auto_auto] gap-3 px-4 py-2 border-b border-gray-100 text-[10px] uppercase tracking-wide text-farm-muted">
                   <span>Item</span>
-                  <span className="text-right">Ordered ×</span>
+                  <span className="text-right">Order days</span>
                   <span className="text-right">Qty Ord.</span>
                   <span className="text-right">Brought In</span>
                   <span className="text-right">Revenue</span>
@@ -352,12 +374,12 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-farm-dark truncate">{r.name}</p>
                       <p className="text-[11px] text-farm-muted sm:hidden">
-                        ordered {r.orderIds.size}× · {formatQty(r.qtyOrdered)} req · brought in{" "}
+                        {r.orderDays.size} order {r.orderDays.size === 1 ? "day" : "days"} · {formatQty(r.qtyOrdered)} req · brought in{" "}
                         {formatQty(r.qtyDelivered)} {r.unit}
                       </p>
                     </div>
                     <span className="hidden sm:block text-sm text-right text-farm-dark">
-                      {r.orderIds.size}
+                      {r.orderDays.size}
                     </span>
                     <span className="hidden sm:block text-sm text-right text-farm-dark">
                       {formatQty(r.qtyOrdered)}
@@ -374,15 +396,15 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
             )}
           </div>
           <p className="text-[11px] text-farm-muted mt-2 px-1">
-            &ldquo;Ordered ×&rdquo; counts the orders an item appeared on. &ldquo;Brought In&rdquo; and Revenue
-            come from logged deliveries — the source of truth for what actually shipped.
+            Each delivery date counts once, even with multiple kitchen orders. Quantities include every
+            item requested on those orders. Brought In and Revenue come from logged deliveries.
           </p>
         </section>
 
         {/* ---- Orders browser ---- */}
         <section>
           <p className="section-eyebrow with-flower text-farm-muted mb-3">
-            Orders Placed ({orderRows.length})
+            {allOrderDays} order {allOrderDays === 1 ? "day" : "days"} · Kitchen orders ({orderRows.length})
           </p>
           {orderRows.length === 0 ? (
             <div className="card p-4">
@@ -392,46 +414,58 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
               </p>
             </div>
           ) : (
-            <div className="space-y-2">
-              {orderRows.map((o) => (
-                <details key={o.orderId} className="card overflow-hidden">
-                  <summary className="flex items-center gap-3 px-4 py-3 cursor-pointer list-none">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-farm-dark truncate">{o.restaurant}</p>
-                      <p className="text-xs text-farm-muted">{formatDeliveryDate(o.date)}</p>
-                    </div>
-                    <span className="text-xs text-farm-muted">
-                      {o.lines.length} {o.lines.length === 1 ? "item" : "items"}
-                    </span>
-                    <span className="text-farm-muted/60 text-xs">▾</span>
-                  </summary>
-                  <div className="px-4 pb-3 border-t border-gray-50">
-                    {o.lines.length === 0 ? (
-                      <p className="text-xs text-farm-muted py-2">No line items.</p>
-                    ) : (
-                      <ul className="divide-y divide-gray-50">
-                        {o.lines.map((l, i) => (
-                          <li key={i} className="flex items-center justify-between py-2 text-sm">
-                            <span className="text-farm-dark truncate pr-3">{l.name}</span>
-                            <span className="text-farm-muted whitespace-nowrap">
-                              {formatQty(l.qty)} {l.unit}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    <Link
-                      href={`/admin/orders/${o.date}`}
-                      className="inline-block mt-2 text-xs text-farm-green font-medium"
-                    >
-                      Open order day →
-                    </Link>
-                  </div>
-                </details>
-              ))}
+            <KitchenOrderRows rows={orderRows} />
+          )}
+          {otherRows.length > 0 && (
+            <div className="mt-5">
+              <p className="section-eyebrow text-farm-muted mb-3">Drafts and cancellations · excluded from totals</p>
+              <KitchenOrderRows rows={otherRows} />
             </div>
           )}
         </section>
       </div>
+  );
+}
+
+function KitchenOrderRows({ rows }: { rows: OrderRow[] }) {
+  return (
+    <div className="space-y-2">
+      {rows.map((o) => (
+        <details key={o.orderId} className="card overflow-hidden">
+          <summary className="flex items-center gap-3 px-4 py-3 cursor-pointer list-none">
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-farm-dark truncate">{o.restaurant}</p>
+              <p className="text-xs text-farm-muted">{formatDeliveryDate(o.date)} · {o.status.replace(/_/g, " ")}</p>
+            </div>
+            <span className="text-xs text-farm-muted">
+              {o.lines.length} {o.lines.length === 1 ? "item" : "items"}
+            </span>
+            <span className="text-farm-muted/60 text-xs">▾</span>
+          </summary>
+          <div className="px-4 pb-3 border-t border-gray-50">
+            {o.lines.length === 0 ? (
+              <p className="text-xs text-farm-muted py-2">No line items.</p>
+            ) : (
+              <ul className="divide-y divide-gray-50">
+                {o.lines.map((l, i) => (
+                  <li key={i} className="flex items-center justify-between py-2 text-sm">
+                    <span className="text-farm-dark truncate pr-3">{l.name}</span>
+                    <span className="text-farm-muted whitespace-nowrap">
+                      {formatQty(l.qty)} {l.unit}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Link
+              href={`/admin/orders/${o.date}`}
+              className="inline-block mt-2 text-xs text-farm-green font-medium"
+            >
+              Open order day →
+            </Link>
+          </div>
+        </details>
+      ))}
+    </div>
   );
 }
