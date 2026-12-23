@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
+import Image from "next/image";
 import { Camera, X, Search, Upload } from "lucide-react";
 import { uploadSinglePhoto } from "@/lib/photo-upload";
 
@@ -20,6 +21,7 @@ export function PhotoPicker({ value, onChange }: PhotoPickerProps) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -37,10 +39,10 @@ export function PhotoPicker({ value, onChange }: PhotoPickerProps) {
     try {
       const url = await uploadSinglePhoto(file);
       onChange(url);
-      // Splice the new upload into the head of the list so the picker
-      // immediately reflects it (with a placeholder name/path — refresh
-      // on next open will pull canonical metadata).
-      setPhotos((prev) => [{ name: file.name, path: url, url }, ...prev]);
+      setPhotos((prev) => [
+        { name: file.name, path: url, url },
+        ...prev.filter((photo) => photo.url !== url),
+      ]);
       setOpen(false);
       setSearch("");
     } catch (err: any) {
@@ -51,18 +53,31 @@ export function PhotoPicker({ value, onChange }: PhotoPickerProps) {
     }
   }
 
-  // Fetch from /api/photos (Supabase Storage) instead of the old static
-  // photo-index.json — so newly uploaded photos always appear and deleted
-  // ones disappear without redeploying.
-  useEffect(() => {
-    if (open && photos.length === 0) {
-      setLoading(true);
-      fetch("/api/photos")
-        .then((r) => r.json())
-        .then((data) => setPhotos(Array.isArray(data?.photos) ? data.photos : []))
-        .finally(() => setLoading(false));
+  function openPicker() {
+    setOpen(true);
+    if (!loading && (!photos.length || loadFailed)) void loadPhotos();
+  }
+
+  async function loadPhotos() {
+    setLoading(true);
+    setLoadFailed(false);
+    try {
+      const res = await fetch("/api/photos");
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (!Array.isArray(data?.photos)) throw new Error();
+      const library: Photo[] = data.photos;
+      // A direct upload can finish before the initial library request.
+      setPhotos((current) => {
+        const uploaded = new Set(current.map((photo) => photo.url));
+        return [...current, ...library.filter((photo) => !uploaded.has(photo.url))];
+      });
+    } catch {
+      setLoadFailed(true);
+    } finally {
+      setLoading(false);
     }
-  }, [open]);
+  }
 
   const filtered = search
     ? photos.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()))
@@ -85,12 +100,12 @@ export function PhotoPicker({ value, onChange }: PhotoPickerProps) {
       {/* Current photo or placeholder */}
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={openPicker}
         className="w-48 h-48 rounded-xl border-2 border-dashed border-farm-dark/10 hover:border-farm-green flex items-center justify-center overflow-hidden transition-colors bg-farm-cream/40 min-h-0 min-w-0 relative group"
       >
         {value ? (
           <>
-            <img src={value} alt="Item photo" className="w-full h-full object-cover" />
+            <Image unoptimized width={192} height={192} src={value} alt="Item photo" className="w-full h-full object-cover" />
             <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
               <span className="text-white text-xs font-medium">Change</span>
             </div>
@@ -122,6 +137,7 @@ export function PhotoPicker({ value, onChange }: PhotoPickerProps) {
               <h3 className="font-display text-sm text-farm-dark">Choose Photo</h3>
               <button
                 type="button"
+                aria-label="Close photo picker"
                 onClick={() => { setOpen(false); setSearch(""); setUploadError(null); }}
                 className="p-2 text-farm-muted hover:text-farm-muted/90 min-h-0 min-w-0"
               >
@@ -163,6 +179,11 @@ export function PhotoPicker({ value, onChange }: PhotoPickerProps) {
             <div className="flex-1 overflow-y-auto px-4 pb-4">
               {loading ? (
                 <p className="text-center text-farm-muted text-sm py-8">Loading photos...</p>
+              ) : loadFailed ? (
+                <p role="alert" className="text-center text-red-700 text-sm py-8">
+                  Could not load photos.{" "}
+                  <button type="button" className="underline" onClick={loadPhotos}>Try again</button>
+                </p>
               ) : filtered.length === 0 ? (
                 <p className="text-center text-farm-muted text-sm py-8">No photos found</p>
               ) : (
@@ -182,7 +203,10 @@ export function PhotoPicker({ value, onChange }: PhotoPickerProps) {
                         }`}
                         title={label}
                       >
-                        <img
+                        <Image
+                          unoptimized
+                          width={192}
+                          height={192}
                           src={photo.url}
                           alt={label}
                           className="w-full h-full object-cover"

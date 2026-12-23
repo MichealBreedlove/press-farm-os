@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -166,7 +167,8 @@ export default async function GrowingHubPage() {
         <section className="grid grid-cols-2 gap-3">
           {cards.map((c) => (
             <Link key={c.href} href={c.href} className="card-interactive p-4 relative overflow-hidden min-h-[96px]">
-              <img
+              <Image
+                width={80} height={80}
                 src={`/assets/pressfarm/flowers/${c.flower}.png`}
                 alt=""
                 aria-hidden="true"

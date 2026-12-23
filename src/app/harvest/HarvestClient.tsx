@@ -660,7 +660,8 @@ function HarvestSignOut({ lang }: { lang: HarvestLang }) {
     const supabase = createClient();
     await supabase.auth.signOut();
     purgeServiceWorkerCache();
-    window.location.href = "/login";
+    // Start a fresh document and remove this signed-in screen from history.
+    window.location.replace("/login");
   }
   return (
     <button

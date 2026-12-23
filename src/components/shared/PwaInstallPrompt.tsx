@@ -36,28 +36,33 @@ interface BeforeInstallPromptEvent extends Event {
  */
 export function PwaInstallPrompt() {
   const pathname = usePathname();
-  const [visible, setVisible] = useState(false);
-  const [variant, setVariant] = useState<"ios" | "android" | null>(null);
-  const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  // Remove the banner and cancel any pending reveal before a sticky action
+  // bar appears. Returning to an eligible page starts a new install check.
+  if (SKIP_PATHS.includes(pathname)) return null;
+  return <InstallBanner />;
+}
 
-  // Don't show on routes with a sticky bottom action bar. The chef will
-  // still hit /history and /receiver where the prompt has room to land.
-  const skip = SKIP_PATHS.includes(pathname);
+function InstallBanner() {
+  const [prompt, setPrompt] = useState<
+    { variant: "ios" } | { variant: "android"; event: BeforeInstallPromptEvent } | null
+  >(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (skip) return;
-
     // Already running as a standalone PWA → nothing to install.
     const standaloneIos = (window.navigator as any).standalone === true;
     const standaloneOther = window.matchMedia?.("(display-mode: standalone)").matches;
     if (standaloneIos || standaloneOther) return;
 
     // Honor a recent dismissal — don't pester within REPROMPT_AFTER_DAYS days.
-    const dismissedAt = window.localStorage.getItem(DISMISS_KEY);
-    if (dismissedAt) {
-      const ms = Date.now() - parseInt(dismissedAt, 10);
-      if (Number.isFinite(ms) && ms < REPROMPT_AFTER_DAYS * 86400000) return;
+    try {
+      const dismissedAt = window.localStorage.getItem(DISMISS_KEY);
+      if (dismissedAt) {
+        const ms = Date.now() - parseInt(dismissedAt, 10);
+        if (Number.isFinite(ms) && ms < REPROMPT_AFTER_DAYS * 86400000) return;
+      }
+    } catch {
+      // Storage is unavailable. Leave the work screen clear.
+      return;
     }
 
     const ua = window.navigator.userAgent;
@@ -65,48 +70,39 @@ export function PwaInstallPrompt() {
     const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
 
     if (isIos && isSafari) {
-      setVariant("ios");
       // Slight delay so the banner doesn't slam in mid-page-load
-      const t = setTimeout(() => setVisible(true), 1200);
+      const t = setTimeout(() => setPrompt({ variant: "ios" }), 1200);
       return () => clearTimeout(t);
     }
 
     // Chromium / Android: wait for the beforeinstallprompt event
     const onBefore = (e: Event) => {
       e.preventDefault();
-      setInstallEvent(e as BeforeInstallPromptEvent);
-      setVariant("android");
-      setVisible(true);
+      setPrompt({ variant: "android", event: e as BeforeInstallPromptEvent });
     };
-    window.addEventListener("beforeinstallprompt", onBefore as any);
-    return () => window.removeEventListener("beforeinstallprompt", onBefore as any);
-  }, [skip]);
-
-  // If the chef navigates back to a skip route while the prompt is showing,
-  // hide it immediately rather than letting it linger over the action bar.
-  useEffect(() => {
-    if (skip) setVisible(false);
-  }, [skip]);
+    window.addEventListener("beforeinstallprompt", onBefore);
+    return () => window.removeEventListener("beforeinstallprompt", onBefore);
+  }, []);
 
   function dismiss() {
-    setVisible(false);
-    if (typeof window !== "undefined") {
+    setPrompt(null);
+    try {
       window.localStorage.setItem(DISMISS_KEY, String(Date.now()));
+    } catch {
+      // Dismiss for this visit even when the browser blocks storage writes.
     }
   }
 
   async function handleAndroidInstall() {
-    if (!installEvent) return;
-    await installEvent.prompt();
-    const choice = await installEvent.userChoice;
-    setInstallEvent(null);
-    setVisible(false);
-    if (choice.outcome === "dismissed" && typeof window !== "undefined") {
-      window.localStorage.setItem(DISMISS_KEY, String(Date.now()));
-    }
+    if (prompt?.variant !== "android") return;
+    await prompt.event.prompt();
+    const choice = await prompt.event.userChoice;
+    if (choice.outcome === "dismissed") dismiss();
+    else setPrompt(null);
   }
 
-  if (!visible || !variant) return null;
+  if (!prompt) return null;
+  const { variant } = prompt;
 
   // Position above the chef/admin bottom nav (h-16 = 64px + safe-area). The
   // chef nav itself is z-50 and renders later in the DOM than this

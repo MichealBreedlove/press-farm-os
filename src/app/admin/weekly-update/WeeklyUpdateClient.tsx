@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   Save, Check, Send, Loader2, Sprout, Users, Plus, X, RotateCcw,
@@ -45,6 +45,35 @@ function SectionCard({
       {children}
     </div>
   );
+}
+
+function nextLaterSlot(slots: string[]) {
+  const now = Date.now();
+  return slots.findIndex((iso, i) => i > 0 && Date.parse(iso) > now);
+}
+
+// Keep the menu accurate if the editor stays open across a Pacific send time.
+// Only the visible choices change here. Scheduling still uses the saved settings.
+function useLaterSlots(slots: string[]) {
+  const subscribe = useCallback((notify: () => void) => {
+    const now = Date.now();
+    const alarms = slots.slice(1)
+      .map((iso) => Date.parse(iso) - now)
+      .filter((delay) => delay > 0)
+      .map((delay) => window.setTimeout(notify, delay));
+    document.addEventListener("visibilitychange", notify);
+    return () => {
+      for (const alarm of alarms) window.clearTimeout(alarm);
+      document.removeEventListener("visibilitychange", notify);
+    };
+  }, [slots]);
+
+  const first = useSyncExternalStore(
+    subscribe,
+    () => nextLaterSlot(slots),
+    () => -1,
+  );
+  return first === -1 ? [] : slots.slice(first);
 }
 
 export function WeeklyUpdateClient({
@@ -95,11 +124,10 @@ export function WeeklyUpdateClient({
   const [pickingTime, setPickingTime] = useState(false);
   const isPostponed = postponedWeek === weekAnchor;
   const delay = isPostponed ? null : activeDelay(sendAfter, weekAnchor);
-  const slots = weeklyUpdateSendSlots(weekAnchor);
+  const slots = useMemo(() => weeklyUpdateSendSlots(weekAnchor), [weekAnchor]);
   const windowStart = delay ?? slots[0]!;
   const windowEnd = new Date(Date.parse(windowStart) + 59 * 60_000).toISOString();
-  // Only offer later slots that haven't passed yet (re-evaluated per render).
-  const laterSlots = slots.slice(1).filter((iso) => Date.parse(iso) > Date.now());
+  const laterSlots = useLaterSlots(slots);
   const anchorLabel = new Date(weekAnchor + "T12:00:00").toLocaleDateString("en-US", {
     weekday: "long",
     month: "long",
@@ -351,7 +379,7 @@ export function WeeklyUpdateClient({
           )}
         </div>
 
-        {pickingTime && !isPostponed && (
+        {pickingTime && !isPostponed && laterSlots.length > 0 && (
           <div className="mt-3">
             <p className="text-[10px] uppercase tracking-wider text-farm-muted mb-1.5">
               Choose a start time for {anchorLabel} (Pacific)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CrewToday, CropUnit } from "@/components/shared/CrewToday";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -41,17 +41,20 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
   const [busyId, setBusyId] = useState<string | null>(null);
   const saving = useRef(false);
   const [notice, setNotice] = useState<"saved" | "reopened" | "refresh" | null>(null);
-  // Optimistic: ids finished / reopened here, until the refresh lands.
-  const [justDone, setJustDone] = useState<Set<string>>(new Set());
-  const [justReopened, setJustReopened] = useState<Set<string>>(new Set());
+  // A slow save can finish after a newer list arrived. Only hide cards on
+  // the exact list the person acted on. Fresh server data wins immediately.
+  const list = useMemo(
+    () => ({ today, meId, todayTasks, upcomingTasks, doneTasks }),
+    [today, meId, todayTasks, upcomingTasks, doneTasks],
+  );
+  const [changes, setChanges] = useState<{
+    list: typeof list;
+    done: Set<string>;
+    reopened: Set<string>;
+  } | null>(null);
+  const current = changes?.list === list ? changes : null;
   const [error, setError] = useState(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
-
-  // Fresh server data replaces the optimistic overlay.
-  useEffect(() => {
-    setJustDone(new Set());
-    setJustReopened(new Set());
-  }, [todayTasks, upcomingTasks, doneTasks]);
 
   // The list changes during the day (Micheal adds tasks) — refresh when the
   // phone comes back to the page so it's never stale.
@@ -75,8 +78,14 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
       const outcome = taskActionOutcome(action, res.status, body?.task?.status);
       if (outcome === "error") throw new Error();
       if (outcome === "saved") {
-        if (action === "complete") setJustDone((s) => new Set(s).add(id));
-        else setJustReopened((s) => new Set(s).add(id));
+        setChanges((previous) => {
+          const sameList = previous?.list === list ? previous : null;
+          const done = new Set(sameList?.done);
+          const reopened = new Set(sameList?.reopened);
+          if (action === "complete") done.add(id);
+          else reopened.add(id);
+          return { list, done, reopened };
+        });
         setNotice(action === "complete" ? "saved" : "reopened");
       } else setNotice("refresh");
       router.refresh();
@@ -93,12 +102,12 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
   const [scope, setScope] = useState<"mine" | "all">("mine");
   const inScope = (x: FarmHandTask) =>
     scope === "all" || isForPerson(x.assignee_ids, meId);
-  const openToday = todayTasks.filter((x) => !justDone.has(x.id) && inScope(x));
-  const openUpcoming = upcomingTasks.filter((x) => !justDone.has(x.id) && inScope(x));
-  const done = doneTasks.filter((x) => !justReopened.has(x.id));
+  const openToday = todayTasks.filter((x) => !current?.done.has(x.id) && inScope(x));
+  const openUpcoming = upcomingTasks.filter((x) => !current?.done.has(x.id) && inScope(x));
+  const done = doneTasks.filter((x) => !current?.reopened.has(x.id));
   const queues = groupWorkday(openToday, today);
-  const mineCount = todayTasks.filter((x) => !justDone.has(x.id) && isForPerson(x.assignee_ids, meId)).length;
-  const allCount = todayTasks.filter((x) => !justDone.has(x.id)).length;
+  const mineCount = todayTasks.filter((x) => !current?.done.has(x.id) && isForPerson(x.assignee_ids, meId)).length;
+  const allCount = todayTasks.filter((x) => !current?.done.has(x.id)).length;
 
   // Upcoming, grouped by day.
   const byDate = new Map<string, FarmHandTask[]>();
