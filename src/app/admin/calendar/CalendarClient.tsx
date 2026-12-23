@@ -23,6 +23,17 @@ interface Props {
   initialDate: string | null;
 }
 
+async function requestMonth(year: number, month: number, signal: AbortSignal) {
+  const response = await fetch(`/api/calendar?year=${year}&month=${month}`, {
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = (await response.json()) as CalendarMonth;
+  if (data.key !== monthKey(year, month)) throw new Error("Calendar response is for a different month");
+  return data;
+}
+
 const DAY_HEADERS = ["S", "M", "T", "W", "T", "F", "S"];
 
 const COUNT_NOUNS: Record<CalendarLayer, [string, string]> = {
@@ -121,24 +132,22 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
       previous?.abort();
       const request = new AbortController();
       inflight.current.set(k, request);
-      try {
-        const res = await fetch(`/api/calendar?year=${year}&month=${month}`, {
-          cache: "no-store",
-          signal: request.signal,
+      // Only completed requests update the UI. Starting a request does not
+      // overwrite a cached month, a newer refresh or another month's error.
+      return requestMonth(year, month, request.signal)
+        .then((data) => {
+          if (request.signal.aborted) return;
+          setMonths((prev) => ({ ...prev, [k]: data }));
+          setFailed((prev) => prev[k] ? { ...prev, [k]: false } : prev);
+        })
+        .catch((err) => {
+          if (request.signal.aborted) return;
+          console.error("[CALENDAR] fetch failed", err);
+          setFailed((prev) => ({ ...prev, [k]: true }));
+        })
+        .finally(() => {
+          if (inflight.current.get(k) === request) inflight.current.delete(k);
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as CalendarMonth;
-        if (request.signal.aborted) return;
-        if (data.key !== k) throw new Error("Calendar response is for a different month");
-        setMonths((prev) => ({ ...prev, [k]: data }));
-        setFailed((prev) => prev[k] ? { ...prev, [k]: false } : prev);
-      } catch (err) {
-        if (request.signal.aborted) return;
-        console.error("[CALENDAR] fetch failed", err);
-        setFailed((prev) => ({ ...prev, [k]: true }));
-      } finally {
-        if (inflight.current.get(k) === request) inflight.current.delete(k);
-      }
     },
     [],
   );
@@ -178,7 +187,11 @@ export function CalendarClient({ initialMonth, todayIso, initialDate }: Props) {
   const goTo = (year: number, month: number) => {
     const target = monthKey(year, month);
     // A failed background prefetch gets a fresh attempt on navigation.
-    if (!months[target]) setFailed((prev) => prev[target] ? { ...prev, [target]: false } : prev);
+    // A same-month Today jump does not trigger the loading effect. Keep
+    // Retry visible in that case instead of leaving a spinner with no request.
+    if (target !== key && !months[target]) {
+      setFailed((prev) => prev[target] ? { ...prev, [target]: false } : prev);
+    }
     setCurrent({ year, month });
     // Keep the selection only if it's inside the new month.
     setSelected((s) => (s && s.startsWith(monthKey(year, month)) ? s : null));

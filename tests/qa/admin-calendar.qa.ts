@@ -117,3 +117,16 @@ test("Monday stays at 4 PM Pacific as later times expire without losing edits or
   await expect(note).toHaveValue("Leave this draft intact");
   expect(writes).toEqual([]);
 });
+
+test("Today shortcut keeps Retry available after a failed jump", async ({page}) => {
+  await page.route("**/api/calendar**", route => route.fulfill({ status: 503 }));
+  await page.goto(fixture + "?screen=other-month");
+  const next = page.getByRole("button", { name: "Next month" });
+  await next.click();
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+  await next.press("t");
+  await expect(page).toHaveURL(/date=2026-02-12/);
+  await expect(retry).toBeVisible();
+  await expect(page.getByLabel("Loading", { exact: true })).toHaveCount(0);
+});

@@ -38,7 +38,7 @@ function Fixture({ screen }: { screen: string | null }) {
   }
   return (
     <CalendarClient
-      todayIso="2026-01-12"
+      todayIso={screen === "other-month" ? "2026-02-12" : "2026-01-12"}
       initialDate={null}
       initialMonth={{
         year: 2026, month: 1, key: monthKey(2026, 1), ...monthRange(2026, 1),

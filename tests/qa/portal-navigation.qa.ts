@@ -57,3 +57,16 @@ test("First sign-in honors the farm language and returns to the portal after sav
   await page.goBack();
   await expect(page).toHaveURL(fixture);
 });
+
+test("tapping the current page in More releases the scroll lock", async ({page}) => {
+  await page.goto(fixture + "?view=nav");
+  const overflow = () => page.evaluate(() => document.body.style.overflow);
+  const initial = await overflow();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  const menu = page.getByRole("dialog", { name: "All admin pages" });
+  await expect.poll(overflow).toBe("hidden");
+  await menu.getByRole("link", { name: "Calendar", exact: true }).click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(overflow).toBe(initial);
+  await expect(page).toHaveURL(/\/admin\/calendar$/);
+});

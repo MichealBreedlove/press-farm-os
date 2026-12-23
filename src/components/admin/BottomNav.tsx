@@ -157,6 +157,7 @@ function RouteNav({
                       <Link
                         key={href}
                         href={href}
+                        onClick={() => setMenuOpen(false)}
                         className={cn(
                           "flex items-center gap-2.5 rounded-xl border px-3 py-3 min-h-[48px] transition-colors",
                           active
