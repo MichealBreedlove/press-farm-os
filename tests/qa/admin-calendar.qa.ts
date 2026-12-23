@@ -25,7 +25,7 @@ test("the active month keeps its own spinner and retry while nearby months load"
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(["tasks", "labor", "unknown"]));
   });
   await page.goto(fixture);
-  const orders = page.getByRole("button", { name: "Orders", exact: true });
+  const orders = page.getByRole("button", { name: "Order days", exact: true });
   await expect(orders).toHaveAttribute("aria-pressed", "false");
   await orders.click();
   expect(await page.evaluate(() => localStorage.getItem("pf-admin-calendar-layers"))).toBe('["tasks","orders"]');
@@ -129,4 +129,46 @@ test("Today shortcut keeps Retry available after a failed jump", async ({page}) 
   await expect(page).toHaveURL(/date=2026-02-12/);
   await expect(retry).toBeVisible();
   await expect(page.getByLabel("Loading", { exact: true })).toHaveCount(0);
+});
+
+test("four kitchen orders share one pending calendar day and keep separate details", async ({page}) => {
+  await page.route("**/api/calendar**", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const year = Number(params.get("year"));
+    const month = Number(params.get("month"));
+    const key = year + "-" + String(month).padStart(2, "0");
+    return route.fulfill({json: {year, month, key, days: {}, restaurants: [], foraging: []}});
+  });
+  await page.goto(fixture + "?screen=order-days");
+  await expect(page.getByText("1 order day (1 pending)", {exact: true})).toBeVisible();
+  await expect(page.getByText("4 kitchen orders", {exact: true})).toBeVisible();
+  await expect(page.getByRole("button", {name: /^Order days\s*1$/})).toBeVisible();
+  const date = page.getByRole("button", {name: /Jan 15, 1 order day/});
+  await expect(date).toContainText("1 order day");
+  await expect(page.getByText("Press, Under-Study, Press Bar, Events")).toBeVisible();
+  await date.click();
+  const panel = page.getByRole("region", {name: /Details for/});
+  await expect(panel.getByText(/Kitchen orders\s*4/)).toBeVisible();
+  for (const kitchen of ["Press", "Under-Study", "Press Bar", "Events"]) {
+    await expect(panel.getByText(kitchen, {exact: true})).toBeVisible();
+  }
+  await expect(panel.getByText(/1 line.*1 short/)).toBeVisible();
+  await page.getByRole("button", {name:"Next month"}).click();
+  await expect(page.getByText("0 order days", {exact: true})).toBeVisible();
+  await expect(page.getByText("4 kitchen orders", {exact: true})).toHaveCount(0);
+});
+
+test("a failed order read does not appear as zero and Retry restores counts", async ({page}) => {
+  await page.route("**/api/calendar**", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const year = Number(params.get("year"));
+    const month = Number(params.get("month"));
+    return route.fulfill({json: {year, month, key: year + "-" + String(month).padStart(2,"0"), days: {}, restaurants: [], foraging: []}});
+  });
+  await page.goto(fixture + "?screen=orders-failed");
+  await expect(page.getByText("Order counts unavailable")).toBeVisible();
+  await expect(page.getByText("0 order days", {exact: true})).toHaveCount(0);
+  await page.getByRole("button", {name:"Retry"}).click();
+  await expect(page.getByText("0 order days", {exact: true})).toBeVisible();
+  await expect(page.getByText("Order counts unavailable")).toHaveCount(0);
 });

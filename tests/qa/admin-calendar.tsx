@@ -36,6 +36,23 @@ function Fixture({ screen }: { screen: string | null }) {
       />
     );
   }
+  if (screen === "order-days" || screen === "orders-failed") {
+    const date = "2026-01-15";
+    const orders = ["Press", "Under-Study", "Press Bar", "Events"].map((restaurant, i) => ({
+      id: "o" + i, restaurant, status: i < 2 ? "submitted" : "fulfilled",
+      itemCount: i + 1, shortedCount: i === 0 ? 1 : 0, eventName: null, eventDate: null,
+    }));
+    return <CalendarClient todayIso="2026-01-12" initialDate={null} initialMonth={{
+      year: 2026, month: 1, key: "2026-01", ...monthRange(2026, 1),
+      ordersUnavailable: screen === "orders-failed",
+      days: { [date]: {
+        date, deliveryDate: null, availabilityPublished: false, notified: false,
+        orders: screen === "order-days" ? orders : [],
+        deliveries: [], tasks: [], notes: [], eventRequests: [], harvest: [], labor: null, plantings: [],
+      } },
+      restaurants: [], foraging: [], generatedAt: "2026-01-12T12:00:00Z",
+    }} />;
+  }
   return (
     <CalendarClient
       todayIso={screen === "other-month" ? "2026-02-12" : "2026-01-12"}

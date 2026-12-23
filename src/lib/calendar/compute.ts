@@ -2,6 +2,7 @@
  * Admin calendar — pure compute. No I/O, unit-tested in tests/lib/calendar.test.ts.
  */
 
+import { countsAsOrder, orderDayCount } from "@/lib/order-day";
 import { FORAGE_ITEMS } from "@/lib/foraging-calendar-data";
 import { plantingEvents, plantingLabel, plantingWhere } from "@/lib/planting-calendar/compute";
 import type { PlantingRow } from "@/lib/planting-calendar/types";
@@ -260,7 +261,7 @@ export function buildCalendarMonth(
 export function dayHasActivity(day: CalendarDay | undefined, layers: ReadonlySet<CalendarLayer>): boolean {
   if (!day) return false;
   if (day.deliveryDate) return true;
-  if (layers.has("orders") && day.orders.length > 0) return true;
+  if (layers.has("orders") && orderDayCount(day.orders) > 0) return true;
   if (layers.has("deliveries") && day.deliveries.length > 0) return true;
   if (layers.has("tasks") && day.tasks.length > 0) return true;
   if (layers.has("harvest") && day.harvest.length > 0) return true;
@@ -272,8 +273,10 @@ export function dayHasActivity(day: CalendarDay | undefined, layers: ReadonlySet
 }
 
 export interface MonthTotals {
+  /** Distinct delivery dates with at least one kitchen order. */
   orders: number;
   pendingOrders: number;
+  kitchenOrders: number;
   deliveries: number;
   deliveryTotal: number;
   openTasks: number;
@@ -285,6 +288,7 @@ export function monthTotals(m: CalendarMonth): MonthTotals {
   const t: MonthTotals = {
     orders: 0,
     pendingOrders: 0,
+    kitchenOrders: 0,
     deliveries: 0,
     deliveryTotal: 0,
     openTasks: 0,
@@ -292,8 +296,9 @@ export function monthTotals(m: CalendarMonth): MonthTotals {
     eventRequests: 0,
   };
   for (const day of Object.values(m.days)) {
-    t.orders += day.orders.length;
-    t.pendingOrders += day.orders.filter((o) => o.status === "submitted").length;
+    t.orders += orderDayCount(day.orders);
+    if (day.orders.some((order) => order.status === "submitted")) t.pendingOrders++;
+    t.kitchenOrders += day.orders.filter((order) => countsAsOrder(order.status)).length;
     t.deliveries += day.deliveries.length;
     t.deliveryTotal += day.deliveries.reduce((s, d) => s + d.total, 0);
     t.openTasks += day.tasks.filter((x) => x.status === "open").length;

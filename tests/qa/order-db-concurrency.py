@@ -40,9 +40,9 @@ psql("INSERT INTO restaurant_users(user_id,restaurant_id) VALUES " +
      ",".join("(" + lit(u) + "," + lit(r) + ")" for u,r in [(chef_a,press),(chef_b,press),(chef_u,under)]) +
      "; INSERT INTO delivery_dates(date) VALUES (" + lit(day) + "); INSERT INTO availability_items(id,restaurant_id,delivery_date) VALUES " +
      ",".join("(" + lit(i) + "," + lit(r) + "," + lit(day) + ")" for i,r in [(tomato,press),(basil,press),(mint,press),(under_tomato,under)]) + ";")
-def submission(actor, kitchen, items, token, note="", hold=False, edit=None, revision=None, error=None, role="authenticated"):
+def submission(actor, kitchen, items, token, note="", hold=False, edit=None, revision=None, error=None, role="authenticated", delivery_day=day):
     lines = [{"availability_item_id":i,"quantity_requested":q,"unit_type":"lbs","unit_price_at_order":2.50} for i,q in items]
-    args = [lit(kitchen),lit(day),lit(note),lit(json.dumps(lines))+"::jsonb",lit(token),
+    args = [lit(kitchen),lit(delivery_day),lit(note),lit(json.dumps(lines))+"::jsonb",lit(token),
             lit(edit) if edit else "NULL",lit(revision) if revision else "NULL"]
     sql = "BEGIN; SET LOCAL ROLE "+role+"; SET LOCAL request.jwt.claim.sub="+lit(actor)+"; SELECT public.submit_kitchen_order_v2("+",".join(args)+");"
     if hold:
@@ -103,7 +103,27 @@ assert submission(chef_a,press,[(tomato,1)],"retry")["replayed"]
 submission(chef_a,press,[(tomato,99)],"closed",error="ORDERING_CLOSED")
 assert float(qty(a["order_id"],tomato))==10
 print("PASS: retry after cutoff succeeds without mutation; new orders rejected")
-print("All 5 database scenarios passed (disposable Postgres, synthetic membership and RLS)")
+
+# Two identical, intentional requests by one chef are separate additions.
+# A covering chef can add more; retrying an old token must add nothing.
+addon_day = "2099-01-14"
+carrots, greens = uid(), uid()
+psql(f"""INSERT INTO delivery_dates(date) VALUES ('{addon_day}');
+INSERT INTO availability_items(id,restaurant_id,delivery_date) VALUES
+('{carrots}','{press}','{addon_day}'), ('{greens}','{press}','{addon_day}');""")
+basket = [(carrots, 2), (greens, 1)]
+first = submission(chef_a, press, basket, "first", delivery_day=addon_day)
+second = submission(chef_a, press, basket, "second", delivery_day=addon_day)
+third = submission(chef_b, press, [(carrots, 3)], "third", delivery_day=addon_day)
+order_id = first["order_id"]
+assert all(r["order_id"] == order_id and r["replayed"] is False for r in (first, second, third))
+assert psql(f"SELECT id FROM orders WHERE restaurant_id='{press}' AND delivery_date='{addon_day}'") == order_id
+assert float(qty(order_id, carrots)) == 7 and float(qty(order_id, greens)) == 2
+retry = submission(chef_a, press, basket, "first", delivery_day=addon_day)
+assert retry["replayed"] is True and retry["order_id"] == order_id
+assert float(qty(order_id, carrots)) == 7 and float(qty(order_id, greens)) == 2
+print("PASS: three fresh kitchen submissions combine on one day and replaying the first adds nothing")
+print("All 6 database scenarios passed (disposable Postgres, synthetic membership and RLS)")
 
 # Exercise actual triggers against the same two chefs, rather than setting
 # expected trigger outputs in a mock client.

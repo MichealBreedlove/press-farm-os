@@ -1,12 +1,10 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { todayPacific } from "@/lib/utils";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { HarvestBuckets } from "@/components/admin/HarvestBuckets";
 import { getAvailabilityBuckets } from "@/lib/forecasting";
 import { getCalendarMonth } from "@/lib/calendar/fetch";
-import { monthTotals } from "@/lib/calendar";
 import { CalendarClient } from "./CalendarClient";
 
 export const dynamic = "force-dynamic";
@@ -49,7 +47,6 @@ export default async function AdminCalendarPage({ searchParams }: Props) {
     getCalendarMonth(year, month),
     getAvailabilityBuckets(todayStr),
   ]);
-  const totals = monthTotals(initialMonth);
 
   return (
     <main className="pb-24">
@@ -62,7 +59,7 @@ export default async function AdminCalendarPage({ searchParams }: Props) {
       <EditorialHero
         eyebrow="Farm Schedule"
         title="Calendar"
-        subtitle={`${totals.orders} order${totals.orders === 1 ? "" : "s"} · ${totals.deliveries} deliver${totals.deliveries === 1 ? "y" : "ies"}${totals.deliveryTotal > 0 ? ` · $${totals.deliveryTotal.toFixed(0)}` : ""}${totals.openTasks > 0 ? ` · ${totals.openTasks} open task${totals.openTasks === 1 ? "" : "s"}` : ""}`}
+        subtitle="Each delivery date counts once. Select a day to see each kitchen’s order."
         flower="anise-hyssop"
         backHref="/admin/dashboard"
       />

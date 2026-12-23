@@ -1,3 +1,4 @@
+import { orderDayCount } from "@/lib/order-day";
 import type { CalendarDay, CalendarLayer } from "@/lib/calendar";
 
 /**
@@ -19,10 +20,10 @@ export interface LayerMeta {
 export const LAYER_META: LayerMeta[] = [
   {
     key: "orders",
-    label: "Orders",
+    label: "Order days",
     dot: "bg-pf-master-blue",
     chip: "bg-blue-50 text-blue-700",
-    count: (d) => d.orders.length,
+    count: (d) => orderDayCount(d.orders),
   },
   {
     key: "deliveries",

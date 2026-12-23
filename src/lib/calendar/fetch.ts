@@ -15,7 +15,7 @@ export async function getCalendarMonth(year: number, month: number): Promise<Cal
 
   const [
     { data: deliveryDates },
-    { data: orders },
+    { data: orders, error: ordersError },
     { data: deliveries },
     { data: notifyRows },
     { data: tasks },
@@ -146,7 +146,7 @@ export async function getCalendarMonth(year: number, month: number): Promise<Cal
 
   const rows: CalendarRawRows = {
     deliveryDates: deliveryDates ?? [],
-    orders: orders ?? [],
+    orders: ordersError ? [] : orders ?? [],
     deliveries: deliveries ?? [],
     notifyRows: notifyRows ?? [],
     publishedDates,
@@ -162,5 +162,7 @@ export async function getCalendarMonth(year: number, month: number): Promise<Cal
     restaurants: ((restaurantRows ?? []) as Array<{ name: string }>).map((r) => r.name),
   };
 
-  return buildCalendarMonth(year, month, rows);
+  const calendar = buildCalendarMonth(year, month, rows);
+  if (ordersError || !Array.isArray(orders)) calendar.ordersUnavailable = true;
+  return calendar;
 }
