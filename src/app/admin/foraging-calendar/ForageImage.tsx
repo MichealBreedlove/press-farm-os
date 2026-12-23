@@ -22,6 +22,19 @@ interface CachedImage {
   ts: number;
 }
 
+function cachedPhoto(cacheKey: string): CachedImage | null {
+  try {
+    const raw = localStorage.getItem(`${CACHE_KEY_PREFIX}${cacheKey}`);
+    if (raw) {
+      const photo = JSON.parse(raw) as CachedImage;
+      if (Date.now() - photo.ts < CACHE_TTL_MS) return photo;
+    }
+  } catch {
+    // Missing or unusable cache. Load from the original photo sources.
+  }
+  return null;
+}
+
 type State =
   | { kind: "idle" }
   | { kind: "loading" }
@@ -138,7 +151,11 @@ async function findBestPhoto(
  * Image is rendered with `object-contain` over a cream background so the
  * whole organism is visible — no aggressive macro-crop framing.
  */
-export function ForageImage({
+export function ForageImage(props: ForageImageProps) {
+  return <SpeciesPhoto key={props.cacheKey} {...props} />;
+}
+
+function SpeciesPhoto({
   cacheKey,
   commonName,
   scientificName,
@@ -156,8 +173,10 @@ export function ForageImage({
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
-            setState({ kind: "loading" });
             observer.disconnect();
+            const cached = cachedPhoto(cacheKey);
+            if (!cached) setState({ kind: "loading" });
+            else setState(cached.url ? { kind: "ok", url: cached.url } : { kind: "missing" });
             break;
           }
         }
@@ -166,26 +185,13 @@ export function ForageImage({
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [state.kind]);
+  }, [state.kind, cacheKey]);
 
-  // Once loading, check the cache then call iNat/Wikipedia
+  // A cache miss loads from iNat/Wikipedia.
   useEffect(() => {
     if (state.kind !== "loading") return;
     let cancelled = false;
     const storageKey = `${CACHE_KEY_PREFIX}${cacheKey}`;
-
-    try {
-      const cached = localStorage.getItem(storageKey);
-      if (cached) {
-        const parsed = JSON.parse(cached) as CachedImage;
-        if (Date.now() - parsed.ts < CACHE_TTL_MS) {
-          setState(parsed.url ? { kind: "ok", url: parsed.url } : { kind: "missing" });
-          return;
-        }
-      }
-    } catch {
-      /* ignore corrupt cache */
-    }
 
     findBestPhoto(scientificName, commonName)
       .then((url) => {

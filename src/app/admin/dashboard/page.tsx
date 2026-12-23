@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import Link from "next/link";
 import { activeDelay, slotTimeLabel, weeklyUpdateSendSlots } from "@/lib/weekly-update-schedule";
@@ -237,25 +238,25 @@ export default async function AdminDashboardPage() {
               return (
                 <>
                   <Link href={`/admin/deliveries?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${revFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <Image width={96} height={96} src={`/assets/pressfarm/flowers/${revFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
                     <p className="text-xs text-farm-muted relative">{monthName} Revenue</p>
                     <p className="text-2xl font-bold text-farm-green mt-1 relative">{monthDeliveriesResult.error ? "—" : formatCurrencyWhole(monthRevenue)}</p>
                     <p className="text-[10px] text-farm-muted mt-1 relative">{monthDeliveriesResult.error ? "Delivery totals unavailable" : `${monthDeliveriesResult.data.length} deliveries`}</p>
                   </Link>
                   <Link href={`/admin/expenses?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${expFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <Image width={96} height={96} src={`/assets/pressfarm/flowers/${expFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
                     <p className="text-xs text-farm-muted relative">{monthName} Expenses</p>
                     <p className="text-2xl font-bold text-pf-master-orange mt-1 relative">{monthExpensesResult.error ? "—" : formatCurrencyWhole(monthExpenseTotal)}</p>
                     <p className="text-[10px] text-farm-muted mt-1 relative">{monthExpensesResult.error ? "Expense totals unavailable" : `${monthExpensesResult.data.length} entries`}</p>
                   </Link>
                   <Link href="/admin/orders?view=pending" className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${pendFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <Image width={96} height={96} src={`/assets/pressfarm/flowers/${pendFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
                     <p className="text-xs text-farm-muted relative">Pending Orders</p>
                     <p className="text-2xl font-bold text-farm-green mt-1 relative">{orderCountError ? "—" : pendingTotal}</p>
                     <p className="text-[10px] text-farm-muted mt-1 relative">one per delivery date</p>
                   </Link>
                   <Link href={`/admin/expenses/receipts?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
-                    <img src={`/assets/pressfarm/flowers/${labFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
+                    <Image width={96} height={96} src={`/assets/pressfarm/flowers/${labFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
                     <p className="text-xs text-farm-muted relative">{monthName} Receipts</p>
                     <p className="text-2xl font-bold text-pf-master-violet mt-1 relative">{receiptMonth ? receiptsAttached : "—"}</p>
                     <p className="text-[10px] text-farm-muted mt-1 relative">

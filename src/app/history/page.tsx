@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -189,7 +190,8 @@ export default async function HistoryPage({
                     className="flex items-center gap-3 card-interactive px-4 py-3 min-h-[64px]"
                   >
                     <div className="w-12 h-12 rounded-full bg-farm-cream border border-farm-dark/5 flex items-center justify-center flex-shrink-0">
-                      <img
+                      <Image
+                        width={36} height={36}
                         src={`/assets/pressfarm/flowers/${flower}.png`}
                         alt=""
                         aria-hidden="true"

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState, useMemo } from "react";
 import { Upload, Trash2, X, Search, Check, Loader2, Pencil, Sparkles } from "lucide-react";
 import { MatchPhotosDialog } from "./MatchPhotosDialog";
@@ -16,7 +17,7 @@ const UPLOAD_CONCURRENCY = 3;  // gentler on Supabase Storage edge — was 6, hi
 interface Photo {
   name: string;
   path: string;        // "items/foo-123.jpg" — what the storage API needs to delete
-  url: string;         // public URL — what <img src=> uses
+  url: string;         // public URL for the library thumbnail
   size: number | null;
   updated_at: string | null;
 }
@@ -558,7 +559,8 @@ export function PhotosManagerClient() {
                     className="absolute inset-0 w-full h-full"
                     title={photo.name}
                   >
-                    <img
+                    <Image
+                      fill sizes="(min-width: 768px) 20vw, 33vw" unoptimized
                       src={photo.url}
                       alt={photo.name}
                       className="w-full h-full object-cover"

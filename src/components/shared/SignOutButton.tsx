@@ -18,7 +18,8 @@ export function SignOutButton() {
     // Drop the SW page cache so the next account on this device can't see
     // this one's cached pages offline.
     purgeServiceWorkerCache();
-    window.location.href = "/login";
+    // Start a fresh document and remove this signed-in screen from history.
+    window.location.replace("/login");
   }
 
   return (

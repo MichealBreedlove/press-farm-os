@@ -71,16 +71,20 @@ interface BottomNavProps {
   tasksOpenCount?: number;
 }
 
-export function BottomNav({ inboxUnreadCount = 0, tasksOpenCount = 0 }: BottomNavProps) {
+export function BottomNav(props: BottomNavProps) {
   const pathname = usePathname();
+  // The admin layout persists across pages. Reset the menu and release its
+  // scroll lock on navigation, including browser Back and Forward.
+  return <RouteNav key={pathname} pathname={pathname} {...props} />;
+}
+
+function RouteNav({
+  pathname,
+  inboxUnreadCount = 0,
+  tasksOpenCount = 0,
+}: BottomNavProps & { pathname: string }) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
-
-  // Close the sheet whenever navigation lands — BottomNav persists across
-  // admin routes, so the sheet would otherwise stay open over the new page.
-  useEffect(() => {
-    setMenuOpen(false);
-  }, [pathname]);
 
   // Lock body scroll while the sheet is up.
   useEffect(() => {

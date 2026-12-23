@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect } from "react";
 
 export default function AdminError({
@@ -17,7 +18,8 @@ export default function AdminError({
     <div className="min-h-[60vh] flex items-center justify-center px-6">
       <div className="text-center space-y-5 max-w-sm">
         <div className="relative mx-auto w-28 h-28">
-          <img
+          <Image
+            width={112} height={112}
             src="/assets/pressfarm/flowers/thyme.png"
             alt=""
             aria-hidden="true"

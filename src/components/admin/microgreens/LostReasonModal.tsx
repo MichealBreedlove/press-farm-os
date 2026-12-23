@@ -16,28 +16,22 @@ type Props = {
   onConfirm: (reason: string) => Promise<void>;
 };
 
-export function LostReasonModal({ open, trayCount, onClose, onConfirm }: Props) {
+export function LostReasonModal({ open, ...props }: Props) {
+  return open ? <LostReasonForm {...props} /> : null;
+}
+
+function LostReasonForm({ trayCount, onClose, onConfirm }: Omit<Props, "open">) {
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setReason("");
-      setError(null);
-    }
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !submitting) onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
+  }, [onClose, submitting]);
 
   async function handleConfirm() {
     const trimmed = reason.trim();
@@ -49,7 +43,6 @@ export function LostReasonModal({ open, trayCount, onClose, onConfirm }: Props) 
     setError(null);
     try {
       await onConfirm(trimmed);
-      setReason("");
       onClose();
     } catch (e: any) {
       setError(e?.message ?? "Could not mark as lost.");
@@ -63,7 +56,7 @@ export function LostReasonModal({ open, trayCount, onClose, onConfirm }: Props) 
   return (
     <div
       className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/40"
-      onClick={onClose}
+      onClick={submitting ? undefined : onClose}
     >
       <div
         className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 shadow-xl"
@@ -75,6 +68,7 @@ export function LostReasonModal({ open, trayCount, onClose, onConfirm }: Props) 
             type="button"
             onClick={onClose}
             className="text-farm-muted text-sm px-2 py-1"
+            disabled={submitting}
             aria-label="Close"
           >
             ✕

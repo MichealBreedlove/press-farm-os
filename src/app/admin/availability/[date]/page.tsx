@@ -229,6 +229,7 @@ export default async function AdminAvailabilityEditorPage({
       )}
 
       <AvailabilityEditor
+        key={date}
         items={items}
         availability={availability}
         date={date}

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useBrowserPreference } from "@/hooks/useBrowserPreference";
 import { ChevronDown, Loader2 } from "lucide-react";
 import {
   COPY_WEEKS,
@@ -42,18 +43,12 @@ export function CopySeason({ plantings, todayIso, onAdded }: Props) {
   const [to, setTo] = useState(() => defaultCopyRange(todayIso).end);
   const [weeks, setWeeks] = useState(COPY_WEEKS);
   const [keepRows, setKeepRows] = useState(true);
-  const [tasksOn, setTasksOn] = useState(true);
+  const savedTasks = useBrowserPreference(TASKS_STORAGE_KEY);
+  const [taskChoice, setTasksOn] = useState<boolean | null>(null);
+  const tasksOn = taskChoice ?? (savedTasks !== "off");
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-
-  useEffect(() => {
-    try {
-      setTasksOn(window.localStorage.getItem(TASKS_STORAGE_KEY) !== "off");
-    } catch {
-      // localStorage unavailable — the default stands
-    }
-  }, []);
 
   const thisYear = Number(todayIso.slice(0, 4));
   const rangeOk = isIsoDate(from) && isIsoDate(to) && from <= to;

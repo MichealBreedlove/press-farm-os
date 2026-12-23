@@ -201,9 +201,8 @@ export function AdminOrderEditor({
       if (!res.ok) throw new Error(json.error ?? "Failed to save order");
       // The order may have moved (and merged) — land on the target date's detail.
       const landedDate = json.data?.delivery_date ?? deliveryDate;
-      // Full page load, not a client-side navigation: nothing the browser
-      // remembered about this order (or its editor) survives the save.
-      window.location.assign(`/admin/orders/${landedDate}`);
+      // Load a fresh copy and keep Back from reopening the pre-save editor.
+      window.location.replace(`/admin/orders/${encodeURIComponent(landedDate)}`);
     } catch (err: any) {
       setError(err.message ?? "Failed to save order");
       setSaving(false);

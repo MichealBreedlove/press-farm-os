@@ -410,11 +410,10 @@ export function PlantingSheet({
     },
     rotations,
   );
-  const suggestions = useMemo(() => {
-    const q = form.crop_name.trim().toLowerCase();
-    if (!q || (pickedItem && pickedItem.name.toLowerCase() === q)) return [];
-    return items.filter((i) => i.name.toLowerCase().includes(q)).slice(0, 6);
-  }, [form.crop_name, items, pickedItem]);
+  const query = form.crop_name.trim().toLowerCase();
+  const suggestions = !query || pickedItem?.name.toLowerCase() === query
+    ? []
+    : items.filter((item) => item.name.toLowerCase().includes(query)).slice(0, 6);
 
   function pickItem(item: CatalogItem) {
     setForm((f) => {

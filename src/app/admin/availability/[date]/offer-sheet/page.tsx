@@ -1,9 +1,10 @@
+import Image from "next/image";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CATEGORY_ORDER, CATEGORY_LABELS, UNIT_LABELS } from "@/lib/constants";
-import { getItemImageUrl, PLACEHOLDER_WREATH } from "@/lib/flower-images";
+import { isOptimizableImage, getItemImageUrl, PLACEHOLDER_WREATH } from "@/lib/flower-images";
 import { formatDeliveryDate } from "@/lib/utils";
 import { priceForUnit } from "@/lib/utils";
 import { OfferSheetActions } from "./OfferSheetActions";
@@ -136,7 +137,8 @@ export default async function OfferSheetPage({ params, searchParams }: Props) {
       <article className="max-w-3xl mx-auto px-6 sm:px-10 py-10 sm:py-12 bg-white print:bg-white print:px-0 print:py-0 print:max-w-full">
         {/* Magazine-cover hero */}
         <div className="text-center pb-8 border-b border-pf-master-gold/40 print:border-pf-master-gold">
-          <img
+          <Image
+            width={112} height={112} loading="eager"
             src="/assets/pressfarm/logo/png/pressfarm-mandala-only.png"
             alt="Press Farm mandala"
             className="w-28 h-28 mx-auto mb-4 print:w-20 print:h-20"
@@ -210,7 +212,8 @@ function OfferRow({ row }: { row: any }) {
           ? (isFlower ? "bg-farm-cream" : "bg-farm-cream/60")
           : "bg-farm-cream/60 border border-farm-dark/5"
       }`}>
-        <img
+        <Image
+          width={64} height={64} loading="eager" unoptimized={!!imgUrl && !isOptimizableImage(imgUrl)}
           src={imgUrl ?? PLACEHOLDER_WREATH}
           alt=""
           aria-hidden="true"

@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -119,49 +120,49 @@ export default async function UIKitPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="card text-center p-5">
               <div className="bg-farm-cream rounded-xl py-6 flex items-center justify-center" style={{ minHeight: "180px" }}>
-                <img src="/assets/pressfarm/logo/png/pressfarm-circular-seal-light.png" alt="Light circular seal" className="max-h-36 w-auto" />
+                <Image width={144} height={144} src="/assets/pressfarm/logo/png/pressfarm-circular-seal-light.png" alt="Light circular seal" className="h-auto max-h-36 w-auto" />
               </div>
               <p className="font-display text-base text-farm-dark mt-3 m-0">Circular Seal · Light</p>
               <p className="text-[11px] text-farm-muted mt-1">Page-header · letterhead · premium docs</p>
             </div>
             <div className="card text-center p-5">
               <div className="bg-farm-cream rounded-xl py-6 flex items-center justify-center" style={{ minHeight: "180px" }}>
-                <img src="/assets/pressfarm/logo/png/pressfarm-circular-seal-dark.png" alt="Dark circular seal" className="max-h-36 w-auto" />
+                <Image width={144} height={144} src="/assets/pressfarm/logo/png/pressfarm-circular-seal-dark.png" alt="Dark circular seal" className="h-auto max-h-36 w-auto" />
               </div>
               <p className="font-display text-base text-farm-dark mt-3 m-0">Circular Seal · Dark</p>
               <p className="text-[11px] text-farm-muted mt-1">Stamps · invoices · monochrome contexts</p>
             </div>
             <div className="card text-center p-5">
               <div className="bg-farm-dark rounded-xl py-6 flex items-center justify-center" style={{ minHeight: "180px" }}>
-                <img src="/assets/pressfarm/logo/png/pressfarm-app-icon.png" alt="App icon" className="max-h-36 w-auto" />
+                <Image width={144} height={144} src="/assets/pressfarm/logo/png/pressfarm-app-icon.png" alt="App icon" className="h-auto max-h-36 w-auto" />
               </div>
               <p className="font-display text-base text-farm-dark mt-3 m-0">App Icon</p>
               <p className="text-[11px] text-farm-muted mt-1">iOS home screen · PWA install</p>
             </div>
             <div className="card text-center p-5 sm:col-span-2">
               <div className="bg-farm-cream rounded-xl py-6 px-4 flex items-center justify-center" style={{ minHeight: "180px" }}>
-                <img src="/assets/pressfarm/logo/png/pressfarm-horizontal-logo.png" alt="Horizontal logo" className="max-h-32 w-auto" />
+                <Image width={384} height={128} src="/assets/pressfarm/logo/png/pressfarm-horizontal-logo.png" alt="Horizontal logo" className="h-auto max-h-32 w-auto" />
               </div>
               <p className="font-display text-base text-farm-dark mt-3 m-0">Horizontal Logo</p>
               <p className="text-[11px] text-farm-muted mt-1">Email signatures · header banners · business cards</p>
             </div>
             <div className="card text-center p-5">
               <div className="bg-farm-cream rounded-xl py-6 flex items-center justify-center" style={{ minHeight: "180px" }}>
-                <img src="/assets/pressfarm/logo/png/pressfarm-stacked-logo.png" alt="Stacked logo" className="max-h-36 w-auto" />
+                <Image width={220} height={144} src="/assets/pressfarm/logo/png/pressfarm-stacked-logo.png" alt="Stacked logo" className="h-auto max-h-36 w-auto" />
               </div>
               <p className="font-display text-base text-farm-dark mt-3 m-0">Stacked Logo</p>
               <p className="text-[11px] text-farm-muted mt-1">Square layouts · social profile pics</p>
             </div>
             <div className="card text-center p-5 sm:col-span-2">
               <div className="bg-farm-cream rounded-xl py-6 px-4 flex items-center justify-center" style={{ minHeight: "180px" }}>
-                <img src="/assets/pressfarm/logo/png/pressfarm-wordmark-only.png" alt="Wordmark only" className="max-h-28 w-auto" />
+                <Image width={384} height={112} src="/assets/pressfarm/logo/png/pressfarm-wordmark-only.png" alt="Wordmark only" className="h-auto max-h-28 w-auto" />
               </div>
               <p className="font-display text-base text-farm-dark mt-3 m-0">Wordmark Only</p>
               <p className="text-[11px] text-farm-muted mt-1">Watermarks · invoice footers · text-only contexts</p>
             </div>
             <div className="card text-center p-5">
               <div className="bg-farm-cream rounded-xl py-6 flex items-center justify-center" style={{ minHeight: "180px" }}>
-                <img src="/assets/pressfarm/logo/png/pressfarm-icon-squash-blossom.png" alt="Squash blossom icon" className="max-h-32 w-auto" />
+                <Image width={128} height={128} src="/assets/pressfarm/logo/png/pressfarm-icon-squash-blossom.png" alt="Squash blossom icon" className="h-auto max-h-32 w-auto" />
               </div>
               <p className="font-display text-base text-farm-dark mt-3 m-0">Squash Blossom Icon</p>
               <p className="text-[11px] text-farm-muted mt-1">Signature crop · cropped head, no stem</p>
@@ -175,28 +176,28 @@ export default async function UIKitPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="card text-center p-5">
               <div className="bg-farm-cream rounded-xl py-3 flex items-center justify-center" style={{ minHeight: "150px" }}>
-                <img src="/assets/pressfarm/logo/png/pressfarm-mandala-only.png" alt="Color mandala" className="max-h-32 w-auto" />
+                <Image width={128} height={128} src="/assets/pressfarm/logo/png/pressfarm-mandala-only.png" alt="Color mandala" className="h-auto max-h-32 w-auto" />
               </div>
               <p className="font-display text-base text-farm-dark mt-3 m-0">Color</p>
               <p className="text-[11px] text-farm-muted mt-1">Primary · web hero</p>
             </div>
             <div className="card text-center p-5">
               <div className="bg-farm-cream rounded-xl py-3 flex items-center justify-center" style={{ minHeight: "150px" }}>
-                <img src="/assets/pressfarm/logo/png/pressfarm-mandala-mono-deep-green.png" alt="Monochrome green mandala" className="max-h-32 w-auto" />
+                <Image width={128} height={128} src="/assets/pressfarm/logo/png/pressfarm-mandala-mono-deep-green.png" alt="Monochrome green mandala" className="h-auto max-h-32 w-auto" />
               </div>
               <p className="font-display text-base text-farm-dark mt-3 m-0">Mono · Green</p>
               <p className="text-[11px] text-farm-muted mt-1">Brand-coherent · single-color print</p>
             </div>
             <div className="card text-center p-5">
               <div className="bg-farm-cream rounded-xl py-3 flex items-center justify-center" style={{ minHeight: "150px" }}>
-                <img src="/assets/pressfarm/logo/png/pressfarm-mandala-mono-black.png" alt="Monochrome black mandala" className="max-h-32 w-auto" />
+                <Image width={128} height={128} src="/assets/pressfarm/logo/png/pressfarm-mandala-mono-black.png" alt="Monochrome black mandala" className="h-auto max-h-32 w-auto" />
               </div>
               <p className="font-display text-base text-farm-dark mt-3 m-0">Mono · Black</p>
               <p className="text-[11px] text-farm-muted mt-1">B&amp;W print · stamps</p>
             </div>
             <div className="card text-center p-5">
               <div className="bg-farm-dark rounded-xl py-3 flex items-center justify-center" style={{ minHeight: "150px" }}>
-                <img src="/assets/pressfarm/logo/png/pressfarm-mandala-mono-gold.png" alt="Monochrome gold mandala" className="max-h-32 w-auto" />
+                <Image width={128} height={128} src="/assets/pressfarm/logo/png/pressfarm-mandala-mono-gold.png" alt="Monochrome gold mandala" className="h-auto max-h-32 w-auto" />
               </div>
               <p className="font-display text-base text-farm-dark mt-3 m-0">Mono · Gold</p>
               <p className="text-[11px] text-farm-muted mt-1">Premium · dark surfaces</p>
@@ -263,7 +264,7 @@ export default async function UIKitPage() {
             {FLOWERS.map((f) => (
               <div key={f.file} className="card overflow-hidden text-center">
                 <div className="bg-farm-cream py-6 flex items-center justify-center" style={{ minHeight: "160px" }}>
-                  <img src={`/assets/pressfarm/flowers/${f.file}`} alt={f.name} className="max-h-32 w-auto" />
+                  <Image width={128} height={128} src={`/assets/pressfarm/flowers/${f.file}`} alt={f.name} className="h-auto max-h-32 w-auto" />
                 </div>
                 <div className="p-4">
                   <p className="font-display text-base text-farm-dark m-0">{f.name}</p>
@@ -331,7 +332,7 @@ export default async function UIKitPage() {
             ].map((order) => (
               <div key={`${order.chef}-${order.item}`} className="flex items-center gap-4 p-3 bg-farm-cream/50 rounded-xl border border-farm-dark/5">
                 <div className="w-14 h-14 rounded-full bg-white border border-farm-dark/5 flex items-center justify-center overflow-hidden flex-shrink-0">
-                  <img src={`/assets/pressfarm/flowers/${order.flower}`} alt="" className="h-12 w-auto" />
+                  <Image width={48} height={48} src={`/assets/pressfarm/flowers/${order.flower}`} alt="" className="h-12 w-auto" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-farm-dark">{order.item}</p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useCallback, useMemo, useEffect, useRef } from "react";
+import { useState, useTransition, useCallback, useMemo } from "react";
 import type { Item, AvailabilityItem, Restaurant } from "@/types";
 import type { AvailabilityStatus, ItemCategory, UnitType } from "@/types/database";
 import { kitchenAvailabilityPayload, kitchenAvailabilityStatus, type SharedAvailabilityFields } from "@/lib/availability";
@@ -105,10 +105,7 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
 
   // Build initial state: each restaurant loads its OWN saved status, so
   // per-restaurant chip edits survive a reload instead of being clobbered by
-  // a copy of Press's state on the next save. (The original 2026-05-16
-  // "copy Press to all" seeding predates the per-restaurant chips.) Press
-  // remains the fallback only where a restaurant has no row yet — e.g. an
-  // item published to Press before the other restaurants existed.
+  // a copy of Press's state on the next save. Missing rows stay unavailable.
   const initialStatuses: RestaurantStatuses = useMemo(() => {
     const byRestaurantItem: Record<string, Record<string, AvailabilityItem>> = {};
     for (const a of availability) {
@@ -167,25 +164,17 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
   // Two independent dimensions. filterRestaurantId === null means "All restaurants"
   // (no restaurant constraint); filterStatus === "any" means no status constraint.
   // With "All" + a status, an item matches if ANY restaurant has that status.
-  const [filterRestaurantId, setFilterRestaurantId] = useState<string | null>(null);
-  const [filterStatus, setFilterStatus] = useState<AvailabilityStatus | "any">("any");
+  // Status edits replace maps immutably. Keep the map from the last filter
+  // choice so cycling a chip never makes the row disappear mid-edit.
+  const [filter, setFilter] = useState<{
+    restaurantId: string | null;
+    status: AvailabilityStatus | "any";
+    snapshot: RestaurantStatuses;
+  }>({ restaurantId: null, status: "any", snapshot: statuses });
+  const { restaurantId: filterRestaurantId, status: filterStatus, snapshot: snap } = filter;
 
-  // Always-current statuses, read inside the snapshot effect WITHOUT being a
-  // reactive dependency — so editing a chip while filtered doesn't re-run it.
-  const statusesRef = useRef(statuses);
-  statusesRef.current = statuses;
-
-  // Snapshot of item IDs matching the active filter. null = no narrowing. Recomputed
-  // only when the filter *selection* changes (not on every status edit), so rows
-  // don't vanish out from under you while you cycle a chip through its states.
-  const [matchedIds, setMatchedIds] = useState<Set<string> | null>(null);
-
-  useEffect(() => {
-    if (filterStatus === "any") {
-      setMatchedIds(null);
-      return;
-    }
-    const snap = statusesRef.current;
+  const matchedIds = useMemo(() => {
+    if (filterStatus === "any") return null;
     const ids = new Set<string>();
     if (filterRestaurantId === null) {
       // "All restaurants": match if ANY restaurant has this status.
@@ -203,23 +192,25 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
         if ((map[item.id] ?? "unavailable") === filterStatus) ids.add(item.id);
       }
     }
-    setMatchedIds(ids);
-  }, [filterRestaurantId, filterStatus, items, orderedRestaurants]);
+    return ids;
+  }, [filterRestaurantId, filterStatus, snap, items, orderedRestaurants]);
 
   // Picking a restaurant with no status lens chosen yet defaults to "Available"
   // (the common "what did I turn on" view); otherwise the current status lens is
   // kept. "All" leaves the status lens untouched, so "All + Limited" (everything
   // limited anywhere) stays reachable.
-  const selectRestaurant = useCallback((id: string | null) => {
-    setFilterRestaurantId(id);
-    if (id !== null) setFilterStatus((s) => (s === "any" ? "available" : s));
-  }, []);
+  function selectRestaurant(id: string | null) {
+    setFilter({
+      restaurantId: id,
+      status: id !== null && filterStatus === "any" ? "available" : filterStatus,
+      snapshot: statuses,
+    });
+  }
 
-  const clearFilters = useCallback(() => {
+  function clearFilters() {
     setSearch("");
-    setFilterRestaurantId(null);
-    setFilterStatus("any");
-  }, []);
+    setFilter({ restaurantId: null, status: "any", snapshot: statuses });
+  }
 
   const restaurantSelected = filterRestaurantId !== null;
   const statusActive = filterStatus !== "any";
@@ -496,7 +487,7 @@ export function AvailabilityEditor({ items, availability, date, restaurants }: A
               <button
                 key={st}
                 type="button"
-                onClick={() => setFilterStatus(st)}
+                onClick={() => setFilter({ restaurantId: filterRestaurantId, status: st, snapshot: statuses })}
                 aria-pressed={active}
                 className={`shrink-0 whitespace-nowrap px-2.5 h-[var(--admin-bar-ctl-h)] min-h-0 rounded-full text-[11px] font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-farm-green/40 ${
                   active ? activeCls : "bg-white text-farm-dark/70 border-farm-dark/15"

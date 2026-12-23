@@ -1,6 +1,7 @@
+import Image from "next/image";
 import Link from "next/link";
 import { CATEGORY_LABELS } from "@/lib/constants";
-import { getItemImageUrl } from "@/lib/flower-images";
+import { isOptimizableImage, getItemImageUrl } from "@/lib/flower-images";
 import type { ItemCategory } from "@/types";
 
 interface ChildItem {
@@ -67,7 +68,8 @@ export function SubitemsPanel({ parentId, parentName, subitems }: Props) {
                 >
                   {imgUrl ? (
                     <div className={`w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 ${isFlower ? "bg-farm-cream" : "bg-farm-cream/60"}`}>
-                      <img
+                      <Image
+                        width={48} height={48} unoptimized={!isOptimizableImage(imgUrl)}
                         src={imgUrl}
                         alt={child.name}
                         className={`w-full h-full ${isFlower ? "object-contain p-1" : "object-cover"}`}

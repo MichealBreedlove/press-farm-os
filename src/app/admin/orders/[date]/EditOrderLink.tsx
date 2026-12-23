@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { Pencil } from "lucide-react";
 
 /**
@@ -13,17 +12,18 @@ import { Pencil } from "lucide-react";
  */
 export function EditOrderLink({ href }: { href: string }) {
   return (
-    <Link
+    <a
       href={href}
-      prefetch={false}
-      onClick={(e) => {
-        e.preventDefault();
-        window.location.assign(`${href}?v=${Date.now()}`);
+      onClick={(event) => {
+        // Stamp at activation time and let the browser follow the link.
+        const target = new URL(event.currentTarget.href);
+        target.searchParams.set("v", String(Date.now()));
+        event.currentTarget.href = target.href;
       }}
       className="flex items-center gap-1.5 text-xs text-pf-master-blue hover:text-pf-master-blue/80 transition-colors min-h-0"
     >
       <Pencil className="w-3.5 h-3.5" />
       Edit
-    </Link>
+    </a>
   );
 }
