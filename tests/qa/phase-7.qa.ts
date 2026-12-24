@@ -53,9 +53,11 @@ for (const width of [320, 1280]) {
         const press = page.getByRole("checkbox",{name:/Basil, PRESS,/});
         await press.click();
         await expect(press).toBeChecked();
-        const handoff = page.getByRole("region",{name:"Kitchen handoff"});
-        await handoff.locator("summary").filter({hasText:"PRESS"}).click();
-        await expect(handoff.getByRole("checkbox")).toHaveCount(0);
+        await expect(page.getByRole("region",{name:"Kitchen handoff"})).toHaveCount(0);
+        const card = page.getByRole("article").filter({hasText:"Basil"});
+        await expect(card).toHaveCount(1);
+        const handoff = card.getByRole("group",{name:"PRESS",exact:true});
+        await expect(handoff.getByRole("checkbox")).toBeChecked();
         await handoff.getByRole("button",{name:"Packed, Basil, PRESS"}).click();
         await expect(handoff.getByRole("button",{name:"Delivered, Basil, PRESS"})).toBeEnabled();
         await expect(page.getByRole("checkbox",{name:/Basil, Understudy,/})).not.toBeChecked();
@@ -133,3 +135,60 @@ test("actual signup requires confirmation again after switching restaurants", as
   await expect(submit).toBeDisabled();
   expect(unexpected).toEqual([]);
 });
+
+for (const width of [320,1280]) {
+  test("one crop card carries both kitchens through delivery and extras at "+width, async ({page})=>{
+    page.setDefaultTimeout(6000);
+    const unexpected=monitor(page);
+    await page.setViewportSize({width,height:820});
+    await page.goto(path+"?view=packing");
+    const btn=(name:string)=>page.getByRole("button",{name,exact:true});
+    const add=async (name:string, kitchen:string)=>{
+      await page.getByRole("button",{name:/Add extra/i}).click();
+      await expect(page.getByRole("searchbox",{name:"Search extra items"})).toHaveCount(0);
+      await page.getByLabel("Kitchen",{exact:true}).selectOption({label:kitchen});
+      await page.getByRole("searchbox",{name:"Search extra items"}).fill(name);
+      await page.getByRole("button",{name:new RegExp("^"+name+" ")}).click();
+      await page.getByLabel("Qty",{exact:true}).fill("2");
+      await fits(page);
+      await btn("Add to Delivery").click();
+      await expect(page.getByText("Added 2 BU of "+name+" for "+kitchen)).toBeVisible();
+    };
+    const article=page.getByRole("article");
+    const basil=article.filter({hasText:"Basil"});
+    const picked=page.getByRole("checkbox",{name:/Basil, PRESS,/});
+    await expect(article).toHaveCount(1);
+    await expect(btn("Packed, Basil, PRESS")).toBeDisabled();
+    await btn("To do").click();
+    await picked.click();
+    await page.getByRole("checkbox",{name:/Basil, Understudy,/}).click();
+    await expect(basil).toBeVisible();
+    await btn("Packed, Basil, PRESS").click();
+    await btn("Delivered, Basil, PRESS").click();
+    await expect(btn("Packed, Basil, Understudy")).toHaveAttribute("aria-pressed","false");
+    await btn("Packed, Basil, Understudy").click();
+    await btn("Delivered, Basil, Understudy").click();
+    await expect(basil).toHaveCount(0);
+    await add("Basil","Understudy");
+    await expect(article).toHaveCount(1);
+    await expect(basil.getByLabel("Total quantity")).toHaveText("18");
+    await expect(basil.getByRole("group",{name:"Understudy extra"})).toBeVisible();
+    await expect(basil.getByRole("group",{name:"PRESS extra"})).toHaveCount(0);
+    await btn("Remove Basil").click();
+    await expect(basil.getByRole("group",{name:"Understudy extra"})).toHaveCount(0);
+    await add("Mint","PRESS");
+    await expect(article).toHaveCount(2);
+    const mint=article.filter({hasText:"Mint"});
+    await expect(mint.getByRole("checkbox")).toHaveCount(0);
+    await expect(btn("Delivered, Mint, PRESS, extra")).toBeDisabled();
+    await btn("Packed, Mint, PRESS, extra").click();
+    await expect(btn("Remove Mint")).toHaveCount(0);
+    await btn("Delivered, Mint, PRESS, extra").click();
+    await expect(btn("Packed, Mint, PRESS, extra")).toBeDisabled();
+    await fits(page);
+    await page.reload();
+    await expect(mint).toHaveCount(0);
+    await expect(picked).not.toBeChecked();
+    expect(unexpected).toEqual([]);
+  });
+}

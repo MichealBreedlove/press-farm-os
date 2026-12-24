@@ -12,7 +12,7 @@ import SampleCosts from "@/app/admin/reports/operations/SampleCosts";
 const sections = [
   ["planting", "Planting", "Try scheduling six more bunches of basil for January. Check Row 14, then choose who will sow it."],
   ["briefing", "Daily briefing", "Filter the work due today and check which kitchen still needs to sign."],
-  ["packing", "Harvest & packing", "Check the PRESS share of basil. Open PRESS below to practice packing and delivery. Understudy stays unchecked."],
+  ["packing", "Harvest & packing", "Pick, pack and deliver the PRESS portion on one basil card. Try adding extra mint for Understudy."],
   ["harvest", "Forecast", "Look at this week’s gap. Check the weather and harvest timing before promising basil to either kitchen."],
   ["stock", "Inventory", "Count the basil in storage first. Then try adding a harvest or recording waste."],
   ["costs", "Costs", "Compare delivered value by kitchen and check which crops have enough information for a margin."],
