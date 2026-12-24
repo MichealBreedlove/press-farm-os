@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 export interface ItemOption {
@@ -23,6 +23,7 @@ interface Props {
 
 /** Delivery-only addition. A lost response can be retried with the same token. */
 export function AddExtraRow({ orderId:single, allItems, destinations, onPractice, onAdded, blocked }: Props) {
+  const kitchenInput = useId();
   const [choice, setChoice] = useState("");
   const orderId = destinations ? choice : single;
   const kitchen = destinations?.find(d => d.id === choice)?.name;
@@ -35,6 +36,12 @@ export function AddExtraRow({ orderId:single, allItems, destinations, onPractice
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmation) return;
+    const timeout = window.setTimeout(() => setConfirmation(null), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [confirmation]);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return allItems.slice(0, 12);
@@ -135,13 +142,14 @@ export function AddExtraRow({ orderId:single, allItems, destinations, onPractice
             Cancel
           </button>
         </div>
-        {destinations && <label className="block text-sm font-medium">Kitchen
-          <select value={kitchen ? choice : ""} onChange={e => {setChoice(e.target.value); setSearch(""); reset();}}
+        {destinations && <div>
+          <label htmlFor={kitchenInput} className="block text-sm font-medium">Kitchen</label>
+          <select id={kitchenInput} value={kitchen ? choice : ""} onChange={e => {setChoice(e.target.value); setSearch(""); reset();}}
             className="mt-1 block min-h-11 w-full rounded-lg border bg-white px-2 text-base">
             <option value="">Choose a kitchen</option>
             {destinations.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
-        </label>}
+        </div>}
         {(!destinations || kitchen) && <>
         <input
           aria-label="Search extra items"
@@ -241,7 +249,7 @@ export function AddExtraRow({ orderId:single, allItems, destinations, onPractice
         <button
           type="button"
           disabled={submitting}
-          onClick={reset}
+          onClick={() => {reset(); setOpen(false);}}
           className="flex-1 min-h-[40px] rounded-lg border border-farm-dark/10 text-sm font-medium text-farm-muted bg-white hover:bg-farm-cream/40"
         >
           Cancel

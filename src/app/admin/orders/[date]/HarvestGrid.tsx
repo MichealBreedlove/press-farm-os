@@ -103,7 +103,7 @@ export function HarvestGrid({
               <p className="text-sm font-semibold">{t.overview}</p>
               <p className="text-2xl font-bold tabular-nums">{done} / {rows.length} <span className="text-sm font-medium">{t.accounted}</span></p>
             </div>
-            <div className="text-right"><p className="text-2xl font-bold tabular-nums">{rows.length - done}</p><p className="text-sm font-medium">{t.remaining}</p></div>
+            <div className="text-right"><p className="text-2xl font-bold tabular-nums">{rows.length - done}</p><p className="text-sm font-medium">{workflow ? "Left to pick" : t.remaining}</p></div>
           </div>
           <div className="mt-2 h-2 bg-white/20 rounded-full overflow-hidden" role="progressbar" aria-label={t.overview} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full bg-white rounded-full transition-all" style={{ width: `${percent}%` }}/>
@@ -130,7 +130,7 @@ export function HarvestGrid({
           </div>}
           <label className="flex items-center gap-2 min-h-[44px] rounded-lg border border-farm-dark/20 px-3 focus-within:ring-2 focus-within:ring-farm-green">
             <Search size={18} className="shrink-0 text-farm-muted" aria-hidden="true"/>
-            <input type="search" value={query} onChange={event => setQuery(event.target.value)} className="w-full min-w-0 bg-transparent py-2 text-base text-farm-dark placeholder:text-farm-muted focus:outline-none" placeholder={workflow ? "Search crop or kitchen" : es ? "Buscar cultivo o variedad" : "Search crop or variety"} aria-label={es ? "Buscar cultivo o variedad" : "Search crop or variety"}/>
+            <input type="search" value={query} onChange={event => setQuery(event.target.value)} className="w-full min-w-0 bg-transparent py-2 text-base text-farm-dark placeholder:text-farm-muted focus:outline-none" placeholder={workflow ? "Search crop or kitchen" : es ? "Buscar cultivo o variedad" : "Search crop or variety"} aria-label={workflow ? "Search crop or kitchen" : es ? "Buscar cultivo o variedad" : "Search crop or variety"}/>
           </label>
           <label className="flex items-center gap-2 text-sm font-semibold text-farm-dark">
             {es ? "Categoría" : "Category"}
@@ -144,7 +144,7 @@ export function HarvestGrid({
             {(query || category !== "all" || (openOnly && onOpenOnlyChange)) && <button type="button" onClick={resetFilters} className="min-h-[44px] px-2 text-sm font-semibold text-farm-green underline">{es ? "Limpiar filtros" : "Clear filters"}</button>}
           </div>
         </section>
-        {shown === 0 && <p className="card p-5 text-center font-medium text-farm-green">{openOnly && category === "all" && !query ? (workflow ? "All kitchen work is complete." : t.nothing) : es ? "No hay cultivos que coincidan. Limpia los filtros." : "No matching crops. Clear the filters to see all items."}</p>}
+        {shown === 0 && <p className="card p-5 text-center font-medium text-farm-green">{workflow && !sections.length ? "No items yet. Add an extra to start packing." : openOnly && category === "all" && !query ? (workflow ? "All kitchen work is complete." : t.nothing) : es ? "No hay cultivos que coincidan. Limpia los filtros." : "No matching crops. Clear the filters to see all items."}</p>}
         {filtered.map(({ key, rows: visible }) => {
           const group = categories.find(c => c.key === key)?.rows ?? [];
           return (
@@ -176,7 +176,7 @@ export function HarvestGrid({
                       <span className={cn("w-7 h-7 rounded-md border-2 flex items-center justify-center shrink-0", harvested ? "bg-farm-green border-farm-green text-white" : partial ? "border-farm-green text-farm-green" : "border-farm-dark/40")} aria-hidden="true">{harvested ? <Check size={19}/> : partial ? <span className="w-3 h-0.5 bg-current rounded"/> : null}</span>
                     )}
                     <span className="min-w-0 flex-1">
-                      <span className={cn("block text-base font-bold text-farm-dark break-words leading-tight", harvested && "line-through")}>{row.name}</span>
+                      <span className={cn("block text-base font-bold text-farm-dark break-words leading-tight", !workflow && harvested && "line-through")}>{row.name}</span>
                       {details && <span className="block text-xs text-farm-muted break-words mt-0.5">{details}</span>}
                       {!supplemental && source && source.where.length > 0 && <span className="flex items-start gap-1 text-xs text-farm-green mt-0.5"><MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true"/>{source.where.join("; ")}</span>}
                       <span className={cn("block text-xs font-medium mt-0.5", harvested ? "text-farm-green" : "text-farm-muted")}>{status}</span>
