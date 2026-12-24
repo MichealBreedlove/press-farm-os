@@ -5,13 +5,15 @@ import Planning from "@/app/admin/planning/Planning";
 import Produce from "@/app/admin/produce/Produce";
 import { SimulationClient } from "@/app/admin/training-simulation/SimulationClient";
 import { samplePlan, sampleStock } from "./examples";
+import { Packing } from "./Packing";
 import { Orientation } from "./Orientation";
 import SampleCosts from "@/app/admin/reports/operations/SampleCosts";
 
 const sections = [
   ["planting", "Planting", "Try scheduling six more bunches of basil for January. Check Row 14, then choose who will sow it."],
   ["briefing", "Daily briefing", "Filter the work due today and check which kitchen still needs to sign."],
-  ["harvest", "Harvest", "Look at this week’s gap. Check the weather and harvest timing before promising basil to either kitchen."],
+  ["packing", "Harvest & packing", "Check the PRESS share of basil. Open PRESS below to practice packing and delivery. Understudy stays unchecked."],
+  ["harvest", "Forecast", "Look at this week’s gap. Check the weather and harvest timing before promising basil to either kitchen."],
   ["stock", "Inventory", "Count the basil in storage first. Then try adding a harvest or recording waste."],
   ["costs", "Costs", "Compare delivered value by kitchen and check which crops have enough information for a margin."],
   ["team", "First shift", "Choose a kitchen or practice the steps for another role."],
@@ -39,6 +41,7 @@ export function Review({ view }: { view?: string }) {
       </div>
     </div>
     {(active === "planting" || active === "harvest") && <Planning key={active} data={samplePlan()} sample={active} />}
+    {active === "packing" && <Packing />}
     {active === "briefing" && <Briefing data={sampleBriefing()} demo />}
     {active === "stock" && <Produce initial={sampleStock()} preview sample />}
     {active === "costs" && <SampleCosts />}

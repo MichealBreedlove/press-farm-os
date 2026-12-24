@@ -43,6 +43,14 @@ async function mount() {
   root.render(query.has("admin") ?
     <div className="mx-auto max-w-3xl space-y-4 p-4">
       <AdminHarvestChecklist {...props} actor={actor} preview handoffs={buildHandoffs(orders,[])}
+        edits={{catalog:[],lines:Object.fromEntries(orders.map(o => {
+          const l = o.order_items[0];
+          return [l.id,{orderId:o.id,canEdit:true,event:null,item:{
+            id:l.id,itemName:l.availability_item.item.name,category:l.availability_item.item.category,
+            unitType:l.unit_type,quantityRequested:l.quantity_requested,quantityFulfilled:null,
+            isShorted:false,shortageReason:null,fieldVersion:l.field_version,notes:o.restaurant.name+" note",
+          }}];
+        }))}}
         lineOrders={Object.fromEntries(orders.map(o => [o.order_items[0].id, o.id]))} />
     </div> :
     <HarvestClient {...props} initialTab="harvest" today={day} dates={[day]} orderDates={[day]}

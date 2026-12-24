@@ -46,7 +46,7 @@ const UNIT_NAMES: Record<"en" | "es", Record<string, string>> = {
 /** Same consolidated rows and mutations; a field-friendly screen and a separate paper pick sheet. */
 export function HarvestGrid({
   restaurants, categories, labels, onToggleRow, busyRowKey, captureDate,
-  sources, nothingInHarvestLabel, lang = "en", openOnly = false, onOpenOnlyChange,
+  sources, nothingInHarvestLabel, lineDetails, lang = "en", openOnly = false, onOpenOnlyChange,
 }: {
   restaurants: { id: string; name: string }[];
   categories: HarvestGridCategory[];
@@ -58,6 +58,7 @@ export function HarvestGrid({
   captureDate?: string;
   sources?: HarvestGridSources;
   nothingInHarvestLabel?: string;
+  lineDetails?: Record<string, { event: string | null; item: { notes?: string | null } }>;
   lang?: "en" | "es";
   openOnly?: boolean;
   onOpenOnlyChange?: (value: boolean) => void;
@@ -209,6 +210,34 @@ export function HarvestGrid({
                           ) : <div key={r.id} className={classes}>{contents}</div>;
                         })}
                       </div>
+                      {lineDetails && restaurants.map(r => {
+                        const lines = row.lineStates?.filter(l => l.restaurantId === r.id) ?? [];
+                        if (!lines.length) return null;
+                        const notes = lines.map((line, i) => {
+                          const info = lineDetails[line.id];
+                          const label = [r.name, info?.event || (lines.length > 1 ? "Order " + (i + 1) : "")].filter(Boolean).join(" · ");
+                          return { line, label, note: info?.item.notes, event: info?.event };
+                        });
+                        return <div key={r.id}>
+                          {notes.map(({line,label,note,event}) => note || event ?
+                            <p key={line.id} className="mb-1 break-words rounded-lg bg-amber-50 px-2 py-1 text-sm text-amber-950">
+                              <strong>{label}</strong>{note && " · " + note}
+                            </p> : null)}
+                          {lines.length > 1 && onToggleRow && lines.some(l => l.editable && !l.shorted) &&
+                            <details className="text-sm">
+                              <summary className="min-h-11 cursor-pointer py-3 font-semibold">Check individual {r.name} orders</summary>
+                              {notes.map(({line,label}) => <button key={line.id} type="button" role="checkbox"
+                                aria-checked={line.picked} disabled={!line.editable || line.shorted || !!busyRowKey}
+                                onClick={() => onToggleRow({...row, lineStates:[line], lineIds:[line.id], resolvedLineCount:line.picked ? 1 : 0}, !line.picked)}
+                                className="flex w-full min-h-11 items-center gap-2 text-left disabled:opacity-60">
+                                <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded border border-farm-green">
+                                  {line.picked && <Check size={16} />}
+                                </span>
+                                {label} · {formatQty(line.qty ?? 0)} {unitName(row.unit)}{line.shorted && " · Shortage"}
+                              </button>)}
+                            </details>}
+                        </div>;
+                      })}
                       {captureDate && canToggle && pickedPortions.length > 0 &&
                         <MeasuredHarvest key={captureDate + pickedPortions.map(p => p.id).join(",")}
                           date={captureDate} portions={pickedPortions} es={es} units={UNIT_NAMES[lang]} />}

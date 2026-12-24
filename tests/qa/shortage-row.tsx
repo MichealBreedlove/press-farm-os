@@ -31,9 +31,6 @@ function Sample() {
   return <main>
     <button onClick={() => setLine({ ...item, quantityRequested: 8, fieldVersion: version })}>Chef adds 3 lb</button>
     <button onClick={() => setLine({ ...line, packed: true })}>Pack item</button>
-    <button onClick={() => window.dispatchEvent(new CustomEvent("pf:display-checks", { detail: { line: true } }))}>
-      Show queued check
-    </button>
     <InlineShortageRow orderId="order" orderItem={line} canEdit
       catalogItems={[{ id: "other", name: "Cherry", unit_type: "lbs" }]} />
   </main>;

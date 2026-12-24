@@ -5,11 +5,13 @@
 Keep the draft branch separate from main until Micheal approves the preview. The Vercel preview shares the existing database. Open **/about/phase-7** for fictional records and local practice. That route returns 404 on production. Reload to discard practice changes.
 
 1. In Planting, compare the 18 bunches requested with the 12 expected. Switch from Row 14 to Row 15. There is too little room on Row 15. Switch back, review the sowing and pull dates, choose an employee and simulate approval. Confirm that the separate draft download remains available.
-2. In Harvest, open the weather and yield explanation. The December request is too close for a new sowing. The January example has time for a new planting. These quantities, dates and rows illustrate the workflow.
+2. In Forecast, open the weather and yield explanation. The December request is too close for a new sowing. The January example has time for a new planting. These quantities, dates and rows illustrate the workflow.
 3. In Daily briefing, filter by crew, planting, harvest and deliveries. Distinguish a missing delivery log from an unsigned delivery. A forecast warning is separate from an actual shortage.
 4. In Inventory, establish a physical count first. Add an amount sent into storage, use part and record a reason for waste. Check that an overdraw is rejected. Harvest and delivery totals are references and never automatically change storage.
 5. Check Costs for kitchen value, direct costs, missing data and margins. Delivery value is internal. It cannot establish net cash profit. Hourly work and expense records can cover the same labor.
 6. In First shift, select a kitchen, confirm it and change it. Confirm again. Try a Spanish harvest exercise. In Order practice, check one kitchen’s portion independently before checking the entire row.
+
+7. In Harvest & packing, check the PRESS portion of basil. Understudy remains open. Expand PRESS to pack and deliver. Only the shared harvest sheet has pick checkboxes. In live orders, shortages and substitutions are edited on the kitchen's packing lines. The order cards contain notes, extras and order actions.
 
 ## Release after approval
 

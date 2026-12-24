@@ -42,11 +42,24 @@ for (const width of [320, 1280]) {
     await expect(review).toBeVisible();
     await expect(page.getByText(/Simulation complete/)).toHaveCount(0);
     for (const [view, heading] of [
-      ["harvest", "Farm planning"], ["briefing", "Daily briefing"], ["stock", "Produce inventory"],
+      ["packing", "Harvest & Packing"], ["harvest", "Farm planning"], ["briefing", "Daily briefing"], ["stock", "Produce inventory"],
       ["team", "First shift"], ["costs", "Value and costs"], ["practice", "Training simulation"],
     ]) {
       await page.goto(path + "?view=" + view);
       await expect(page.getByRole("heading", { name: heading, exact: true }).first()).toBeVisible();
+      if (view === "packing") {
+        await expect(page.getByText("Basil", { exact:true }).filter({visible:true})).toHaveCount(1);
+        await expect(page.getByRole("region", { name:"Harvest progress" })).toHaveCount(1);
+        const press = page.getByRole("checkbox",{name:/Basil, PRESS,/});
+        await press.click();
+        await expect(press).toBeChecked();
+        const handoff = page.getByRole("region",{name:"Kitchen handoff"});
+        await handoff.locator("summary").filter({hasText:"PRESS"}).click();
+        await expect(handoff.getByRole("checkbox")).toHaveCount(0);
+        await handoff.getByRole("button",{name:"Packed, Basil, PRESS"}).click();
+        await expect(handoff.getByRole("button",{name:"Delivered, Basil, PRESS"})).toBeEnabled();
+        await expect(page.getByRole("checkbox",{name:/Basil, Understudy,/})).not.toBeChecked();
+      }
       if (view === "harvest") {
         await expect(page.getByText(/Frost watch at/)).toBeVisible();
         await page.getByRole("button", {name:"Plan a sowing"}).click();

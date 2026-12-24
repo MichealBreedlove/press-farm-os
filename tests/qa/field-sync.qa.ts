@@ -127,6 +127,16 @@ test("manager preview separates harvest, packing, delivery and receipt and reset
   await expect(page.getByText(/^Preview only/)).toBeVisible();
   const handoff = page.getByRole("region",{name:"Kitchen handoff"});
   await handoff.locator("summary").filter({hasText:"PRESS"}).click();
+  await expect(page.getByRole("region", {name:"Harvest progress"})).toHaveCount(1);
+  await expect(handoff.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("checkbox",{name:/Mark harvested.*Sungold/})).toHaveCount(3);
+  const adjustment = handoff.getByRole("button",{name:/Shortage or substitute/});
+  await expect(adjustment).toHaveCount(1);
+  await expect(adjustment).toContainText("PRESS note");
+  await adjustment.click();
+  await expect(handoff.getByLabel("Picked quantity")).toHaveValue("5");
+  await handoff.getByRole("button",{name:"Cancel"}).click();
+  await expect(press(page)).not.toBeChecked();
   const pack = handoff.getByRole("button",{name:"Packed, Sungold, PRESS"});
   const deliver = handoff.getByRole("button",{name:"Delivered, Sungold, PRESS"});
   await expect(pack).toBeDisabled();
@@ -136,6 +146,7 @@ test("manager preview separates harvest, packing, delivery and receipt and reset
   await expect(deliver).toBeDisabled();
   await pack.click();
   await expect(pack).toHaveAttribute("aria-pressed","true");
+  await expect(handoff.getByRole("button",{name:/PRESS note/})).toBeDisabled();
   await expect(deliver).toBeEnabled();
   await deliver.click();
   await expect(pack).toBeDisabled();
