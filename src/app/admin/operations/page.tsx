@@ -14,7 +14,7 @@ import Operations from "./Operations";
 
 export const dynamic = "force-dynamic";
 
-export default async function OperationsPage() {
+export default async function OperationsPage({ searchParams }: { searchParams: Promise<{ panel?: string }> }) {
   const auth = await requireAdmin(await createClient());
   if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
   const db = createAdminClient();
@@ -29,6 +29,7 @@ export default async function OperationsPage() {
   );
 
   const today = todayPacific();
+  const initialPanel = (await searchParams).panel === "costs" ? "Costs" : "Overview";
   // One unavailable source must never turn into a reassuring zero elsewhere.
   const [crew, inventory, places, costs, weather] = await Promise.all([
     loadCrew(db, farmId, today).catch(() => null),
@@ -37,6 +38,6 @@ export default async function OperationsPage() {
     loadCosts(db, farmId, today).catch(() => null),
     loadWeather(today).catch(() => []),
   ]);
-  return <Operations key={today} today={today} preview={previewOnly()} crew={crew}
+  return <Operations key={today + initialPanel} initialPanel={initialPanel} today={today} preview={previewOnly()} crew={crew}
     inventory={inventory} places={places} costs={costs} weather={weather} />;
 }

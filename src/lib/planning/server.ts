@@ -3,7 +3,7 @@ import { fetchAllRows } from "@/lib/fetch-all";
 import { addDays } from "@/lib/forecasting/dates";
 import type { ForecastMicrogreenBatchRow } from "@/lib/forecasting/types";
 import { DEFAULT_FIELD_LAYOUT, parseFieldLayout } from "@/lib/planting-calendar/layout";
-import { toRequests, type Ordered } from "./requests";
+import { remainingPicks, toRequests, type Handoff, type Ordered } from "./requests";
 import { harvests, WEEKS, type Catalog, type Micro, type Picked, type Tray } from "./supply";
 import { successionData, type DatedField } from "./succession";
 import { predictions, type PlanningData } from "./plan";
@@ -21,15 +21,16 @@ async function all<T>(query: Query) {
 
 // Called only after the page's active admin check. The current installation has
 // one farm and no profile-to-farm relation. Never aggregate across installations.
-export async function loadPlanning(today: string): Promise<PlanningData> {
+export async function loadPlanning(today: string, scope: "planning" | "openWeek" = "planning"): Promise<PlanningData> {
   // Generated types predate several growing and multi-chef columns.
   const db = createAdminClient() as any;
   const farm = await db.from("farms").select("id").single();
   if (farm.error || !farm.data?.id) throw new Error("Cannot identify a single farm");
   const own = (table: string, cols: string) => db.from(table).select(cols).eq("farm_id", farm.data.id);
   const since = addDays(today, -56);
-  const last = addDays(today, WEEKS * 7 - 1);
-  const valuePromise = Promise.all([
+  const openWeek = scope === "openWeek";
+  const last = addDays(today, openWeek ? 6 : WEEKS * 7 - 1);
+  const valuePromise = openWeek ? null : Promise.all([
     all<ValueDelivery>(db.from("deliveries").select("id,delivery_date,status,total_value")
       .gte("delivery_date", since).lt("delivery_date", today)),
     all<ValueLine>(db.from("delivery_items")
@@ -38,15 +39,16 @@ export async function loadPlanning(today: string): Promise<PlanningData> {
     all<Expense>(own("farm_expenses", "id,date,amount,category").gte("date", since).lt("date", today)),
   ]).then(([deliveries, lines, expenses]) => summarizeValue(today, deliveries, lines, expenses)).catch(() => null);
 
-  const [restaurants, catalog, ordered, accepted, fields, picks, crops, batches, trays, cut, packed, layout, value] =
+  const [restaurants, catalog, ordered, accepted, fields, picks, crops, batches, trays, cut, packed, layout, value, handoffs] =
     await Promise.all([
       all<Restaurant>(own("restaurants", "id,slug,name")),
       all<Catalog>(own("items", "id,name,category,unit_type,seasonal_months,days_to_maturity,days_to_maturity_baby,sow_method,indoor_start_weeks,harvest_window_days,yield_per_row_ft,yield_unit,is_archived")),
       all<Ordered>(db.from("order_items")
-        .select("id,quantity_requested,quantity_fulfilled,is_shorted,unit_type,size_label,color_key,variety_key,menu_section,availability_items(item_id),orders!inner(delivery_date,status,restaurant_id,event_date)")
-        .in("orders.status", ["submitted", "in_progress", "fulfilled"])
-        .gte("orders.delivery_date", addDays(today, -406)).lte("orders.delivery_date", last)),
-      all<{ order_item_id: string }>(db.from("event_requests").select("id,order_item_id")
+        .select((openWeek ? "picked_at,packed_at,received_at,pick_credit," : "") +
+          "id,quantity_requested,quantity_fulfilled,is_shorted,unit_type,size_label,color_key,variety_key,menu_section,availability_items(item_id),orders!inner(delivery_date,status,restaurant_id,event_date)")
+        .in("orders.status", openWeek ? ["submitted"] : ["submitted", "in_progress", "fulfilled"])
+        .gte("orders.delivery_date", openWeek ? today : addDays(today, -406)).lte("orders.delivery_date", last)),
+      openWeek ? [] : all<{ order_item_id: string }>(db.from("event_requests").select("id,order_item_id")
         .eq("status", "accepted").not("order_item_id", "is", null)),
       all<DatedField>(own("plantings", "id,crop_name,item_id,variety,status,sow_date,transplant_date,harvest_start,harvest_end,termination_date,bed_feet,quantity,quantity_unit,location_place,location_quadrant,location_rows,harvest_size")
         .in("status", ["planned", "planted", "growing", "harvesting", "terminated"])),
@@ -59,9 +61,11 @@ export async function loadPlanning(today: string): Promise<PlanningData> {
       all<{ source_tray_id: string }>(db.from("delivery_items").select("id,source_tray_id").not("source_tray_id", "is", null)),
       db.from("farm_settings").select("value").eq("key", "field_layout").maybeSingle(),
       valuePromise,
+      openWeek ? all<Handoff>(db.from("deliveries").select("id,restaurant_id,delivery_date,status,closed_at,restaurants!inner(farm_id)")
+        .eq("restaurants.farm_id", farm.data.id).gte("delivery_date", today).lte("delivery_date", last)) : [],
     ]);
   if (layout.error) throw new Error("Cannot verify row lengths");
-  const { lines, skipped } = toRequests(ordered, restaurants, catalog, accepted);
+  const { lines, skipped } = toRequests(openWeek ? remainingPicks(ordered, handoffs) : ordered, restaurants, catalog, accepted);
   const used = new Set([...cut.map(t => t.tray_id), ...packed.map(t => t.source_tray_id)]);
   const parsedLayout = parseFieldLayout(layout.data?.value);
   const rowLengths = parsedLayout === DEFAULT_FIELD_LAYOUT ? { quadrants: {} } : parsedLayout;
@@ -71,5 +75,5 @@ export async function loadPlanning(today: string): Promise<PlanningData> {
     ...(value?.crops.map(c => c.itemId) ?? [])]);
   const kitchens = Object.fromEntries(restaurants.map(r => [r.slug, r.name]));
   return { today, kitchens, items: catalog.filter(i => needed.has(i.id)), crops: crops.filter(c => c.item_id && needed.has(c.item_id)),
-    windows, ...prediction, skipped, value, succession:successionData(today,rowLengths,fields,picks,needed) };
+    windows, ...prediction, skipped, value, succession: openWeek ? undefined : successionData(today,rowLengths,fields,picks,needed) };
 }

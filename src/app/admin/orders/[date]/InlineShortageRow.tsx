@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, X, Repeat } from "lucide-react";
 import { formatQty } from "@/lib/utils";
 import { UNIT_LABELS } from "@/lib/constants";
 import { formatSizeLabel } from "@/lib/leaf-sizes";
 
-interface OrderItemForRow {
+export interface OrderItemForRow {
   id: string;
   itemName: string;
   category: string;
@@ -113,30 +113,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
     setReplQty("");
     setReplSearch("");
   }
-  // Only show optimistic checks for the same server snapshot. A quantity
-  // change or undo can invalidate a check even when picked_at stays null.
-  const [displayCheck, setDisplayCheck] = useState<{ revision: string; picked: boolean } | null>(null);
-  const canPick = editable && !saving && !orderItem.isShorted;
-  useEffect(() => {
-    function reflect(e: Event) {
-      const picked = (e as CustomEvent<Record<string, boolean>>).detail[orderItem.id];
-      if (typeof picked === "boolean") setDisplayCheck({ revision, picked });
-    }
-    window.addEventListener("pf:display-checks", reflect);
-    return () => window.removeEventListener("pf:display-checks", reflect);
-  }, [orderItem.id, revision]);
-
   const isShorted = orderItem.isShorted;
-  const isPicked = displayCheck?.revision === revision ? displayCheck.picked : Boolean(orderItem.pickedAt);
-
-  /**
-   * Toggle the picked_at timestamp. Stops event bubbling so tapping the
-   * checkbox doesn't also expand the shortage editor.
-   */
-  function togglePicked(e: React.MouseEvent) {
-    e.stopPropagation();
-    if (canPick) window.dispatchEvent(new CustomEvent("pf:pick-line",{detail:orderItem.id}));
-  }
 
   async function saveShortage(fulfilled: number, clear = false) {
     if (saving || !editable || draftRevision !== revision) return;
@@ -227,9 +204,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
 
   return (
     <div
-      className={`border-b border-gray-50 last:border-0 ${isShorted ? "bg-pf-master-orange/8" : ""} ${
-        isPicked ? "bg-farm-green/5" : ""
-      } transition-colors`}
+      className={isShorted ? "rounded-lg bg-pf-master-orange/8" : ""}
     >
       {/* Main row — tap anywhere to toggle the shortage editor if editable */}
       <button
@@ -238,56 +213,13 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
         aria-expanded={expanded && editable}
         title={orderItem.packed && canEdit ? "Unpack this item before changing a shortage." : undefined}
         disabled={!editable || saving}
-        className={`w-full px-4 py-3 flex items-center gap-3 text-left ${
+        className={`w-full min-h-11 py-2 flex flex-wrap items-center gap-2 text-left ${
           editable ? "hover:bg-farm-cream/40" : ""
         } transition-colors disabled:cursor-default`}
       >
-        {/* Pick checkbox — large 44×44 tap target so it's harvest-glove
-            friendly. Stops propagation so it doesn't also open the
-            shortage editor. Disabled rendering when canEdit=false. */}
-        <span
-          role="checkbox"
-          aria-checked={isPicked}
-          aria-label={isPicked ? "Mark as not picked" : "Mark as picked"}
-          aria-disabled={!canPick}
-          tabIndex={canPick ? 0 : -1}
-          onClick={togglePicked}
-          onKeyDown={(e) => {
-            if (canPick && (e.key === " " || e.key === "Enter")) {
-              e.preventDefault();
-              togglePicked(e as unknown as React.MouseEvent);
-            }
-          }}
-          className={`flex-shrink-0 w-7 h-7 rounded-md border-2 flex items-center justify-center transition-colors ${
-            isPicked
-              ? "bg-farm-green border-farm-green"
-              : editable
-                ? "bg-white border-farm-dark/25 hover:border-farm-green"
-                : "bg-farm-cream/40 border-farm-dark/15"
-          } ${canPick ? "cursor-pointer" : "cursor-default"}`}
-        >
-          {isPicked && (
-            <svg
-              className="w-4 h-4 text-white"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={3.5}
-              aria-hidden="true"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-            </svg>
-          )}
-        </span>
-        <div className="flex-1 min-w-0">
+        <div className="min-w-[min(100%,8rem)] flex-1">
           <p
-            className={`text-sm font-medium truncate ${
-              isShorted
-                ? "text-orange-800"
-                : isPicked
-                  ? "text-farm-muted line-through"
-                  : "text-farm-dark"
-            }`}
+            className={`text-sm font-semibold break-words ${isShorted ? "text-orange-800" : "text-farm-dark"}`}
           >
             {orderItem.itemName}
             {orderItem.isEvent && (
@@ -342,7 +274,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
             </p>
           )}
         </div>
-        <div className="text-right flex-shrink-0">
+        <div className="max-w-full break-words text-right">
           {/* Container chip — distinct visual so the harvester can scan
               for "what vessel does this go in" at a glance. Different
               container per item is the norm here, not the exception. */}
@@ -370,11 +302,10 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
           )}
         </div>
         {editable && (
-          <AlertTriangle
-            className={`w-4 h-4 flex-shrink-0 ${
-              isShorted ? "text-pf-master-orange" : "text-farm-muted/60"
-            }`}
-          />
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 underline">
+            <AlertTriangle className="size-4" aria-hidden="true" />
+            {expanded ? "Close" : isShorted ? "Edit shortage" : "Shortage or substitute"}
+          </span>
         )}
       </button>
 
@@ -391,8 +322,8 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
         </div>
       )}
       {expanded && editable && !changed && (
-        <div className="px-4 pb-3 pt-1 bg-pf-master-orange/[0.04] space-y-2 border-t border-pf-master-orange/20">
-          <div className="flex items-center gap-2">
+        <div className="pb-3 pt-1 bg-pf-master-orange/[0.04] space-y-2 border-t border-pf-master-orange/20">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-farm-muted flex-shrink-0">
               Picked:
             </span>

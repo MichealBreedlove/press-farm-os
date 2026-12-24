@@ -6,8 +6,8 @@ const en: Record<GuideKind, Guide> = {
   manager: {
     title: "Start here — running the farm",
     steps: ["Open Tasks to see who needs to do what today.", "Open Orders, choose the delivery day, harvest the total and pack each kitchen’s portion.", "Record actual quantities, including shortages and extras, before sending the delivery to receiving.", "Use Growing to plan crops and Availability to publish what kitchens can order."],
-    warning: "One delivery day counts as one order. Keep each kitchen’s portions separate. Check the weekly chef update before Monday at 4 PM Pacific.",
-    links: [{href:"/admin/tasks",label:"Today’s tasks"},{href:"/admin/orders",label:"Orders to harvest"},{href:"/admin/growing",label:"Growing"},{href:"/admin/availability",label:"Kitchen availability"}],
+    warning: "One delivery date counts as one order day. Chefs can add to their kitchen’s order while ordering is open. Keep each kitchen’s portions separate. Check the weekly chef update before Monday at 4 PM Pacific.",
+    links: [{href:"/admin/briefing",label:"Daily briefing"},{href:"/admin/produce",label:"Produce on hand"},{href:"/admin/tasks",label:"Today’s tasks"},{href:"/admin/orders",label:"Orders to harvest"},{href:"/admin/growing",label:"Growing"},{href:"/admin/availability",label:"Kitchen availability"}],
   },
   harvest: {
     title: "New to harvesting? How to use this list",

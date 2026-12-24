@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { previewOnly } from "@/lib/operations/preview";
 import { rateLimit } from "@/lib/ratelimit";
 
 /**
@@ -13,6 +14,9 @@ import { rateLimit } from "@/lib/ratelimit";
  * places orders for flowers/branches and other event items.
  */
 export async function POST(request: Request) {
+  if (previewOnly()) {
+    return NextResponse.json({ error: "Account creation is disabled in previews." }, { status: 403 });
+  }
   // Public endpoint — cap account-creation bursts per IP (10 per hour, enough
   // for a kitchen onboarding staff from one address, but not a bot flood).
   // Inert until the UPSTASH_* env vars are set; fail-open if the limiter errors.
@@ -31,7 +35,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const email = body.email?.trim().toLowerCase();
+  if (!body || typeof body.email !== "string" || typeof body.full_name !== "string" ||
+    typeof body.password !== "string" || typeof body.restaurant_id !== "string") {
+    return NextResponse.json({ error: "Enter your name, email, password and kitchen." }, { status: 400 });
+  }
+
+  const email = body.email.trim().toLowerCase();
   const full_name = body.full_name?.trim();
   const password = body.password ?? "";
   const restaurant_id = body.restaurant_id?.trim();

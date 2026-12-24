@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { formatDeliveryDate, formatTimePacific, cn } from "@/lib/utils";
 import { laneStyle } from "@/lib/lanes";
 import { LaneBadge } from "@/components/shared/LaneBadge";
-import { CATEGORY_ORDER, CATEGORY_LABELS } from "@/lib/constants";
+import type { KitchenEdits } from "./KitchenHandoff";
 import { FulfillButton } from "./FulfillButton";
 import { EditOrderLink } from "./EditOrderLink";
 import { PickProgressBadge } from "./PickProgressBadge";
@@ -24,7 +24,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { OrderActivity } from "@/components/shared/OrderActivity";
 import Link from "next/link";
 import { loadOrderTraces } from "@/lib/planting-calendar/server";
-import type { ItemCategory, OrderStatus, OrderAudit } from "@/types";
+import type { OrderStatus, OrderAudit } from "@/types";
 
 interface AdminOrdersByDatePageProps {
   params: Promise<{ date: string }>;
@@ -184,6 +184,45 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
     date,
   );
 
+  // Each order line has one editor in the kitchen where it is packed. Keep
+  // order history available even when an order is outside today's handoff.
+  const kitchenLines = new Set(handoffs.flatMap(g => g.lines.filter(l => !l.bonus).map(l => l.id)));
+  const edits: KitchenEdits = { lines: {}, catalog: catalogItems };
+  for (const order of orders) {
+    for (const oi of order.order_items ?? []) {
+      const item = oi.availability_item?.item;
+      edits.lines[oi.id] = {
+        orderId: order.id, event: order.event_name ?? null,
+        canEdit: !preview && !order.locked && !oi.dropped_at && !oi.received_at &&
+          order.status !== "fulfilled" && order.status !== "cancelled" && order.status !== "draft",
+        item: {
+          id: oi.id,
+          itemName: item?.name ?? "Unknown item",
+          category: item?.category ?? "other",
+          unitType: (oi.unit_type ?? "").trim() || String(item?.unit_type ?? "")
+            .split(",").map((u: string) => u.trim()).find(Boolean) || "",
+          sizeLabel: oi.size_label ?? null,
+          colorKey: oi.color_key ?? null,
+          varietyKey: oi.variety_key ?? null,
+          isEvent: oi.menu_section === "events",
+          notes: oi.notes ?? null,
+          trace: lineTrace[oi.id] ?? null,
+          quantityRequested: oi.quantity_requested,
+          quantityFulfilled: oi.quantity_fulfilled,
+          isShorted: oi.is_shorted,
+          shortageReason: oi.shortage_reason,
+          fieldVersion: oi.field_version ?? null,
+          pickedAt: oi.picked_at ?? null,
+          packed: !!oi.packed_at,
+          replacementItemId: oi.replacement_item_id ?? null,
+          replacementLabel: oi.replacement_label ?? null,
+          replacementQuantity: oi.replacement_quantity ?? null,
+          replacementUnit: oi.replacement_unit ?? null,
+        },
+      };
+    }
+  }
+
   // Per-order picked counts for the restaurant-card header badges
   const orderProgress = new Map<string, { picked: number; total: number; shorted: number }>();
   for (const order of orders) {
@@ -241,12 +280,12 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         {harvestItemCount > 0 && (
           <div className="print:hidden">
             <h2 className="text-xl font-semibold text-farm-dark">Harvest checklist</h2>
-            <p className="text-sm text-farm-muted">Check each crop when harvested. Uncheck it if needed. Kitchen allocations stay separate; record shortages and extras below.</p>
+            <p className="text-sm text-farm-muted">Check a crop for all kitchens or select one kitchen’s share. Open a kitchen below to report a shortage.</p>
           </div>
         )}
           <AdminHarvestChecklist
             key={user.id+date}
-            date={date} actor={user.id} revision={revision} preview={preview} handoffs={handoffs}
+            date={date} actor={user.id} revision={revision} preview={preview} handoffs={handoffs} edits={edits}
             lineOrders={Object.fromEntries(orders.flatMap((o: any) => (o.order_items ?? []).map((line: any) => [line.id, o.id])))}
             restaurants={restaurantsInPlay}
             categories={harvestCategories}
@@ -259,8 +298,8 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         <div className="print:hidden space-y-6">
         {orders.length > 0 && (
           <div>
-            <h2 className="text-xl font-semibold text-farm-dark">Pack & record delivery</h2>
-            <p className="text-sm text-farm-muted">Pack each kitchen separately. Record shortages or extras, then send to receiving when ready.</p>
+            <h2 className="text-xl font-semibold text-farm-dark">Order details & extras</h2>
+            <p className="text-sm text-farm-muted">Review chef notes, add extras and manage individual orders.</p>
           </div>
         )}
         {/* Empty-receiver banner — shown only when there are orders to pick
@@ -291,17 +330,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         )}
 
         {orders.map((order) => {
-          // Group order items by category
-          const byCategory: Record<string, any[]> = {};
-          for (const oi of order.order_items ?? []) {
-            const category: string = oi.availability_item?.item?.category ?? "other";
-            if (!byCategory[category]) byCategory[category] = [];
-            byCategory[category].push(oi);
-          }
-
-          // Sort categories using CATEGORY_ORDER
-          const sortedCategories = CATEGORY_ORDER.filter((c) => byCategory[c]);
-
+          const history = (order.order_items ?? []).filter((oi: { id:string }) => !kitchenLines.has(oi.id));
           const totalItems = order.order_items?.length ?? 0;
           const shortedItems = order.order_items?.filter((i: any) => i.is_shorted) ?? [];
           const progress = orderProgress.get(order.id) ?? { picked: 0, total: 0, shorted: 0 };
@@ -371,78 +400,15 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
                 </div>
               )}
 
-              {/* Items by category — tap any row to mark/edit shortage */}
-              {(!preview && !order.locked && order.status !== "fulfilled" && order.status !== "cancelled") && (
-                <div className="px-4 py-1.5 bg-pf-master-orange/[0.04] border-b border-pf-master-orange/20">
-                  <p className="text-[11px] text-pf-master-orange">
-                    Tap any item to mark a shortage
-                  </p>
-                </div>
+              {history.length > 0 && (
+                <details className="px-4 border-t border-farm-dark/10">
+                  <summary className="cursor-pointer min-h-11 py-3 font-semibold text-sm">View original order items</summary>
+                  {history.map(({id}: {id:string}) =>
+                    <InlineShortageRow key={id} orderId={order.id} orderItem={edits.lines[id].item}
+                      canEdit={false} catalogItems={[]} />
+                  )}
+                </details>
               )}
-              <div>
-                {sortedCategories.map((category) => {
-                  const catItems = byCategory[category];
-                  catItems.sort((a: any, b: any) =>
-                    (a.availability_item?.item?.name ?? "").localeCompare(
-                      b.availability_item?.item?.name ?? ""
-                    )
-                  );
-
-                  return (
-                    <div key={category}>
-                      <div className="px-4 py-2 bg-farm-cream/60">
-                        <p className="section-eyebrow with-flower text-farm-muted">
-                          {CATEGORY_LABELS[category as ItemCategory] ?? category}
-                        </p>
-                      </div>
-                      {catItems.map((oi: any) => {
-                        const item = oi.availability_item?.item;
-                        return (
-                          <InlineShortageRow
-                            key={oi.id}
-                            orderId={order.id}
-                            canEdit={!preview && !order.locked && !oi.dropped_at && !oi.received_at && order.status !== "fulfilled" && order.status !== "cancelled"}
-                            catalogItems={catalogItems}
-                            orderItem={{
-                              id: oi.id,
-                              itemName: item?.name ?? "Unknown item",
-                              category: item?.category ?? "other",
-                              // Per-line unit (added in migration 027) wins over
-                              // the catalog's multi-unit string. Falls back to the
-                              // catalog item's first declared unit for older lines
-                              // that haven't been backfilled.
-                              unitType:
-                                (oi.unit_type ?? "").trim() ||
-                                String(item?.unit_type ?? "")
-                                  .split(",")
-                                  .map((u: string) => u.trim())
-                                  .filter(Boolean)[0] ||
-                                "",
-                              sizeLabel: oi.size_label ?? null,
-                              colorKey: oi.color_key ?? null,
-                              varietyKey: oi.variety_key ?? null,
-                              isEvent: oi.menu_section === "events",
-                              notes: oi.notes ?? null,
-                              trace: lineTrace[oi.id] ?? null,
-                              quantityRequested: oi.quantity_requested,
-                              quantityFulfilled: oi.quantity_fulfilled,
-                              isShorted: oi.is_shorted,
-                              shortageReason: oi.shortage_reason,
-                              fieldVersion: oi.field_version ?? null,
-                              pickedAt: oi.picked_at ?? null,
-                              packed: !!oi.packed_at,
-                              replacementItemId: oi.replacement_item_id ?? null,
-                              replacementLabel: oi.replacement_label ?? null,
-                              replacementQuantity: oi.replacement_quantity ?? null,
-                              replacementUnit: oi.replacement_unit ?? null,
-                            }}
-                          />
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
 
               {/* Extras already added (delivery_items not on the original order).
                   Always renders if any exist — admin needs visibility on what's

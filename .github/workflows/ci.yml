@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   check:
-    name: tsc Â· lint Â· vitest
+    name: tsc · lint · vitest
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -57,7 +57,7 @@ jobs:
       - run: npx playwright test --config tests/qa/playwright.config.ts
 
   isolated-order-database-qa:
-    name: PostgreSQL concurrent chef submissions
+    name: PostgreSQL concurrent orders and farm records
     runs-on: ubuntu-latest
     timeout-minutes: 8
     services:
@@ -84,3 +84,13 @@ jobs:
         run: psql --version
       - name: Run isolated database concurrency scenarios
         run: python3 tests/qa/order-db-concurrency.py
+      - name: Verify produce stock, retries and corrections
+        run: |
+          createdb produce_qa
+          psql -d produce_qa -v ON_ERROR_STOP=1 -f tests/qa/produce-inventory.sql
+      - name: Verify sowing approval and rollback
+        run: |
+          createdb sowing_qa
+          psql -d sowing_qa -v ON_ERROR_STOP=1 -v retain_fixture=1 -f tests/qa/sowing.sql
+      - name: Recover planting assignments and stock history into fresh databases
+        run: python3 tests/qa/restore-management.py

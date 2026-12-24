@@ -40,7 +40,7 @@ function Quantities({ title, rows, first, second }: {
 }
 
 export default function Summary({ data, rolling }: { data: SummaryData; rolling: boolean }) {
-  const { money: m, production, shortages, losses, margins, shiftCount, expenses } = data;
+  const { money: m, production, shortages, losses, shiftCount, waste, practice } = data;
   const top = [
     ["Order days", count(shortages?.days), "shortages"],
     ["Lines marked short", count(shortages?.lines.length), "shortages"],
@@ -87,8 +87,14 @@ export default function Summary({ data, rolling }: { data: SummaryData; rolling:
             <div><strong>{r.name}</strong><p className={muted}>{r.reason}</p></div>
             <strong className="shrink-0 tabular-nums">{r.count} {r.count === 1 ? "tray" : "trays"}</strong>
           </li>)}</ul>}
-      <p className={muted}>Only microgreen trays marked lost are recorded here. Field and kitchen waste are unmeasured.
-        Completed trays, shortages and extras are excluded.</p>
+      <h3 className="font-semibold">Produce discarded from storage</h3>
+      {practice ? <p>Practice entries stay on the inventory page.</p> : !waste ? <Missing name="Storage waste" /> :
+        !waste.length ? <p>No storage waste recorded this period.</p> :
+        <ul className="divide-y divide-stone-200">{waste.map(w => <li key={w.key}
+          className="flex flex-wrap justify-between gap-2 py-2"><span>{w.name}</span>
+          <strong>{count(w.amount)} {w.unit.toUpperCase()}</strong></li>)}</ul>}
+      <p className={muted}>Tray losses and storage waste are separate. Recounts, shortages and extras are excluded.</p>
+      <Link prefetch={false} href="/admin/produce" className="inline-flex min-h-11 items-center font-semibold underline">Open produce inventory</Link>
     </section>
     <section id="labor" className={card}>
       <h2 className={heading}>Labor</h2>
@@ -100,7 +106,24 @@ export default function Summary({ data, rolling }: { data: SummaryData; rolling:
       <p>Labor in the expense ledger · <strong>{money(m.laborExpense)}</strong></p>
       <p className={muted}>Only ledger expenses reduce the balance below. Pay calculated from shifts is shown separately.</p>
     </section>
+    <ValueCosts data={data} rolling={rolling} />
     <section className={card}>
+      <h2 className={heading}>Production by crop</h2>
+      <p className={muted}>Manual entries and measured picks count as recorded harvests. A check mark alone uses the order quantity as an estimate.</p>
+      <Quantities title="Planting harvests" rows={production.planting} first="Recorded" second="Estimated" />
+      <Quantities title="Microgreen cuts" rows={production.trays} first="Recorded" />
+      <p className={muted}>Deliveries may include those same harvests. Keep these quantities separate when reviewing totals.</p>
+      <Quantities title="Delivered by pack" rows={production.delivered} first="Regular" second="Extras" />
+    </section>
+  </>;
+}
+
+export function ValueCosts({data, rolling, sample = false}: {
+  data: Pick<SummaryData, "money" | "expenses" | "margins" | "kitchens">;
+  rolling: boolean; sample?: boolean;
+}) {
+  const { money: m, expenses, margins, kitchens } = data;
+  return <section id="value" className={card + " scroll-mt-24 [overflow-wrap:anywhere]"}>
       <h2 className={heading}>Value and costs</h2>
       {m.deliveryDays == null ? <Missing name="Deliveries" /> : m.deliveryDays === 0 && <p>No posted deliveries.</p>}
       {expenses == null ? <Missing name="Expenses" /> : expenses === 0 && <p>No expenses recorded.</p>}
@@ -113,6 +136,11 @@ export default function Summary({ data, rolling }: { data: SummaryData; rolling:
       </dl>
       <p className={muted}>Posted deliveries include extras once. The balance uses internal delivery value and recorded costs.
         Actual profit also depends on cash revenue and any unrecorded costs. Missing totals stay unknown.</p>
+      <h3 className="border-t border-stone-200 pt-3 font-semibold">Delivered value by restaurant</h3>
+      {kitchens && <ul className="divide-y divide-stone-200">{kitchens.map(k => <li key={k.id}
+        className="flex flex-wrap justify-between gap-x-4 py-2 tabular-nums">
+        <div><strong>{k.name}</strong><p className={muted}>{k.deliveries} {k.deliveries === 1 ? "delivery" : "deliveries"} · {k.days} {k.days === 1 ? "day" : "days"}</p></div>
+        <strong>{money(k.value)}</strong></li>)}</ul>}
       <h3 className="border-t border-stone-200 pt-3 font-semibold">Monthly margin by crop</h3>
       {rolling ? <p>Choose a calendar month to see margins. Cost allocations cover a whole month.</p> :
         !margins ? <Missing name="Crop costs" /> : <>
@@ -120,20 +148,21 @@ export default function Summary({ data, rolling }: { data: SummaryData; rolling:
             {margins.unlinked > 0 && " Unlinked delivery lines excluded · " + margins.unlinked}</p>
           <ul className="divide-y divide-stone-200">{margins.priced.map(r =>
             <li key={r.id} className="flex flex-wrap justify-between gap-x-4 py-2 tabular-nums">
-              <div><strong>{r.name}</strong><p className={muted}>{money(r.value)} less {money(r.direct)} in direct costs</p></div>
+              <div><strong>{r.name}</strong>
+                <p className={muted}>{money(r.value)} delivered less {money(r.direct)} in direct costs</p>
+                <p className={muted}>{money(r.labor)} labor · {money(r.inputs)} other costs</p>
+                {r.perFoot != null && <p className={muted}>{money(r.perFoot)} margin per sq ft</p>}</div>
               <strong className={r.margin < 0 ? "text-amber-900" : "text-farm-green-dark"}>{money(r.margin)}
                 {r.percent != null && " · " + r.percent.toFixed(1) + "%"}</strong>
             </li>)}</ul>
+          {margins.missing.length > 0 && <details>
+            <summary className="cursor-pointer py-3 font-semibold">Missing costs or values · {margins.missing.length}</summary>
+            <ul className="divide-y divide-stone-200">{margins.missing.map(r =>
+              <li key={r.id} className="py-2"><strong>{r.name}</strong>
+                <p className={muted}>Delivered {money(r.value)} · Direct costs {money(r.direct)}</p></li>)}</ul>
+          </details>}
           <p className={muted}>Direct margins exclude overhead. Allocations do not change the farm balance above.</p>
+          {!sample && <Link prefetch={false} href="/admin/operations?panel=costs" className="inline-flex min-h-11 items-center font-semibold underline">Review crop costs</Link>}
         </>}
-    </section>
-    <section className={card}>
-      <h2 className={heading}>Production by crop</h2>
-      <p className={muted}>Manual entries and measured picks count as recorded harvests. A check mark alone uses the order quantity as an estimate.</p>
-      <Quantities title="Planting harvests" rows={production.planting} first="Recorded" second="Estimated" />
-      <Quantities title="Microgreen cuts" rows={production.trays} first="Recorded" />
-      <p className={muted}>Deliveries may include those same harvests. Keep these quantities separate when reviewing totals.</p>
-      <Quantities title="Delivered by pack" rows={production.delivered} first="Regular" second="Extras" />
-    </section>
-  </>;
+    </section>;
 }

@@ -384,7 +384,7 @@ export default function AboutPage() {
       {/* ============================================================
            CTA — correspondence card on dark green
            ============================================================ */}
-      <section className="px-6 py-16 sm:py-24 bg-farm-dark text-farm-cream text-center relative overflow-hidden">
+      <section id="contact" className="px-6 py-16 sm:py-24 bg-farm-dark text-farm-cream text-center relative overflow-hidden">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.06]">
           <Image src="/assets/pressfarm/flowers/calendula.png" width={128} height={128} className="absolute top-8 left-8 w-32 h-auto" alt="" aria-hidden="true" />
           <Image src="/assets/pressfarm/flowers/borage.png" width={128} height={128} className="absolute bottom-8 right-8 w-32 h-auto" alt="" aria-hidden="true" />

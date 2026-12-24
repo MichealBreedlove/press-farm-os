@@ -5,6 +5,10 @@ export type Ordered = {
   quantity_requested: number;
   quantity_fulfilled: number | null;
   is_shorted: boolean | null;
+  picked_at?: string | null;
+  packed_at?: string | null;
+  received_at?: string | null;
+  pick_credit?: number | null;
   unit_type: string | null;
   size_label: string | null;
   color_key: string | null;
@@ -18,6 +22,29 @@ export type Ordered = {
     event_date: string | null;
   };
 };
+
+export type Handoff = {
+  restaurant_id: string; delivery_date: string; status: string; closed_at: string | null;
+};
+
+// A resolved line on the shared sheet must never generate another pick.
+// A repeat submission can reopen the line with credit for its prior harvest.
+// Keep these adjustments out of the demand history and full weekly plan.
+export function remainingPicks(rows: Ordered[], handoffs: Handoff[]): Ordered[] {
+  const closed = new Set(handoffs.filter(d => d.closed_at || ["closed", "finalized"].includes(d.status))
+    .map(d => d.restaurant_id + "/" + d.delivery_date));
+  return rows.flatMap(row => {
+    const order = row.orders;
+    if (order.status !== "submitted" || row.is_shorted || row.picked_at || row.packed_at || row.received_at ||
+      closed.has(order.restaurant_id + "/" + order.delivery_date)) return [];
+    const requested = Number(row.quantity_requested);
+    const credit = Number(row.pick_credit ?? 0);
+    // Leave invalid quantities to the regular skipped-line warning.
+    if (!Number.isFinite(credit) || credit < 0 || credit > requested) return [{ ...row, quantity_requested: NaN }];
+    if (requested > 0 && credit === requested) return [];
+    return [{ ...row, quantity_requested: Number((requested - credit).toFixed(4)) }];
+  });
+}
 
 // Colors and varieties are multi-select. Changing their selection order
 // should not split the same request into two forecast series.

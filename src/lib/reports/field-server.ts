@@ -2,8 +2,9 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/fetch-all";
 import type { CostSetting } from "@/lib/operations/costs";
 import { readStock } from "@/lib/operations/inventory";
-import { fieldMoney, losses, margins, production, shortages,
-  type Crop, type Cut, type Delivery, type Expense, type Loss, type Ordered, type Period, type Pick, type Portion,
+import { previewOnly } from "@/lib/operations/preview";
+import { fieldMoney, kitchens, losses, margins, production, shortages, storageWaste,
+  type Crop, type Cut, type PostedDelivery, type StorageLoss, type Expense, type Loss, type Ordered, type Period, type Pick, type Portion,
   type Rows, type Shift } from "./field";
 import { activity, changes, stockPrefix, type Change, type Entry, type OrderAction, type Person, type Signed,
   type StockRecord, type Task } from "./field-activity";
@@ -30,8 +31,9 @@ export async function loadField(db: Db, farmId: string, period: Period) {
   const posted = ["logged", "finalized", "closed"];
   const own = (table: string, fields: string) => admin.from(table).select(fields).eq("farm_id", farmId);
   const tray = "microgreen_batches!inner(microgreen_crops!inner(name,variety,farm_id))";
-  const [deliveries, expenses, labor, picks, cuts, lines, orders, lost, settings] = await Promise.all([
-    reportRows<Delivery>(admin.from("deliveries").select("id,total_value,delivery_date,restaurants!inner(farm_id)")
+  const practice = previewOnly();
+  const [deliveries, expenses, labor, picks, cuts, lines, orders, lost, settings, waste] = await Promise.all([
+    reportRows<PostedDelivery>(admin.from("deliveries").select("id,total_value,delivery_date,restaurant_id,restaurants!inner(farm_id,name)")
       .eq("restaurants.farm_id",farmId).in("status", posted).gte("delivery_date", start).lte("delivery_date", end)),
     reportRows<Expense>(own("farm_expenses","id,amount,category").gte("date", start).lte("date", end)),
     reportRows<Shift>(own("labor_entries","id,hours,hourly_rate").gte("date", start).lte("date", end)),
@@ -53,10 +55,13 @@ export async function loadField(db: Db, farmId: string, period: Period) {
       .gte("terminated_at", from).lt("terminated_at", until)),
     period.rolling ? null : reportRows<CostSetting>(own("farm_settings","id,key,value,updated_at")
       .like("key", "ops\\_cost\\_" + period.key + "\\_%")),
+    practice ? null : reportRows<StorageLoss>(own("produce_movements","id,item_id,quantity,unit,produce_balances!inner(item_name)")
+      .eq("action","waste").gte("created_at",from).lt("created_at",until)),
   ]);
   return {
     money: fieldMoney(deliveries, expenses, labor), production: production(picks, cuts, lines),
     shortages: shortages(orders), losses: losses(lost), margins: margins(end, lines, settings),
+    kitchens: kitchens(deliveries), waste: storageWaste(waste), practice,
     shiftCount: labor?.length ?? null, expenses: expenses?.length ?? null,
   };
 }

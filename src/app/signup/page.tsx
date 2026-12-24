@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { previewOnly } from "@/lib/operations/preview";
 import { SignupForm } from "./SignupForm";
 
 export const metadata: Metadata = {
@@ -23,5 +24,5 @@ export default async function SignupPage() {
     .select("id, name")
     .order("name");
 
-  return <SignupForm restaurants={restaurants ?? []} />;
+  return <SignupForm preview={previewOnly()} restaurants={restaurants ?? []} />;
 }

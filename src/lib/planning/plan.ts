@@ -4,16 +4,21 @@ import { planDemand, type RequestLine, type Demand } from "./demand";
 import { portion, rates, WEEKS, type Supply, type Catalog, type Micro } from "./supply";
 import type { ValueReport } from "./finance";
 import type { SuccessionData } from "./succession";
+import type { Outlook } from "@/lib/operations/weather";
+import { firstCheck, recentRequests, type PackHistory } from "./readiness";
 
 export type PlanningData = {
+  /** Rehearse assignments locally without contacting the scheduling API. */
+  demo?: boolean;
   today: string; kitchens: Record<string, string>; items: Catalog[]; crops: Micro[]; windows: Supply[];
   forecast: Demand[]; bookings: RequestLine[]; skipped: number;
   score: ReturnType<typeof planDemand>["score"]; value: ValueReport | null;
-  succession?: SuccessionData;
+  succession?: SuccessionData; packHistory?: PackHistory; weather?: Outlook[];
 };
 export function predictions(lines: RequestLine[], today: string) {
   return {
     ...planDemand(lines, today, WEEKS),
+    packHistory: recentRequests(lines, today),
     bookings: lines.filter(l => l.day >= today && l.day < addDays(today, WEEKS * 7)),
   };
 }
@@ -93,16 +98,8 @@ export function balances(data: PlanningData, week: number): Balance[] {
       }
       if (total == null && !unknown) reasons.add(sources.length ? "Check the pack size or harvest date." : "No matching harvest recorded for this week.");
       if (unknown) total = null;
-      if (total != null && bookings.length) {
-        let required = 0;
-        for (const b of bookings) {
-          required += b.qty;
-          const ready = sources.reduce((n, w) => n + (w.yields[unit] ?? 0) * portion(w, today, start, b.day), 0);
-          if (required > ready + 1e-8) {
-            reasons.add("Check timing. The harvest may fall after a booked delivery.");
-            break;
-          }
-        }
+      if (total != null && bookings.length && firstCheck(bookings, sources, today, start, unit, total)?.gap) {
+        reasons.add("Check timing. The harvest may fall after a booked delivery.");
       }
       if (item.seasonal_months?.length && !item.seasonal_months.includes(Number(by.slice(5, 7)))) reasons.add("Outside the usual harvest months.");
       if (demand.some(d => d.variant)) reasons.add("Confirm the requested size, color or variety. Supply is for the whole crop.");

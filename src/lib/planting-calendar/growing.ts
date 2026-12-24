@@ -94,7 +94,9 @@ export function sanitizeStandardTasks(value: unknown): { tasks: StandardTask[]; 
       return { tasks: [], error: `"${title}" needs a day between 0 and 365.` };
     }
     let id = typeof r.id === "string" && TASK_ID.test(r.id) ? r.id : `job${i + 1}`;
-    while (seen.has(id)) id = `${id}x`.slice(0, 16);
+    // Appending and truncating a full-length key would repeat it forever.
+    let duplicate = 0;
+    while (seen.has(id)) id = id.length < 16 ? `${id}x` : `job${i + 1}x${++duplicate}`;
     seen.add(id);
     const es = typeof r.title_es === "string" ? r.title_es.trim().slice(0, 80) : "";
     tasks.push({ id, title, title_es: es || null, day, from: r.from === "transplant" ? "transplant" : "sow" });

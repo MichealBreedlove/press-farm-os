@@ -109,14 +109,20 @@ function room(row:Row, from:string, through:string) {
 
 /** A trial only. Each proposed sowing also occupies space when sizing the next.
  * Full time from sowing through last pick is a conservative bound for transplants. */
-export function fitRuns(today:string, runs:Run[], duration:number, space?:SuccessionData) {
-  const rows = space?.rows.map(r=>({...r,holds:[...r.holds]})) ?? [];
+export function fitRuns(today:string, runs:Run[], duration:number, space?:SuccessionData,
+  options: { onlyRow?:string; wholeFeet?:boolean } = {}) {
+  const rows = space?.rows.filter(r=>!options.onlyRow || r.label===options.onlyRow)
+    .map(r=>({...r,holds:[...r.holds]})) ?? [];
   return runs.map(run=>{
     const through = addDays(run.harvest,duration-1);
     const locations: { label:string; feet:number }[] = [];
     let left = run.amount;
     if (run.sow >= today) {
-      const usable = rows.map(row=>({row,free:room(row,run.sow,through)})).filter(r=>r.free>0)
+      const usable = rows.map(row=>{
+        const free = room(row,run.sow,through);
+        // Calendar quantities are whole feet. Never round up a measured row.
+        return {row,free:options.wholeFeet ? Math.floor(free) : free};
+      }).filter(r=>r.free>0)
         .sort((a,b)=>b.free-a.free);
       for (const {row,free} of usable) {
         const feet = Math.min(left,free);

@@ -271,6 +271,11 @@ export default async function AdminDashboardPage() {
 
         {orderCountError && <p role="alert" className="text-sm text-amber-800">Some order counts could not load. <Link className="underline" href="/admin/orders?view=pending">Check pending orders.</Link></p>}
         {(orderCountError || readySoonLines === null || receiptMonth === null) && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Some reminder data could not load. Refresh before relying on this list.</p>}
+        <Link href="/admin/briefing" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
+          <span><strong className="block text-farm-green-dark">Daily briefing</strong>
+            <span className="text-sm text-stone-600">Shortages, handoffs, crew and planting deadlines</span></span>
+          <span aria-hidden>→</span>
+        </Link>
         <WorkspaceGuide kind="manager" />
         <NeedsYou lines={needsYou} />
 

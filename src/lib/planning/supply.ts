@@ -31,7 +31,10 @@ export type Supply = {
   // Estimated remaining output. Units on a tray are alternative packing choices.
   yields: Record<string, number>;
   ready: string | null; note: string; check: string | null;
+  site?: string | null;
   measured?: MeasuredRate;
+  /** Matching field history for comparison when the configured rate takes priority. */
+  reference?: MeasuredRate;
 };
 
 export function rates(crop: Micro) {
@@ -62,7 +65,8 @@ export function harvests(today: string, items: Catalog[], fields: Field[], layou
     if ((start && start > last) || (end && end < today) || (p.termination_date && p.termination_date < today)) continue;
     const feet = plantingRowFeet(p, layout);
     const configured = item?.yield_unit?.trim().toLowerCase();
-    const measured = Number(item?.yield_per_row_ft) > 0 ? undefined : learned(p, configured);
+    const observed = learned(p, configured);
+    const measured = Number(item?.yield_per_row_ft) > 0 ? undefined : observed;
     const unit = configured || measured?.unit;
     const rate = measured?.perFoot ?? Number(item?.yield_per_row_ft);
     const records = picked.get(p.id) ?? [];
@@ -83,6 +87,7 @@ export function harvests(today: string, items: Catalog[], fields: Field[], layou
     }
     windows.push({
       source: "Field", itemId: item?.id ?? null, name: p.crop_name, start, end, ready: null, yields, check, measured,
+      site: p.location_place, reference: measured ? undefined : observed,
       note: [p.location_place, p.variety, p.harvest_size, p.status, feet ? feet + " row ft" : ""].filter(Boolean).join(" · "),
     });
   }

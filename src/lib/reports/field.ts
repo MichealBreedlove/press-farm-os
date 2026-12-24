@@ -23,6 +23,13 @@ export type Rows<T> = T[] | null;
 export type Shift = { hours: number | null; hourly_rate: number | null };
 export type Expense = { amount: number | null; category: string };
 export type Delivery = { total_value: number | null; delivery_date: string };
+export type PostedDelivery = Delivery & {
+  id: string; restaurant_id: string; restaurants: { name: string };
+};
+export type StorageLoss = {
+  id: string; item_id: string; unit: string; quantity: number;
+  produce_balances: { item_name: string };
+};
 export type Crop = { id: string; name: string; category?: string };
 export type Portion = {
   id: string; quantity: number; unit: string; size_label?: string | null; is_bonus: boolean | null;
@@ -75,18 +82,54 @@ export function fieldMoney(deliveries: Rows<Delivery>, expenses: Rows<Expense>, 
   };
 }
 
+// Delivery headers include the extras. Never add individual lines a second time.
+export function kitchens(rows: Rows<PostedDelivery>) {
+  if (!rows) return null;
+  const groups = new Map<string, PostedDelivery[]>();
+  for (const row of rows) {
+    const list = groups.get(row.restaurant_id) ?? [];
+    list.push(row);
+    groups.set(row.restaurant_id, list);
+  }
+  return [...groups].map(([id, list]) => ({
+    id, name: list[0].restaurants.name, deliveries: list.length,
+    days: new Set(list.map(d => d.delivery_date)).size,
+    value: sumMoney(list.map(d => d.total_value)),
+  })).sort((a,b) => (b.value ?? -Infinity) - (a.value ?? -Infinity) || a.name.localeCompare(b.name));
+}
+
+export function storageWaste(rows: Rows<StorageLoss>) {
+  if (!rows) return null;
+  const totals = new Map<string, { name: string; unit: string; amount: number }>();
+  for (const row of rows) {
+    const key = row.item_id + "/" + row.unit;
+    const group = totals.get(key) ?? { name: row.produce_balances.item_name, unit: row.unit, amount: 0 };
+    group.amount += Math.round(row.quantity * 1000);
+    totals.set(key, group);
+  }
+  return [...totals.entries()].map(([key, row]) => ({ key, ...row, amount: row.amount / 1000 }))
+    .sort((a,b) => a.name.localeCompare(b.name) || a.unit.localeCompare(b.unit));
+}
+
 export function margins(end: string, lines: Rows<Portion>, settings: Rows<CostSetting>) {
   if (!lines || !settings) return null;
   const crops = new Map<string, Crop>();
   for (const line of lines) if (line.items) crops.set(line.items.id, { ...line.items, name: cropLabel(line.items) });
   try {
     const data = cropCosts(end, [...crops.values()], lines, settings);
+    const missing: { id: string; name: string; value: number | null; direct: number | null }[] = [];
     const priced = data.crops.flatMap(crop => {
       const period = crop.periods[data.months[0]];
       const { margin, direct, percent } = costFigures(period);
-      return margin == null ? [] : [{ id: crop.id, name: crop.name, value: period.value, margin, direct, percent }];
+      if (margin == null || !period.allocation) {
+        missing.push({ id: crop.id, name: crop.name, value: period.value, direct });
+        return [];
+      }
+      return [{ id: crop.id, name: crop.name, value: period.value, margin, direct, percent,
+        labor: period.allocation.labor, inputs: period.allocation.other,
+        perFoot: period.allocation.area ? margin / period.allocation.area : null }];
     });
-    return { priced: priced.sort((a,b) => a.margin - b.margin), total: crops.size,
+    return { priced: priced.sort((a,b) => a.margin - b.margin), total: crops.size, missing,
       unlinked: lines.filter(l => !l.items).length };
   } catch {
     return null;

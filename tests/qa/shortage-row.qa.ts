@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("a new chef quantity invalidates the open shortage and clears a queued check", async ({ page }) => {
+test("an adjustment has no duplicate harvest control and a chef addition invalidates an open shortage", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 });
   const writes: unknown[] = [];
   await page.route("**/api/**", async route => {
@@ -12,8 +12,7 @@ test("a new chef quantity invalidates the open shortage and clears a queued chec
   const picked = page.getByRole("spinbutton", { name: "Picked quantity" });
   const check = page.getByRole("checkbox");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await button("Show queued check").click();
-  await expect(check).toBeChecked();
+  await expect(check).toHaveCount(0);
   await row.click();
   await picked.fill("3");
   await button("Weather").click();
@@ -26,7 +25,7 @@ test("a new chef quantity invalidates the open shortage and clears a queued chec
   await expect(page.getByRole("searchbox")).toHaveValue("");
   await picked.fill("3");
   await button("Chef adds 3 lb").click();
-  await expect(check).not.toBeChecked();
+  await expect(check).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText("This item changed");
   await expect(button("Save")).toHaveCount(0);
   expect(writes).toEqual([]);

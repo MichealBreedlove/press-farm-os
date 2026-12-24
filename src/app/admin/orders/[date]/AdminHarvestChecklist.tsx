@@ -3,18 +3,19 @@ import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { HarvestGrid, type HarvestGridSources } from "./HarvestGrid";
 import { FieldSync, useFieldSheet } from "@/app/harvest/FieldSync";
-import { KitchenHandoff } from "./KitchenHandoff";
+import { KitchenHandoff, type KitchenEdits } from "./KitchenHandoff";
 import { submitChange, type Change } from "@/lib/field/change";
 import { applyToParcels, type Handoff, type Parcel } from "@/lib/field/handoffs";
 import type { HarvestGridCategory, HarvestGridContainer } from "@/lib/harvest";
 
 type Props = {
   date:string; actor:string; revision:string; preview:boolean; handoffs:Handoff[];
+  edits?:KitchenEdits;
   restaurants:{id:string;name:string}[]; categories:HarvestGridCategory[];
   containers:HarvestGridContainer[]; sources?:HarvestGridSources; lineOrders:Record<string,string>;
 };
 
-export function AdminHarvestChecklist({date,actor,revision,preview,handoffs,restaurants,categories,containers,sources,lineOrders}:Props) {
+export function AdminHarvestChecklist({date,actor,revision,preview,handoffs,edits,restaurants,categories,containers,sources,lineOrders}:Props) {
   const router = useRouter();
   const sheet = useFieldSheet({date,actor,revision,preview,categories,lineOrders});
   const [openOnly,setOpenOnly] = useState(false);
@@ -45,10 +46,10 @@ export function AdminHarvestChecklist({date,actor,revision,preview,handoffs,rest
   return <>
     <FieldSync sheet={sheet}/>
     {display.length>0 && <HarvestGrid captureDate={preview || waiting ? undefined : date} restaurants={restaurants}
-      categories={display} containers={containers} sources={sources} nothingInHarvestLabel="Not in harvest on the calendar"
+      categories={display} lineDetails={edits?.lines} containers={containers} sources={sources} nothingInHarvestLabel="Not in harvest on the calendar"
       onToggleRow={sheet.toggle} busyRowKey={saving ? "packing" : null} openOnly={openOnly} onOpenOnlyChange={setOpenOnly}/>}
     {waiting && <p className="text-sm text-amber-950">Connect and sync your checks before packing.</p>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-    <KitchenHandoff groups={current} blocked={waiting || saving} mark={mark}/>
+    <KitchenHandoff groups={current} edits={edits} blocked={waiting || saving} mark={mark}/>
   </>;
 }

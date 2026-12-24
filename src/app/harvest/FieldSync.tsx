@@ -179,28 +179,6 @@ export function useFieldSheet({actor,date,categories,revision,preview,lineOrders
     } catch { setIssue("storage"); }
   },[actor,date,preview,load,sync]);
 
-  // The small checkbox next to a shortage editor must go through the same
-  // versioned queue as the large check, including in airplane mode.
-  useEffect(() => {
-    if (!lineOrders) return;
-    function handle(event:Event) {
-      const id = (event as CustomEvent<string>).detail;
-      const row = display.flatMap(g => g.rows).find(r => r.lineIds.includes(id));
-      const line = row?.lineStates?.find(l => l.id === id);
-      if (!line || !row || !line.editable || line.shorted) return;
-      toggle({...row,lineIds:[id],lineStates:[line]},!line.picked);
-    }
-    window.addEventListener("pf:pick-line",handle);
-    return () => window.removeEventListener("pf:pick-line",handle);
-  },[display,toggle,lineOrders]);
-
-  useEffect(() => {
-    if (!lineOrders) return;
-    const states = Object.fromEntries(display.flatMap(g => g.rows.flatMap(row =>
-      row.lineStates?.map(l => [l.id,l.picked]) ?? [])));
-    window.dispatchEvent(new CustomEvent("pf:display-checks",{detail:states}));
-  },[display,lineOrders]);
-
   function clearUnreadable() {
     try {
       for (const key of badKeys) if (key.startsWith(prefix(actor))) localStorage.removeItem(key);

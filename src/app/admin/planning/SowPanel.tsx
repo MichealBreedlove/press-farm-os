@@ -10,13 +10,15 @@ import { day, control, qty, unitName, weekLabel } from "./format";
 type Source = { data: PlanningData; estimates:boolean; trials:Record<string,string> };
 function Schedule({ data, row, estimates, trials }: Source & { row: Balance }) {
   const base = recipe(row, data.crops);
-  const [target, setTarget] = useState(row.supply == null ? "" : String(Math.ceil(Math.max(0, row.need - row.supply) * 100) / 100));
+  const shortage = row.supply == null ? null : Math.max(0, row.need - row.supply);
+  const [target, setTarget] = useState(shortage == null ? "" : String(Math.ceil(shortage * 100 - 1e-8) / 100));
   const [rate, setRate] = useState(base.rate ? String(base.rate) : "");
   const [days, setDays] = useState(base.days ? String(base.days) : "");
   const [span, setSpan] = useState(base.harvestDays ? String(base.harvestDays) : "");
   const [weeks, setWeeks] = useState(1);
   const [first, setFirst] = useState(row.by);
   const unit = unitName(row.unit);
+  const trial = Array.from({ length: weeks }, (_, i) => trials[(row.week + i) + "/" + row.id]).some(Boolean);
   const trays = base.method === "trays";
   const event = row.demand.some(d => d.eventQty > 0);
   const repeats = useMemo(()=>repeatTarget(data,row,estimates,trials),[data,row,estimates,trials]);
@@ -27,12 +29,27 @@ function Schedule({ data, row, estimates, trials }: Source & { row: Balance }) {
   return (
     <section className="mt-4 space-y-4 border-t border-stone-200 pt-4">
       <h3 className="text-lg font-semibold">{row.item.name} · {unit}</h3>
-      <p>Week of {day(row.start)} · {qty(row.need)} needed across all kitchens · {row.supply == null ? "Harvest amount unknown" : qty(row.supply) + " expected from the farm"}</p>
+      <p>Week of {day(row.start)} · All kitchens · {estimates ? "Includes estimates" : "Confirmed orders"}</p>
+      <dl aria-label="Weekly balance" className="grid gap-2 rounded-xl bg-stone-50 p-3 sm:grid-cols-3">
+        <div><dt>Weekly demand</dt><dd className="text-lg font-semibold">{qty(row.need)} {row.unit.toUpperCase()}</dd></div>
+        <div><dt>{trials[row.week + "/" + row.id] ? "Trial harvest" : "Projected harvest"}</dt>
+          <dd className="text-lg font-semibold">{row.supply == null ? "Unknown" : qty(row.supply) + " " + row.unit.toUpperCase()}</dd></div>
+        <div><dt>Anticipated shortage</dt>
+          <dd className={"text-lg font-semibold " + (shortage ? "text-amber-900" : "text-farm-green-dark")}>
+            {shortage == null ? "Check the field" : qty(shortage) + " " + row.unit.toUpperCase()}
+          </dd></div>
+      </dl>
       <p className="rounded-xl bg-amber-50 p-3 text-amber-950">
         {row.supply == null ? "Check what is already growing, then enter only the additional amount needed. " : "Review the weekly gap before using it as a target. "}
         {event && "This includes an event. Repeat only if you expect the same need again. "}
         {base.note}
       </p>
+      {!trays && !base.rate && <div className="rounded-lg bg-farm-cream p-3">
+        <p>Enter the total {unit.toLowerCase()} yield from one row foot over the entire picking period. Use a measured rate for this crop, size and pack.</p>
+        {!data.demo && <Link href={"/admin/items/" + row.item.id} prefetch={false} className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline">
+          Set yield per row foot and pack unit in Items →
+        </Link>}
+      </div>}
       {repeats && <div className="space-y-2 rounded-xl bg-farm-green-light p-3">
         <h4 className="font-bold text-farm-green-dark">Repeat shortage · {repeats.weeks} consecutive weeks</h4>
         <p>The smallest gap is {repeats.amount} {row.unit.toUpperCase()} per week across all kitchens.
@@ -89,8 +106,8 @@ function Schedule({ data, row, estimates, trials }: Source & { row: Balance }) {
       {!!runs.length && runs[0].sow >= data.today &&
         <Succession key={[row.id,target,rate,days,span,weeks,first].join("/")} data={data} row={row} runs={runs}
           trays={trays} duration={Number(span)} weeks={weeks} target={Number(target)} rate={Number(rate)}
-          estimates={estimates} trial={Object.values(trials).some(Boolean)}/>}
-      <Link href={trays ? "/admin/microgreens" : "/admin/crop-plan"} className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline">Review {trays ? "microgreens" : "the planting calendar"} →</Link>
+          estimates={estimates} trial={trial}/>}
+      {!data.demo && <Link href={trays ? "/admin/microgreens" : "/admin/crop-plan"} className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline">Review {trays ? "microgreens" : "the planting calendar"} →</Link>}
     </section>
   );
 }
@@ -101,7 +118,7 @@ export default function SowPanel({ data, options, initial, estimates, trials }: 
   return (
     <div className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-6">
       <h2 className="text-xl font-semibold">Plan a sowing</h2>
-      <p className="my-2 text-stone-600">Try a weekly target for {weekLabel(data.today, row?.week ?? 0)}. Changes here reset when you leave this panel. Nothing is planted or assigned.</p>
+      <p className="my-2 text-stone-600">Try a weekly target for {weekLabel(data.today, row?.week ?? 0)}. Estimates reset when you leave. Only a separate manager approval can schedule work.</p>
       {row ? <>
         <label>Crop and pack size
           <select className={control} value={row.id} onChange={e => setSelection(e.target.value)}>

@@ -8,6 +8,12 @@ type Profile = { id: string; full_name: string | null; role: string };
 type Client = ReturnType<typeof createAdminClient>;
 
 export async function loadCrew(db: Client, farmId: string, today: string): Promise<CrewData> {
+  return (await loadCrewRecords(db, farmId, today)).crew;
+}
+
+// The briefing needs the original milestone and task links as well as the
+// current crew view. Keep these records on the server.
+export async function loadCrewRecords(db: Client, farmId: string, today: string) {
   const [members, tasks, plants, items, micros] = await Promise.all([
     fetchAllRows<Profile>((lo, hi) => db.from("profiles").select("id,full_name,role")
       .eq("is_active", true).in("role", ["admin", "head_farmhand", "harvester"]).order("id").range(lo,hi)),
@@ -37,5 +43,5 @@ export async function loadCrew(db: Client, farmId: string, today: string): Promi
     (p.location_place === "farm" && p.quantity_unit !== "trays"));
   const crew = buildCrew(today, people, tasks.data, fieldRows.map(p => ({ ...p, notes:null })), items.data);
   crew.suggestions = crew.suggestions.filter(s => !s.item_id || !trayItems.has(s.item_id) || s.location_place === "farm");
-  return crew;
+  return { crew, plants: fieldRows.map(p => ({ ...p, notes: null })), tasks: tasks.data };
 }
