@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-interface ItemOption {
+export interface ItemOption {
   id: string;
   name: string;
   category: string;
@@ -14,25 +14,18 @@ interface ItemOption {
 
 interface Props {
   orderId: string;
-  /** Full catalog of non-archived items so admin can pick anything to add as extra. */
   allItems: ItemOption[];
+  destinations?: {id:string; name:string}[];
+  onPractice?: (order:string, item:ItemOption, qty:number, unit:string) => void;
+  onAdded?: () => void;
+  blocked?: boolean;
 }
 
-/**
- * Inline "Add Extra Item" row that lives at the bottom of each restaurant
- * section on /admin/orders/[date]. Lets admin throw additional produce into
- * a delivery during pick-and-pack — items that weren't on the chef's order.
- *
- * Behaviour:
- *  - Tap "+ Add Extra Item" → expand inline form
- *  - Search items by name; pick one
- *  - Pick a unit from the item's container list (or fall back to "ea")
- *  - Enter quantity → submit
- *  - On success: tiny "Added" confirmation, the form resets so admin can add
- *    another, and router.refresh() so the page re-fetches and the new line
- *    appears in the receiver email diff next time it's sent.
- */
-export function AddExtraRow({ orderId, allItems }: Props) {
+/** Delivery-only addition. A lost response can be retried with the same token. */
+export function AddExtraRow({ orderId:single, allItems, destinations, onPractice, onAdded, blocked }: Props) {
+  const [choice, setChoice] = useState("");
+  const orderId = destinations ? choice : single;
+  const kitchen = destinations?.find(d => d.id === choice)?.name;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -53,7 +46,7 @@ export function AddExtraRow({ orderId, allItems }: Props) {
     setConfirmation(null);
     setSelected(item);
     // Default to the item's first declared unit, fallback to "ea"
-    const firstUnit = item.unit_type.split(",").map((u) => u.trim()).filter(Boolean)[0];
+    const firstUnit = (item.unit_type || "ea").toLowerCase().split(",").map((u) => u.trim()).filter(Boolean)[0];
     setUnit(firstUnit ?? "ea");
     setSearch("");
   }
@@ -70,14 +63,21 @@ export function AddExtraRow({ orderId, allItems }: Props) {
   }
 
   async function handleSubmit() {
-    if (!selected || submitting) return;
-    if (!navigator.onLine) {
+    if (!selected || submitting || blocked || !orderId || (destinations && !kitchen)) return;
+    if (!onPractice && !navigator.onLine) {
       setError("Offline. Keep this page open and tap Add to Delivery when you reconnect.");
       return;
     }
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0 || qty > 10_000) {
       setError("Enter a quantity greater than 0 and no more than 10,000.");
+      return;
+    }
+    const message = `Added ${qty} ${unit.toUpperCase()} of ${selected.name}${kitchen ? " for " + kitchen : ""}`;
+    if (onPractice) {
+      onPractice(orderId, selected, qty, unit);
+      setConfirmation(message);
+      reset(); setOpen(false); onAdded?.();
       return;
     }
     setSubmitting(true);
@@ -97,8 +97,8 @@ export function AddExtraRow({ orderId, allItems }: Props) {
         return;
       }
       if (res.redirected || !json?.line?.id) throw new Error();
-      setConfirmation(`Added ${qty} ${unit.toUpperCase()} of ${selected.name}`);
-      reset();
+      setConfirmation(message);
+      reset(); setOpen(false); onAdded?.();
       router.refresh();
     } catch {
       setError("Could not confirm this extra. Reconnect and retry here with the same quantity to avoid a duplicate.");
@@ -108,16 +108,17 @@ export function AddExtraRow({ orderId, allItems }: Props) {
   }
 
   if (!open) {
-    return (
+    return <>
+      {confirmation && <p role="status" className="rounded-lg bg-farm-green/10 px-3 py-2 text-sm font-semibold text-farm-green">{confirmation}</p>}
       <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="w-full min-h-[44px] mt-2 rounded-xl border border-dashed border-pf-master-blue/30 text-sm font-medium text-pf-master-blue bg-white hover:bg-pf-master-blue/[0.04] transition-colors flex items-center justify-center gap-1.5"
+        type="button" disabled={blocked}
+        onClick={() => {setConfirmation(null); setSearch(""); setChoice(destinations?.length === 1 ? destinations[0].id : ""); setOpen(true);}}
+        className="w-full min-h-11 rounded-xl bg-farm-green text-sm font-semibold text-white disabled:opacity-50 hover:bg-farm-green-dark transition-colors flex items-center justify-center gap-1.5"
       >
         <span className="text-base leading-none">+</span>
-        Add Extra Item
+        {destinations ? "Add extra" : "Add Extra Item"}
       </button>
-    );
+    </>;
   }
 
   // Item NOT yet picked: search + pick
@@ -125,7 +126,7 @@ export function AddExtraRow({ orderId, allItems }: Props) {
     return (
       <div className="mt-2 bg-pf-master-blue/[0.04] border border-pf-master-blue/20 rounded-xl p-3 space-y-2">
         <div className="flex items-baseline justify-between">
-          <p className="text-xs font-semibold text-farm-dark">Add an extra item</p>
+          <p className="text-sm font-semibold text-farm-dark">Add an extra item</p>
           <button
             type="button"
             onClick={() => { setOpen(false); setConfirmation(null); reset(); }}
@@ -134,14 +135,21 @@ export function AddExtraRow({ orderId, allItems }: Props) {
             Cancel
           </button>
         </div>
-        {confirmation && <p role="status" className="text-sm font-medium text-farm-green">{confirmation}</p>}
+        {destinations && <label className="block text-sm font-medium">Kitchen
+          <select value={kitchen ? choice : ""} onChange={e => {setChoice(e.target.value); setSearch(""); reset();}}
+            className="mt-1 block min-h-11 w-full rounded-lg border bg-white px-2 text-base">
+            <option value="">Choose a kitchen</option>
+            {destinations.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </label>}
+        {(!destinations || kitchen) && <>
         <input
           aria-label="Search extra items"
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search items…"
-          autoFocus
+          autoFocus={!destinations}
           className="w-full text-sm border border-farm-dark/10 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-pf-master-blue"
         />
         <div className="max-h-64 overflow-y-auto rounded-lg border border-farm-dark/5 bg-white divide-y divide-farm-dark/5">
@@ -157,23 +165,24 @@ export function AddExtraRow({ orderId, allItems }: Props) {
             >
               <span className="truncate">{item.name}</span>
               <span className="text-[10px] text-farm-muted uppercase tracking-wider flex-shrink-0">
-                {item.unit_type.split(",").map((u) => u.trim().toUpperCase()).join(" · ")}
+                {(item.unit_type || "ea").split(",").map((u) => u.trim().toUpperCase()).join(" · ")}
               </span>
             </button>
           ))}
         </div>
+        </>}
       </div>
     );
   }
 
   // Item picked: enter qty + unit + submit
-  const availableUnits = selected.unit_type.split(",").map((u) => u.trim()).filter(Boolean);
+  const availableUnits = (selected.unit_type || "ea").toLowerCase().split(",").map((u) => u.trim()).filter(Boolean);
 
   return (
     <div className="mt-2 bg-pf-master-blue/[0.04] border border-pf-master-blue/20 rounded-xl p-3 space-y-3">
       <div className="flex items-baseline justify-between">
         <div>
-          <p className="text-xs text-pf-master-blue font-semibold uppercase tracking-wider">Adding</p>
+          <p className="text-xs text-pf-master-blue font-semibold uppercase tracking-wider">Adding {kitchen && "for " + kitchen}</p>
           <p className="text-sm font-semibold text-farm-dark mt-0.5">{selected.name}</p>
         </div>
         <button
@@ -225,6 +234,7 @@ export function AddExtraRow({ orderId, allItems }: Props) {
         </div>
       </div>
 
+      {destinations && !kitchen && <p role="alert">This kitchen is no longer available. Choose another kitchen.</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 
       <div className="flex gap-2">
@@ -239,7 +249,7 @@ export function AddExtraRow({ orderId, allItems }: Props) {
         <button
           type="button"
           onClick={handleSubmit}
-          disabled={submitting || !quantity}
+          disabled={submitting || blocked || !quantity || (!!destinations && !kitchen)}
           className="flex-1 min-h-[40px] rounded-lg bg-pf-master-blue text-white text-sm font-semibold disabled:opacity-50 hover:bg-pf-master-blue/90"
         >
           {submitting ? "Adding…" : "Add to Delivery"}

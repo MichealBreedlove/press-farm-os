@@ -125,14 +125,14 @@ test("coming back to the live list refreshes a chef addition without repeating a
 test("manager preview separates harvest, packing, delivery and receipt and resets on reload", async ({page}) => {
   const { requests, rejected } = await isolate(page,true);
   await expect(page.getByText(/^Preview only/)).toBeVisible();
-  const handoff = page.getByRole("region",{name:"Kitchen handoff"});
-  await handoff.locator("summary").filter({hasText:"PRESS"}).click();
+  await expect(page.getByRole("heading",{name:"Pack and deliver"})).toHaveCount(0);
+  const handoff = page.getByRole("article").getByRole("group",{name:"PRESS",exact:true});
   await expect(page.getByRole("region", {name:"Harvest progress"})).toHaveCount(1);
-  await expect(handoff.getByRole("checkbox")).toHaveCount(0);
+  await expect(handoff.getByRole("checkbox")).toHaveCount(1);
   await expect(page.getByRole("checkbox",{name:/Mark harvested.*Sungold/})).toHaveCount(3);
   const adjustment = handoff.getByRole("button",{name:/Shortage or substitute/});
   await expect(adjustment).toHaveCount(1);
-  await expect(adjustment).toContainText("PRESS note");
+  await expect(handoff).toContainText("PRESS note");
   await adjustment.click();
   await expect(handoff.getByLabel("Picked quantity")).toHaveValue("5");
   await handoff.getByRole("button",{name:"Cancel"}).click();
@@ -146,12 +146,12 @@ test("manager preview separates harvest, packing, delivery and receipt and reset
   await expect(deliver).toBeDisabled();
   await pack.click();
   await expect(pack).toHaveAttribute("aria-pressed","true");
-  await expect(handoff.getByRole("button",{name:/PRESS note/})).toBeDisabled();
+  await expect(adjustment).toHaveCount(0);
   await expect(deliver).toBeEnabled();
   await deliver.click();
   await expect(pack).toBeDisabled();
   await expect(deliver).toHaveAttribute("aria-pressed","true");
-  await expect(handoff.locator("summary").filter({hasText:"PRESS"})).toContainText(/1 packed.*1 delivered.*0 received/);
+  await expect(page.getByRole("region",{name:"Harvest progress"})).toContainText(/1 packed.*1 delivered.*0 received/);
   await expect(other(page)).toHaveAttribute("aria-checked","false");
   expect(await queueLength(page)).toBe(0);
   await page.reload();

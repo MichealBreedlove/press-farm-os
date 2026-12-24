@@ -46,7 +46,7 @@ const UNIT_NAMES: Record<"en" | "es", Record<string, string>> = {
 /** Same consolidated rows and mutations; a field-friendly screen and a separate paper pick sheet. */
 export function HarvestGrid({
   restaurants, categories, labels, onToggleRow, busyRowKey, captureDate,
-  sources, nothingInHarvestLabel, lineDetails, lang = "en", openOnly = false, onOpenOnlyChange,
+  sources, nothingInHarvestLabel, workflow, lang = "en", openOnly = false, onOpenOnlyChange,
 }: {
   restaurants: { id: string; name: string }[];
   categories: HarvestGridCategory[];
@@ -58,7 +58,14 @@ export function HarvestGrid({
   captureDate?: string;
   sources?: HarvestGridSources;
   nothingInHarvestLabel?: string;
-  lineDetails?: Record<string, { event: string | null; item: { notes?: string | null } }>;
+  workflow?: {
+    sections: HarvestGridCategory[];
+    pending: (row:HarvestGridRow) => boolean;
+    summary: React.ReactNode;
+    toolbar: (reset:()=>void)=>React.ReactNode;
+    render: (row:HarvestGridRow, unit:string) => React.ReactNode;
+    search: (row:HarvestGridRow) => string[];
+  };
   lang?: "en" | "es";
   openOnly?: boolean;
   onOpenOnlyChange?: (value: boolean) => void;
@@ -78,10 +85,11 @@ export function HarvestGrid({
   const rowDetails = (row: HarvestGridRow, key: string) =>
     [row.sizeLabel ? formatSizeLabel(row.sizeLabel, key) : null, row.varietyKey, row.colorKey].filter(Boolean).join(" / ");
 
-  const filtered = categories.map(group => ({ ...group, rows: group.rows.filter(row =>
+  const sections = workflow?.sections ?? categories;
+  const filtered = sections.map(group => ({ ...group, rows: group.rows.filter(row =>
     (category === "all" || category === group.key) &&
-    (!openOnly || !isRowResolved(row)) &&
-    harvestMatchesSearch(row, query, [unitName(row.unit), categoryName(group.key), ...(sources?.[row.itemId]?.where ?? [])])
+    (!openOnly || (workflow ? workflow.pending(row) : !isRowResolved(row))) &&
+    harvestMatchesSearch(row, query, [unitName(row.unit), categoryName(group.key), ...(sources?.[row.itemId]?.where ?? []), ...(workflow?.search(row) ?? [])])
   ) })).filter(group => group.rows.length);
   const shown = filtered.reduce((n, group) => n + group.rows.length, 0);
   const resetFilters = () => { setQuery(""); setCategory("all"); onOpenOnlyChange?.(false); };
@@ -100,9 +108,10 @@ export function HarvestGrid({
           <div className="mt-2 h-2 bg-white/20 rounded-full overflow-hidden" role="progressbar" aria-label={t.overview} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full bg-white rounded-full transition-all" style={{ width: `${percent}%` }}/>
           </div>
-          <p className="mt-2 text-xs text-white/90">{t.note}</p>
+          {workflow ? workflow.summary : <p className="mt-2 text-xs text-white/90">{t.note}</p>}
         </section>
-        {onToggleRow && <div className="rounded-xl border border-farm-green/20 bg-farm-green/5 px-3 py-3 text-sm text-farm-dark space-y-1">
+        {workflow?.toolbar(resetFilters)}
+        {onToggleRow && !workflow && <div className="rounded-xl border border-farm-green/20 bg-farm-green/5 px-3 py-3 text-sm text-farm-dark space-y-1">
           <p><strong>{es ? "Casilla grande:" : "Large checkbox:"}</strong> {es ? "Marca toda la cantidad del cultivo." : "Check off the entire crop quantity."}</p>
           <p><strong>{es ? "Casilla de cocina:" : "Kitchen checkbox:"}</strong> {es ? "Marca solo la porción de esa cocina." : "Check off only that kitchen's portion."}</p>
           <p className="text-farm-muted text-xs">{es ? "Toca de nuevo para desmarcar. Usa Todos para recuperar un cultivo marcado." : "Tap again to undo. Switch to All items to find a completed crop."}</p>
@@ -121,28 +130,28 @@ export function HarvestGrid({
           </div>}
           <label className="flex items-center gap-2 min-h-[44px] rounded-lg border border-farm-dark/20 px-3 focus-within:ring-2 focus-within:ring-farm-green">
             <Search size={18} className="shrink-0 text-farm-muted" aria-hidden="true"/>
-            <input type="search" value={query} onChange={event => setQuery(event.target.value)} className="w-full min-w-0 bg-transparent py-2 text-base text-farm-dark placeholder:text-farm-muted focus:outline-none" placeholder={es ? "Buscar cultivo o variedad" : "Search crop or variety"} aria-label={es ? "Buscar cultivo o variedad" : "Search crop or variety"}/>
+            <input type="search" value={query} onChange={event => setQuery(event.target.value)} className="w-full min-w-0 bg-transparent py-2 text-base text-farm-dark placeholder:text-farm-muted focus:outline-none" placeholder={workflow ? "Search crop or kitchen" : es ? "Buscar cultivo o variedad" : "Search crop or variety"} aria-label={es ? "Buscar cultivo o variedad" : "Search crop or variety"}/>
           </label>
           <label className="flex items-center gap-2 text-sm font-semibold text-farm-dark">
             {es ? "Categoría" : "Category"}
             <select value={category} onChange={event => setCategory(event.target.value)} className="min-h-[44px] flex-1 min-w-0 rounded-lg border border-farm-dark/20 bg-white px-2 text-base">
               <option value="all">{es ? "Todas las categorías" : "All categories"}</option>
-              {categories.map(group => <option key={group.key} value={group.key}>{categoryName(group.key)}</option>)}
+              {sections.map(group => <option key={group.key} value={group.key}>{categoryName(group.key)}</option>)}
             </select>
           </label>
           <div className="flex items-center justify-between gap-2">
-            <p aria-live="polite" className="text-xs font-medium text-farm-muted">{es ? "Mostrando" : "Showing"} {shown} / {rows.length}</p>
+            <p aria-live="polite" className="text-xs font-medium text-farm-muted">{es ? "Mostrando" : "Showing"} {shown} / {sections.reduce((n,s)=>n+s.rows.length,0)}</p>
             {(query || category !== "all" || (openOnly && onOpenOnlyChange)) && <button type="button" onClick={resetFilters} className="min-h-[44px] px-2 text-sm font-semibold text-farm-green underline">{es ? "Limpiar filtros" : "Clear filters"}</button>}
           </div>
         </section>
-        {shown === 0 && <p className="card p-5 text-center font-medium text-farm-green">{openOnly && done === rows.length ? t.nothing : es ? "No hay cultivos que coincidan. Limpia los filtros." : "No matching crops. Clear the filters to see all items."}</p>}
+        {shown === 0 && <p className="card p-5 text-center font-medium text-farm-green">{openOnly && category === "all" && !query ? (workflow ? "All kitchen work is complete." : t.nothing) : es ? "No hay cultivos que coincidan. Limpia los filtros." : "No matching crops. Clear the filters to see all items."}</p>}
         {filtered.map(({ key, rows: visible }) => {
-          const group = categories.find(c => c.key === key)?.rows ?? visible;
+          const group = categories.find(c => c.key === key)?.rows ?? [];
           return (
             <section key={key} className="space-y-2">
               <div className="flex items-center justify-between gap-3 border-b border-farm-dark/15 pb-2">
                 <h2 className="text-lg font-bold text-farm-dark">{categoryName(key)}</h2>
-                <span className="text-xs font-semibold tabular-nums text-farm-muted">{group.filter(isRowResolved).length}/{group.length} {t.accounted}</span>
+                {group.length > 0 && <span className="text-xs font-semibold tabular-nums text-farm-muted">{group.filter(isRowResolved).length}/{group.length} {t.accounted}</span>}
               </div>
               <div className="divide-y divide-farm-dark/10 rounded-xl border border-farm-dark/15 bg-white overflow-hidden">
                 {visible.map(row => {
@@ -160,7 +169,8 @@ export function HarvestGrid({
                   const pickedPortions = row.lineStates?.filter(line => line.picked && line.editable && !line.shorted)
                     .map(line => ({ id: line.id, kitchen: restaurants.find(r => r.id === line.restaurantId)?.name ?? (es ? "Cocina" : "Kitchen") })) ?? [];
                   const hasShortage = row.lineStates?.some(line => line.shorted);
-                  const status = saving ? t.saving : harvested ? t.harvested : resolved ? t.complete : partial ? t.partial : t.notHarvested;
+                  const supplemental = !!workflow && !row.lineIds.length;
+                  const status = supplemental ? "Delivery adjustment" : saving ? t.saving : harvested ? t.harvested : resolved ? t.complete : partial ? t.partial : t.notHarvested;
                   const header = <>
                     {canToggle && (
                       <span className={cn("w-7 h-7 rounded-md border-2 flex items-center justify-center shrink-0", harvested ? "bg-farm-green border-farm-green text-white" : partial ? "border-farm-green text-farm-green" : "border-farm-dark/40")} aria-hidden="true">{harvested ? <Check size={19}/> : partial ? <span className="w-3 h-0.5 bg-current rounded"/> : null}</span>
@@ -168,7 +178,7 @@ export function HarvestGrid({
                     <span className="min-w-0 flex-1">
                       <span className={cn("block text-base font-bold text-farm-dark break-words leading-tight", harvested && "line-through")}>{row.name}</span>
                       {details && <span className="block text-xs text-farm-muted break-words mt-0.5">{details}</span>}
-                      {source && source.where.length > 0 && <span className="flex items-start gap-1 text-xs text-farm-green mt-0.5"><MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true"/>{source.where.join("; ")}</span>}
+                      {!supplemental && source && source.where.length > 0 && <span className="flex items-start gap-1 text-xs text-farm-green mt-0.5"><MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true"/>{source.where.join("; ")}</span>}
                       <span className={cn("block text-xs font-medium mt-0.5", harvested ? "text-farm-green" : "text-farm-muted")}>{status}</span>
                       {split && <span className="block text-sm rounded-md bg-amber-50 p-1.5 mt-1 text-amber-950">
                         {es ? "Ya cosechado" : "Picked"} {formatQty(balance.picked)} {row.unit}
@@ -176,11 +186,11 @@ export function HarvestGrid({
                       </span>}
                       {hasShortage && <span className="block text-xs font-semibold text-amber-900 mt-0.5">{es ? "Faltante registrado" : "Shortage recorded"}</span>}
                     </span>
-                    <span className="shrink-0 text-right text-farm-green">
-                      <span className="block text-xs font-semibold">{"TOTAL"}</span>
+                    {!supplemental && <span className="shrink-0 text-right text-farm-green">
+                      <span className="block text-xs font-semibold">{workflow ? "PICK TOTAL" : "TOTAL"}</span>
                       <span className="block text-xl font-bold tabular-nums leading-tight" aria-label={t.total}>{formatQty(row.total)}</span>
                       <span className="block text-xs font-medium">{unitName(row.unit)}</span>
-                    </span>
+                    </span>}
                   </>;
                   return (
                     <article key={rowKey} className={cn("py-1 px-3", harvested && "bg-farm-green/5")}>
@@ -190,7 +200,8 @@ export function HarvestGrid({
                           onClick={() => onToggleRow?.(row, !harvested)}
                           className="flex w-full min-h-[48px] items-center gap-3 py-2 text-left disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-farm-green">{header}</button>
                       ) : <div className="flex min-h-[48px] items-center gap-3 py-2">{header}</div>}
-                      {source?.noneInHarvest && nothingInHarvestLabel && <p className="text-xs text-amber-900">{nothingInHarvestLabel}</p>}
+                      {!supplemental && source?.noneInHarvest && nothingInHarvestLabel && <p className="text-xs text-amber-900">{nothingInHarvestLabel}</p>}
+                      {workflow ? workflow.render(row,unitName(row.unit)) : (
                       <div aria-label={t.split} className={cn("grid grid-cols-2 sm:grid-cols-4 gap-x-2 gap-y-0 pb-1", canToggle && "pl-10")}>
                         {restaurants.filter(r => (row.qtyByRestaurant[r.id] ?? 0) > 0).map(r => {
                           const portion = harvestRestaurantPortion(row, r.id);
@@ -210,34 +221,7 @@ export function HarvestGrid({
                           ) : <div key={r.id} className={classes}>{contents}</div>;
                         })}
                       </div>
-                      {lineDetails && restaurants.map(r => {
-                        const lines = row.lineStates?.filter(l => l.restaurantId === r.id) ?? [];
-                        if (!lines.length) return null;
-                        const notes = lines.map((line, i) => {
-                          const info = lineDetails[line.id];
-                          const label = [r.name, info?.event || (lines.length > 1 ? "Order " + (i + 1) : "")].filter(Boolean).join(" · ");
-                          return { line, label, note: info?.item.notes, event: info?.event };
-                        });
-                        return <div key={r.id}>
-                          {notes.map(({line,label,note,event}) => note || event ?
-                            <p key={line.id} className="mb-1 break-words rounded-lg bg-amber-50 px-2 py-1 text-sm text-amber-950">
-                              <strong>{label}</strong>{note && " · " + note}
-                            </p> : null)}
-                          {lines.length > 1 && onToggleRow && lines.some(l => l.editable && !l.shorted) &&
-                            <details className="text-sm">
-                              <summary className="min-h-11 cursor-pointer py-3 font-semibold">Check individual {r.name} orders</summary>
-                              {notes.map(({line,label}) => <button key={line.id} type="button" role="checkbox"
-                                aria-checked={line.picked} disabled={!line.editable || line.shorted || !!busyRowKey}
-                                onClick={() => onToggleRow({...row, lineStates:[line], lineIds:[line.id], resolvedLineCount:line.picked ? 1 : 0}, !line.picked)}
-                                className="flex w-full min-h-11 items-center gap-2 text-left disabled:opacity-60">
-                                <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded border border-farm-green">
-                                  {line.picked && <Check size={16} />}
-                                </span>
-                                {label} · {formatQty(line.qty ?? 0)} {unitName(row.unit)}{line.shorted && " · Shortage"}
-                              </button>)}
-                            </details>}
-                        </div>;
-                      })}
+                      )}
                       {captureDate && canToggle && pickedPortions.length > 0 &&
                         <MeasuredHarvest key={captureDate + pickedPortions.map(p => p.id).join(",")}
                           date={captureDate} portions={pickedPortions} es={es} units={UNIT_NAMES[lang]} />}
