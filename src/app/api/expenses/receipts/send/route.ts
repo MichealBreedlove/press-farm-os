@@ -67,7 +67,7 @@ export async function POST(request: Request) {
   const to = test ? month.adminEmail : (month.recipient as string);
   let sentEmails = 0;
   for (const [i, batch] of batches.entries()) {
-    const mail = receiptsEmail({ month: month.month, rows: batch.map((f) => f.row), monthTotal: total, monthCount: rows.length, part: i + 1, parts: batches.length, test });
+    const mail = receiptsEmail({ month: month.month, rows: batch.map((f) => f.row), monthCount: rows.length, part: i + 1, parts: batches.length, test });
     try {
       const res = await safeResendSend({
         from: FROM_ADDRESSES.receipts,

@@ -11,6 +11,7 @@ import {
   receiptAttachmentName,
   receiptStoragePath,
   receiptsEmail,
+  withoutPrices,
   sanitizeReadReceipt,
 } from "@/lib/receipts";
 
@@ -63,20 +64,19 @@ describe("months", () => {
 
 describe("the email", () => {
   it("names each file so the attachments read in list order", () => {
-    expect(receiptAttachmentName(row(), 0)).toBe("01 2026-12-03 Home Depot 45.20.pdf");
-    expect(receiptAttachmentName(row({ vendor: null, receipt_path: "2026-12/a.jpg" }), 11)).toBe("12 2026-12-03 receipt 45.20.jpg");
+    expect(receiptAttachmentName(row(), 0)).toBe("01 2026-12-03 Home Depot.pdf");
+    expect(receiptAttachmentName(row({ vendor: null, receipt_path: "2026-12/a.jpg" }), 11)).toBe("12 2026-12-03 receipt.jpg");
   });
   it("keeps every file and splits only when a batch would be too big", () => {
     const files = [{ bytes: 6 }, { bytes: 6 }, { bytes: 6 }, { bytes: 20 }, { bytes: 1 }];
     expect(batchBySize(files, 12).map((b) => b.map((f) => f.bytes))).toEqual([[6, 6], [6], [20], [1]]);
     expect(batchBySize([], 12)).toEqual([]);
   });
-  it("states the month's total and escapes what was typed", () => {
-    const mail = receiptsEmail({ month: "2026-12", rows: [row({ vendor: "A&B <Co>" })], monthTotal: 45.2, monthCount: 1, part: 1, parts: 1 });
+  it("says which month and escapes what was typed", () => {
+    const mail = receiptsEmail({ month: "2026-12", rows: [row({ vendor: "A&B <Co>" })], monthCount: 1, part: 1, parts: 1 });
     expect(mail.subject).toBe("Press Farm receipts — December 2026");
-    expect(mail.text).toContain("Total: $45.20");
     expect(mail.html).toContain("A&amp;B &lt;Co&gt;");
-    const split = receiptsEmail({ month: "2026-12", rows: [row()], monthTotal: 90, monthCount: 4, part: 2, parts: 2, test: true });
+    const split = receiptsEmail({ month: "2026-12", rows: [row()], monthCount: 4, part: 2, parts: 2, test: true });
     expect(split.subject).toBe("[TEST] Press Farm receipts — December 2026 (2 of 2)");
     expect(split.text).toContain("1 of the 4 farm receipts");
   });
@@ -84,12 +84,28 @@ describe("the email", () => {
 
 describe("the signature on the month's email", () => {
   it("closes both versions once, after the receipts", () => {
-    const mail = receiptsEmail({ month: "2026-12", rows: [row()], monthTotal: 45.2, monthCount: 1, part: 1, parts: 1 });
+    const mail = receiptsEmail({ month: "2026-12", rows: [row()], monthCount: 1, part: 1, parts: 1 });
     expect(mail.text.endsWith("O 707-967-0550\nwww.pressnapavalley.com | @pressnapavalley")).toBe(true);
     expect(mail.text.match(/Micheal Breedlove/g)).toHaveLength(1);
     expect(mail.html.match(/MICHEAL BREEDLOVE/g)).toHaveLength(1);
     expect(mail.html).toMatch(/src="https?:\/\/[^"]+\/assets\/restaurants\/press\.png"/);
     expect(mail.html.indexOf("Culinary Farm Manager")).toBeGreaterThan(mail.html.indexOf("Home Depot"));
+  });
+});
+
+describe("no prices in the month's email", () => {
+  it("takes prices out of a description and keeps the rest", () => {
+    expect(withoutPrices("2027 seeds and trays. Order 12: seeds $913.40, 20 domes $1,159.00, 4 cases of 24 trays $519.00, sales tax $123.33")).toBe("2027 seeds and trays. Order 12: seeds, 20 domes, 4 cases of 24 trays");
+    expect(withoutPrices("4G backpack sprayer (after $6.00 military discount)")).toBe("4G backpack sprayer");
+    expect(withoutPrices("Neem Max 8 oz, grass seed (2)")).toBe("Neem Max 8 oz, grass seed (2)");
+    expect(withoutPrices(null)).toBe("");
+  });
+  it("shows no amount in the subject, either body or a file name", () => {
+    const e = row({ description: "Frost cloth $45.20" });
+    const mail = receiptsEmail({ month: "2026-12", rows: [e], monthCount: 1, part: 1, parts: 1 });
+    for (const part of [mail.subject, mail.text, mail.html, receiptAttachmentName(e, 0)]) {
+      expect(part).not.toMatch(/\$|45\.20|Total|Amount/);
+    }
   });
 });
 

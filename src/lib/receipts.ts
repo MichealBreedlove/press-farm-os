@@ -111,11 +111,11 @@ export const goesInReceiptEmail = (e: ReceiptState): boolean => Boolean(e.receip
 /** Still needs a receipt: no file, and it was not handed over in person. */
 export const needsReceipt = (e: ReceiptState): boolean => !e.receipt_path && !e.receipt_in_person;
 
-/** "01 2026-12-03 Home Depot 45.20.pdf" — numbered so the files read in the order of the list. */
+/** "01 2026-12-03 Home Depot.pdf" — numbered so the files read in the order of the list. */
 export function receiptAttachmentName(e: ReceiptExpense, index: number): string {
   const ext = (e.receipt_path ?? "").split(".").pop() || "pdf";
   const vendor = (e.vendor ?? "receipt").replace(/[^A-Za-z0-9 &'-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) || "receipt";
-  return `${String(index + 1).padStart(2, "0")} ${e.date} ${vendor} ${e.amount.toFixed(2)}.${ext}`;
+  return `${String(index + 1).padStart(2, "0")} ${e.date} ${vendor}.${ext}`;
 }
 
 /** Split into groups whose sizes stay under `maxBytes`. One oversized file is a group by itself. Order is kept. */
@@ -137,18 +137,32 @@ export function batchBySize<T extends { bytes: number }>(items: T[], maxBytes: n
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const money = (n: number) => `$${n.toFixed(2)}`;
 const shortDay = (iso: string) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /**
+ * A description with its prices taken out: "seeds $159.00, 20 domes $31.90,
+ * sales tax $8.62" reads "seeds, 20 domes". A bracket that holds a price goes
+ * with it.
+ */
+export function withoutPrices(text: string | null): string {
+  return (text ?? "")
+    .replace(/\s*\([^()]*\$\s*\d[^()]*\)/g, "")
+    .replace(/[,;]?\s*(?:and\s+)?(?:sales\s+)?\btax:?\s*\$\s*\d[\d,]*(?:\.\d+)?/gi, "")
+    .replace(/\s*-?\$\s*\d(?:[\d,]*\d)?(?:\.\d+)?/g, "")
+    .replace(/\s+([,;.])/g, "$1")
+    .replace(/\s{2,}/g, " ")
+    .replace(/[\s,;:]+$/, "")
+    .trim();
+}
+
+/**
  * One email of the month's receipts. `rows` are the receipts attached to
- * THIS email; `monthTotal` and `monthCount` describe the whole send, so a
- * month split over several emails still states its total once in each.
+ * THIS email; `monthCount` is the whole send. No prices anywhere in it
+ * (Micheal 2026-12-26): the attached receipts carry them.
  */
 export function receiptsEmail(p: {
   month: string;
   rows: ReceiptExpense[];
-  monthTotal: number;
   monthCount: number;
   part: number;
   parts: number;
@@ -159,9 +173,10 @@ export function receiptsEmail(p: {
   const subject = `${p.test ? "[TEST] " : ""}Press Farm receipts — ${label}${partNote}`;
   const intro =
     p.parts > 1
-      ? `Attached are ${p.rows.length} of the ${p.monthCount} farm receipts for ${label} (email ${p.part} of ${p.parts}). Total for the month: ${money(p.monthTotal)}.`
-      : `Attached are the ${p.monthCount} farm receipt${p.monthCount === 1 ? "" : "s"} for ${label}. Total: ${money(p.monthTotal)}.`;
-  const lines = p.rows.map((r) => `${shortDay(r.date)}  ${r.vendor ?? "—"}  ${r.category}  ${money(r.amount)}${r.description ? `  (${r.description})` : ""}`);
+      ? `Attached are ${p.rows.length} of the ${p.monthCount} farm receipts for ${label} (email ${p.part} of ${p.parts}).`
+      : `Attached are the ${p.monthCount} farm receipt${p.monthCount === 1 ? "" : "s"} for ${label}.`;
+  const rows = p.rows.map((r) => ({ ...r, about: withoutPrices(r.description) }));
+  const lines = rows.map((r) => `${shortDay(r.date)}  ${r.vendor ?? "—"}  ${r.category}${r.about ? `  (${r.about})` : ""}`);
   const text = ["Hi Melissa,", "", intro, "", ...lines, "", "Thank you,", "", SIGNATURE_TEXT].join("\n");
   const cell = 'style="padding:6px 10px;border-bottom:1px solid #e5e0d5;font-size:14px;text-align:left"';
   const html = [
@@ -169,10 +184,10 @@ export function receiptsEmail(p: {
     "<p>Hi Melissa,</p>",
     `<p>${esc(intro)}</p>`,
     '<table style="border-collapse:collapse;width:100%">',
-    `<tr><th ${cell}>Date</th><th ${cell}>Vendor</th><th ${cell}>Category</th><th ${cell}>Amount</th></tr>`,
-    ...p.rows.map(
+    `<tr><th ${cell}>Date</th><th ${cell}>Vendor</th><th ${cell}>Category</th></tr>`,
+    ...rows.map(
       (r) =>
-        `<tr><td ${cell}>${esc(shortDay(r.date))}</td><td ${cell}>${esc(r.vendor ?? "—")}${r.description ? `<br><span style="color:#6b6f68;font-size:12px">${esc(r.description)}</span>` : ""}</td><td ${cell}>${esc(r.category)}</td><td ${cell}>${money(r.amount)}</td></tr>`,
+        `<tr><td ${cell}><span style="white-space:nowrap">${esc(shortDay(r.date))}</span></td><td ${cell}>${esc(r.vendor ?? "—")}${r.about ? `<br><span style="color:#6b6f68;font-size:12px">${esc(r.about)}</span>` : ""}</td><td ${cell}>${esc(r.category)}</td></tr>`,
     ),
     "</table>",
     "<p>Thank you,</p>",
