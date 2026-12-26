@@ -6,6 +6,7 @@ export * from "./view";
 export * from "./layout";
 export * from "./tasks";
 export * from "./walk";
+export * from "./move";
 export * from "./copy";
 export * from "./growing";
 export * from "./supply";

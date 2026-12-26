@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useBrowserPreference } from "@/hooks/useBrowserPreference";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { shiftMonth } from "@/lib/calendar";
@@ -16,6 +16,10 @@ import {
   freeRowsOn,
   groundRotations,
   harvestWindow,
+  latestMove,
+  moveText,
+  shiftPlanting,
+  startWord,
   hasKnownEnd,
   matchesFilter,
   packTracks,
@@ -65,8 +69,9 @@ import { RotationCard } from "./RotationCard";
 import { CropRecommendations } from "./CropRecommendations";
 import { PlantingSheet } from "./PlantingSheet";
 import { PlantingTimeline, type TimelineBar, type TimelineGroup, type TimelineLane } from "./PlantingTimeline";
+import { MovedBar } from "./MovedBar";
 import { SupplyWeeks } from "./SupplyWeeks";
-import { monthDay } from "./format";
+import { monthDay, shortDate } from "./format";
 import type { CatalogItem, FieldTask, SaveResult, SheetDefaults } from "./types";
 
 // Trimmed 2026-12-07 ("too much everywhere"): three views of the plantings and
@@ -139,6 +144,7 @@ function barTitle(p: PlantingRow): string {
 function laneBars(
   list: PlantingRow[],
   label: (p: PlantingRow) => string,
+  todayIso: string,
   warn?: (p: PlantingRow) => boolean,
 ): { bars: TimelineBar[]; trackCount: number } {
   const spans = list.flatMap((p) => {
@@ -159,6 +165,8 @@ function laneBars(
       warn: warn?.(p),
       faded: p.status === "terminated",
       openEnd: !hasKnownEnd(p),
+      latestMove: latestMove(p, todayIso),
+      startWord: startWord(p),
     };
   });
   return { bars, trackCount: count };
@@ -229,6 +237,10 @@ export function PlantingCalendar({
   const [winMonths, setWinMonths] = useState<6 | 12>(12);
   const [everyRow, setEveryRow] = useState(false);
   const [sheet, setSheet] = useState<SheetState | null>(null);
+  /** The last bar dragged, kept on screen so it can be fine-tuned or undone. */
+  const [moved, setMoved] = useState<{ id: string; days: number; error: string | null } | null>(null);
+  const [moving, setMoving] = useState(false);
+  const movingRef = useRef(false);
 
   const chooseView = (next: View) => {
     setView(next);
@@ -324,6 +336,8 @@ export function PlantingCalendar({
 
   /** Take in what a save returned: the plantings, and their tasks as the task list now has them. */
   const upsert = (saved: PlantingRow[], result?: SaveResult) => {
+    // Any other save makes "Undo" on an earlier drag out of date; `moveBar` sets it again after its own.
+    setMoved(null);
     setRows((prev) => {
       const map = new Map(prev.map((p) => [p.id, p]));
       for (const row of saved) if (row?.id) map.set(row.id, row);
@@ -385,6 +399,28 @@ export function PlantingCalendar({
     }
   }
 
+  /**
+   * Move a whole planting by dragging its bar (or from the strip that follows
+   * a drag). The bar stays where it was dropped while the save is on its way
+   * and goes back if it fails. `total` is how far it has moved in all since
+   * the first drag, which is what Undo takes back.
+   */
+  async function moveBar(id: string, days: number, total = days) {
+    const before = byId.get(id);
+    if (!before || days === 0 || movingRef.current) return;
+    const put = (row: PlantingRow) => setRows((prev) => prev.map((p) => (p.id === id ? row : p)));
+    const patch = shiftPlanting(before, days);
+    movingRef.current = true;
+    setMoving(true);
+    put({ ...before, ...patch });
+    setMoved({ id, days: total, error: null });
+    const error = await savePatch(id, patch);
+    if (error) put(before);
+    setMoved({ id, days: error ? total - days : total, error });
+    movingRef.current = false;
+    setMoving(false);
+  }
+
   // ── Timeline lanes ───────────────────────────────────────────────────
   const rowGroups = useMemo((): TimelineGroup[] => {
     const shared = new Set(overflows.flatMap((o) => o.plantingIds.map((id) => `${o.laneKey}|${id}`)));
@@ -393,7 +429,7 @@ export function PlantingCalendar({
       const quadrant = /^q\d+$/.test(group.key) ? Number(group.key.slice(1)) : null;
       const lanes = group.lanes.map((lane): TimelineLane => {
         const list = lane.plantingIds.flatMap((id) => (shownIds.has(id) ? (byId.get(id) ?? []) : []));
-        const { bars, trackCount } = laneBars(list, plantingLabel, (p) => shared.has(`${lane.key}|${p.id}`));
+        const { bars, trackCount } = laneBars(list, plantingLabel, todayIso, (p) => shared.has(`${lane.key}|${p.id}`));
         const rowNumber = lane.isRow ? Number(lane.key.split(":r")[1]) : null;
         const use = useToday[lane.key];
         return {
@@ -431,7 +467,7 @@ export function PlantingCalendar({
         lanes,
       };
     });
-  }, [laneGroups, overflows, byId, shownIds, freeToday, useToday, live, layout, win, openNew]);
+  }, [laneGroups, overflows, byId, shownIds, freeToday, useToday, live, layout, win, openNew, todayIso]);
 
   /**
    * Fifty-five rows is a long scroll on a phone, so runs of rows with nothing
@@ -484,7 +520,7 @@ export function PlantingCalendar({
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, list]): TimelineLane => {
         const gaps = supplyGaps(list);
-        const { bars, trackCount } = laneBars(list, (p) => p.variety ?? plantingWhereShort(p) ?? "");
+        const { bars, trackCount } = laneBars(list, (p) => p.variety ?? plantingWhereShort(p) ?? "", todayIso);
         return {
           key,
           label: list[0]!.crop_name,
@@ -496,10 +532,12 @@ export function PlantingCalendar({
         };
       });
     return lanes.length > 0 ? [{ key: "crops", label: "Crop", meta: `${lanes.length} ${filtering ? "shown" : "planned"}`, lanes }] : [];
-  }, [shown, filtering]);
+  }, [shown, filtering, todayIso]);
 
   const windowLabel = `${win.months[0]!.label} ${win.months[0]!.year} – ${win.months[win.months.length - 1]!.label} ${win.months[win.months.length - 1]!.year}`;
   const step = winMonths === 12 ? 3 : 1;
+  const movedRow = moved ? byId.get(moved.id) : undefined;
+  const movedPlanting = movedRow && plantingSpan(movedRow) ? movedRow : null;
 
   return (
     <div className="planting-calendar px-4 py-6 max-w-5xl mx-auto space-y-6">
@@ -716,6 +754,8 @@ export function PlantingCalendar({
               labelWidth={view === "rows" ? 112 : 124}
               frost={frost}
               onBarClick={openEdit}
+              onBarMove={moveBar}
+              moveLocked={moving}
             />
           )}
         </div>
@@ -723,7 +763,8 @@ export function PlantingCalendar({
 
       {view === "rows" && (
         <p className="text-[11px] text-farm-muted leading-relaxed px-1">
-          Scroll sideways for later months. Tap a row&apos;s name to add a planting there. Rows with nothing planned in
+          Press and hold a bar, then slide it to change its sow date; its other dates move with it. Scroll sideways for
+          later months. Tap a row&apos;s name to add a planting there. Rows with nothing planned in
           these months fold into one line — &ldquo;Every row&rdquo; lists them one by one. Under a row&apos;s name is how
           much of it is taken today. A bar outlined in amber is in a row with more feet booked than the row has; with no
           feet entered a planting counts as the whole row. The green band under each quadrant&apos;s months shows how
@@ -732,7 +773,8 @@ export function PlantingCalendar({
       )}
       {view === "crops" && !asTable && cropGroups.length > 0 && (
         <p className="text-[11px] text-farm-muted leading-relaxed px-1">
-          Scroll sideways for later months. A dashed red block is a stretch with no harvest between two sowings of the
+          Press and hold a bar, then slide it to change its sow date; its other dates move with it. Scroll sideways for
+          later months. A dashed red block is a stretch with no harvest between two sowings of the
           same crop — the days the kitchen would need the substitute.
         </p>
       )}
@@ -777,6 +819,20 @@ export function PlantingCalendar({
             ))}
           </ul>
         </section>
+      )}
+
+      {movedPlanting && moved && !sheet && (
+        <MovedBar
+          title={plantingLabel(movedPlanting)}
+          when={`${startWord(movedPlanting)} ${shortDate(plantingSpan(movedPlanting)!.start, true)}`}
+          detail={moved.days === 0 ? "Back where it was" : moveText(moved.days)}
+          error={moved.error}
+          busy={moving}
+          canGoLater={(latestMove(movedPlanting, todayIso) ?? 0) >= 1}
+          onNudge={(by) => moveBar(moved.id, by, moved.days + by)}
+          onUndo={moved.days === 0 ? null : () => moveBar(moved.id, -moved.days, 0)}
+          onClose={() => setMoved(null)}
+        />
       )}
 
       {sheet && (

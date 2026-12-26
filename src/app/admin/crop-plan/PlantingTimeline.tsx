@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
-import { STAGE_META, STAGE_ORDER, barDateLabels, dayFraction, frostSpans, spanGeometry, weekTicks } from "@/lib/planting-calendar";
+import { STAGE_META, STAGE_ORDER, barDateLabels, dayFraction, frostSpans, moveText, spanGeometry, weekTicks } from "@/lib/planting-calendar";
 import type { DateSpan, FrostDates, StageSegment, SupplyGap, TimelineWindow } from "@/lib/planting-calendar";
-import { cn } from "@/lib/utils";
-import { monthDay, slashDate } from "./format";
+import { addDaysISO, cn } from "@/lib/utils";
+import { monthDay, shortDate, slashDate } from "./format";
+import { useBarDrag } from "./useBarDrag";
 
 export interface TimelineBar {
   id: string;
@@ -21,6 +23,10 @@ export interface TimelineBar {
   faded?: boolean;
   /** Nothing says when it ends, so the bar's end is a drawing default and gets no date. */
   openEnd?: boolean;
+  /** The most days later the bar may be dragged; null / absent = it cannot be moved. */
+  latestMove?: number | null;
+  /** What its first day is — "Sow", "Sown", "Transplant" — for the label shown while dragging. */
+  startWord?: string;
 }
 
 export interface TimelineLane {
@@ -59,6 +65,12 @@ const TRACK_MIN_WIDTH = 720;
 /** Room one "11/26" needs (about 23px at this size, plus a gap), as a share of the narrowest track. */
 const DATE_LABEL_WIDTH = 26 / TRACK_MIN_WIDTH;
 
+/** The same bar `days` later. */
+function movedBar(bar: TimelineBar, days: number): TimelineBar {
+  const move = <T extends DateSpan>(s: T): T => ({ ...s, start: addDaysISO(s.start, days), end: addDaysISO(s.end, days) });
+  return { ...bar, span: move(bar.span), segments: bar.segments.map(move) };
+}
+
 function pct(fraction: number): string {
   return `${(fraction * 100).toFixed(3)}%`;
 }
@@ -70,6 +82,10 @@ function pct(fraction: number): string {
  * behind as a pale band. Shared by the Rows and Crops views. The label
  * column stays put while the months scroll sideways, and each group repeats
  * the ruler so a long list never loses its bearings.
+ *
+ * With `onBarMove` a bar can be dragged to other dates: straight away with a
+ * mouse, after a short hold with a finger (`useBarDrag`). A planting drawn in
+ * several rows moves in all of them. A plain click or tap still opens it.
  */
 export function PlantingTimeline({
   groups,
@@ -78,6 +94,8 @@ export function PlantingTimeline({
   labelWidth,
   frost,
   onBarClick,
+  onBarMove,
+  moveLocked = false,
 }: {
   groups: TimelineGroup[];
   window: TimelineWindow;
@@ -85,8 +103,12 @@ export function PlantingTimeline({
   labelWidth: number;
   frost: FrostDates;
   onBarClick: (id: string) => void;
+  onBarMove?: (id: string, days: number) => void;
+  /** True while a move is being saved: bars stay put until it is. */
+  moveLocked?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const { drag, scrollRef, bubbleRef, press, takeClick } = useBarDrag({ window: win, labelWidth, onMove: onBarMove });
   const today = dayFraction(todayIso, win);
   // Every week fits under six months; under twelve, every other one.
   const weeks = useMemo(() => weekTicks(win, win.months.length > 6 ? 2 : 1), [win]);
@@ -113,7 +135,7 @@ export function PlantingTimeline({
 
   return (
     <div>
-      <div className="overflow-x-auto overscroll-x-contain">
+      <div ref={scrollRef} className="overflow-x-auto overscroll-x-contain">
         <div style={{ minWidth: labelWidth + TRACK_MIN_WIDTH }}>
           {groups.map((group) => {
             const isCollapsed = collapsed.has(group.key);
@@ -219,7 +241,7 @@ export function PlantingTimeline({
                           </div>
                         )}
 
-                        <div className="relative flex-1" style={{ height }}>
+                        <div data-track className="relative flex-1" style={{ height }}>
                           {frostLayer}
                           {win.months.map((m) => (
                             <span
@@ -245,13 +267,17 @@ export function PlantingTimeline({
                             );
                           })}
 
-                          {lane.bars.map((bar) => {
+                          {lane.bars.map((stored) => {
+                            const dragging = drag?.id === stored.id;
+                            const bar = dragging ? movedBar(stored, drag.days) : stored;
+                            const latest = bar.latestMove ?? null;
+                            const movable = !!onBarMove && !moveLocked && latest !== null;
                             const whole = spanGeometry(bar.span, win);
                             if (!whole) return null;
                             const top = LANE_PADDING / 2 + bar.track * TRACK_HEIGHT;
                             const visible = bar.segments.filter((s) => spanGeometry(s, win));
                             return (
-                              <div key={bar.id} className={cn(bar.faded && "opacity-50")}>
+                              <div key={bar.id} className={cn(bar.faded && "opacity-50", dragging && "relative z-[5]")}>
                                 {visible.map((seg, i) => {
                                   const g = spanGeometry(seg, win)!;
                                   return (
@@ -270,7 +296,13 @@ export function PlantingTimeline({
                                 })}
                                 <button
                                   type="button"
-                                  onClick={() => onBarClick(bar.id)}
+                                  onClick={(e) => {
+                                    if (takeClick(e.detail)) onBarClick(bar.id);
+                                  }}
+                                  onPointerDown={(e) => press(e, stored, movable ? latest : null)}
+                                  onDragStart={(e) => e.preventDefault()}
+                                  // Holding a bar must not bring up the phone's own long-press menu.
+                                  onContextMenu={movable ? (e) => e.preventDefault() : undefined}
                                   title={bar.title}
                                   aria-label={bar.title}
                                   className={cn(
@@ -278,6 +310,8 @@ export function PlantingTimeline({
                                     "absolute min-h-0 min-w-0 rounded-md py-0 px-1.5 text-left text-[10px] font-medium text-farm-dark truncate",
                                     "hover:ring-2 hover:ring-farm-green/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-farm-green",
                                     bar.warn && "ring-1 ring-amber-700",
+                                    movable && "select-none [-webkit-touch-callout:none] cursor-grab",
+                                    dragging && "ring-2 ring-farm-green shadow-lg cursor-grabbing",
                                   )}
                                   style={{
                                     left: pct(whole.left),
@@ -326,6 +360,23 @@ export function PlantingTimeline({
           })}
         </div>
       </div>
+
+      {drag &&
+        createPortal(
+          <div
+            ref={bubbleRef}
+            role="status"
+            className="fixed left-0 top-0 z-50 pointer-events-none rounded-lg bg-farm-dark text-white px-3 py-1.5 shadow-lg whitespace-nowrap text-center"
+          >
+            <span className="block text-sm font-semibold tabular-nums">
+              {drag.startWord} {shortDate(addDaysISO(drag.start, drag.days), true)}
+            </span>
+            <span className="block text-[11px] text-white/80">
+              {drag.atLatest ? "Already done, so today is the latest" : moveText(drag.days)}
+            </span>
+          </div>,
+          document.body,
+        )}
 
       <div className="px-3 py-2 border-t border-farm-dark/5 bg-farm-cream/30 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-farm-muted uppercase tracking-wider">
         {STAGE_ORDER.map((stage) => (
