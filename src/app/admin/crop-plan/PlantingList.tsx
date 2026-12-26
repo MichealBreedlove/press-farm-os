@@ -15,6 +15,7 @@ import {
   sortPlantings,
 } from "@/lib/planting-calendar";
 import type { PlantingRow, PlantingSort, PlantingStatus, PlantingTaskInfo } from "@/lib/planting-calendar";
+import { isLeftOff } from "@/lib/meeting/leave-off";
 import { cn } from "@/lib/utils";
 import { plantingDateLine, relativeDays, shortDate } from "./format";
 import type { SaveResult } from "./types";
@@ -24,6 +25,8 @@ interface Props {
   todayIso: string;
   /** True when a search or filter is narrowing the list. */
   filtered: boolean;
+  /** Words of crops kept off printouts, as on Meeting Documents; null when unreadable, and then nothing prints. */
+  leaveOff: string[] | null;
   onOpen: (id: string) => void;
   /** Rows the server saved after a move, and their tasks (which moved with them). */
   onMoved: (rows: PlantingRow[], result?: SaveResult) => void;
@@ -42,7 +45,7 @@ function statusOf(p: PlantingRow): PlantingStatus {
  * take it away as CSV or on paper. Reads the same filtered plantings as the
  * other views.
  */
-export function PlantingList({ plantings, todayIso, filtered, onOpen, onMoved }: Props) {
+export function PlantingList({ plantings, todayIso, filtered, leaveOff, onOpen, onMoved }: Props) {
   const [sort, setSort] = useState<PlantingSort>("sow");
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -52,6 +55,12 @@ export function PlantingList({ plantings, todayIso, filtered, onOpen, onMoved }:
 
   const thisYear = Number(todayIso.slice(0, 4));
   const sorted = useMemo(() => sortPlantings(plantings, sort), [plantings, sort]);
+  // Hidden by CSS on paper rather than by the button, so the browser's own print menu obeys the list too.
+  const offPaper = useMemo(
+    () => new Set(sorted.filter((p) => !leaveOff || isLeftOff(p, leaveOff)).map((p) => p.id)),
+    [sorted, leaveOff],
+  );
+  const printed = sorted.length - offPaper.size;
   // A ticked planting that a filter has since hidden stays out of the move.
   const ticked = useMemo(() => sorted.filter((p) => selected.has(p.id)), [sorted, selected]);
 
@@ -153,7 +162,7 @@ export function PlantingList({ plantings, todayIso, filtered, onOpen, onMoved }:
           <button type="button" onClick={downloadCsv} disabled={sorted.length === 0} className={toolButton}>
             <Download className="w-4 h-4" aria-hidden="true" /> CSV
           </button>
-          <button type="button" onClick={() => window.print()} disabled={sorted.length === 0} className={toolButton}>
+          <button type="button" onClick={() => window.print()} disabled={printed === 0} className={toolButton}>
             <Printer className="w-4 h-4" aria-hidden="true" /> Print
           </button>
         </div>
@@ -210,8 +219,16 @@ export function PlantingList({ plantings, todayIso, filtered, onOpen, onMoved }:
         </p>
       )}
 
+      {offPaper.size > 0 && (
+        <p className="print-hide px-4 py-2 text-xs text-farm-muted border-b border-farm-dark/5">
+          {leaveOff
+            ? `${offPaper.size} planting${offPaper.size === 1 ? " stays" : "s stay"} off the printout. Change this on the Meeting Documents page.`
+            : "Printing is off: the list of crops to keep off printouts could not be read. Reload the page to try again."}
+        </p>
+      )}
+
       <h2 className="hidden print:block px-4 pt-3 pb-2 text-base font-semibold text-farm-dark">
-        Planting plan · {sorted.length} planting{sorted.length === 1 ? "" : "s"}
+        Planting plan · {printed} planting{printed === 1 ? "" : "s"}
         {filtered ? " (filtered)" : ""} · by {SORT_LABELS[sort].toLowerCase()} · printed {shortDate(todayIso, true)}
       </h2>
 
@@ -244,7 +261,7 @@ export function PlantingList({ plantings, todayIso, filtered, onOpen, onMoved }:
               </span>
             );
             return (
-              <li key={p.id} className="print-break-avoid">
+              <li key={p.id} className={cn("print-break-avoid", offPaper.has(p.id) && "print-hide")}>
                 {selecting ? (
                   <label className="flex items-start gap-3 px-4 py-3 min-h-[44px] cursor-pointer hover:bg-farm-cream/40">
                     <input

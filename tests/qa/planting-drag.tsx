@@ -23,6 +23,6 @@ createRoot(document.getElementById("root")!).render(
   <PlantingCalendar
     initialPlantings={plantings} items={[]} fieldTasks={[]} plantingTasks={[]} people={[]} rowNotes={[]} orders={[]}
     ordersSpan={{ start: "2026-11-01", end: "2026-12-26" }} seedLots={[]} seedLogs={[]} harvests={[]}
-    scheduledSowings={[]} todayIso="2026-12-26" frost={DEFAULT_FROST} layout={DEFAULT_FIELD_LAYOUT} locationReady
+    scheduledSowings={[]} todayIso="2026-12-26" frost={DEFAULT_FROST} layout={DEFAULT_FIELD_LAYOUT} locationReady leaveOff={[]}
   />,
 );

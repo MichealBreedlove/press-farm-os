@@ -5,6 +5,8 @@ import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
 import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, toPlantingRow } from "@/lib/planting-calendar";
+import { parseLeaveOff } from "@/lib/meeting/leave-off";
+import { loadLeaveOff } from "@/lib/meeting/server";
 import { loadHarvestRecords, loadOrderedLines, loadPlantingSeedLogs, loadPlantingTaskInfo, loadSeedLots } from "@/lib/planting-calendar/server";
 import { listTaskPeople } from "@/lib/tasks/people";
 import { addDaysISO, todayPacific } from "@/lib/utils";
@@ -38,7 +40,7 @@ export default async function PlantingCalendarPage() {
   const admin = createAdminClient();
   const today = todayPacific();
 
-  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people, notesRes, seedLots, seedLogs, harvests] = await Promise.all([
+  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people, notesRes, seedLots, seedLogs, harvests, leaveOff] = await Promise.all([
     admin
       .from("plantings")
       .select("*")
@@ -86,6 +88,8 @@ export default async function PlantingCalendarPage() {
     loadPlantingSeedLogs(admin),
     // What each planting has given so far (none until the table exists).
     loadHarvestRecords(admin),
+    // Crops kept off paper (edited on Meeting Documents). Null = unreadable, and then the list does not print.
+    loadLeaveOff().then(parseLeaveOff, () => null),
   ]);
 
   const locationReady = !locationProbe.error;
@@ -176,6 +180,7 @@ export default async function PlantingCalendarPage() {
         frost={frostFromSettings(frostRes.data)}
         layout={parseFieldLayout(frostRes.data?.find((r) => r.key === "field_layout")?.value)}
         locationReady={locationReady}
+        leaveOff={leaveOff}
       />
     </main>
   );

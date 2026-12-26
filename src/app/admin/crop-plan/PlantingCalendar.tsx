@@ -121,6 +121,8 @@ interface Props {
   layout: FieldLayout;
   /** False until migration 112 (quadrant / rows on plantings) has run. */
   locationReady: boolean;
+  /** Words of crops kept off printouts; null when they could not be read. */
+  leaveOff: string[] | null;
 }
 
 function within(span: DateSpan | null, date: string): boolean {
@@ -208,6 +210,7 @@ export function PlantingCalendar({
   frost: initialFrost,
   layout: initialLayout,
   locationReady,
+  leaveOff,
 }: Props) {
   const [rows, setRows] = useState<PlantingRow[]>(initialPlantings);
   // The catalog, with each crop's growing defaults; corrected in place from the Crops view.
@@ -677,7 +680,7 @@ export function PlantingCalendar({
       )}
 
       {view === "crops" && asTable && (
-        <PlantingList plantings={shown} todayIso={todayIso} filtered={filtering} onOpen={openEdit} onMoved={upsert} />
+        <PlantingList plantings={shown} todayIso={todayIso} filtered={filtering} leaveOff={leaveOff} onOpen={openEdit} onMoved={upsert} />
       )}
 
       {(view === "rows" || (view === "crops" && !asTable)) && (
