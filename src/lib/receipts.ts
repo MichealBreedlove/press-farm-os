@@ -7,6 +7,8 @@
  * tests/lib/receipts.test.ts.
  */
 
+import { SIGNATURE_HTML, SIGNATURE_TEXT } from "@/lib/email-signature";
+
 export const RECEIPT_BUCKET = "receipts";
 export const RECEIPT_MAX_BYTES = 15 * 1024 * 1024;
 /** Attachments per email, before encoding. Resend's ceiling is 40 MB after encoding (about 29 MB of files). */
@@ -160,7 +162,7 @@ export function receiptsEmail(p: {
       ? `Attached are ${p.rows.length} of the ${p.monthCount} farm receipts for ${label} (email ${p.part} of ${p.parts}). Total for the month: ${money(p.monthTotal)}.`
       : `Attached are the ${p.monthCount} farm receipt${p.monthCount === 1 ? "" : "s"} for ${label}. Total: ${money(p.monthTotal)}.`;
   const lines = p.rows.map((r) => `${shortDay(r.date)}  ${r.vendor ?? "—"}  ${r.category}  ${money(r.amount)}${r.description ? `  (${r.description})` : ""}`);
-  const text = ["Hi Melissa,", "", intro, "", ...lines, "", "Thank you,", "Micheal Breedlove", "Press Farm"].join("\n");
+  const text = ["Hi Melissa,", "", intro, "", ...lines, "", "Thank you,", "", SIGNATURE_TEXT].join("\n");
   const cell = 'style="padding:6px 10px;border-bottom:1px solid #e5e0d5;font-size:14px;text-align:left"';
   const html = [
     '<div style="font-family:Arial,Helvetica,sans-serif;color:#1f2a24;max-width:640px">',
@@ -173,7 +175,8 @@ export function receiptsEmail(p: {
         `<tr><td ${cell}>${esc(shortDay(r.date))}</td><td ${cell}>${esc(r.vendor ?? "—")}${r.description ? `<br><span style="color:#6b6f68;font-size:12px">${esc(r.description)}</span>` : ""}</td><td ${cell}>${esc(r.category)}</td><td ${cell}>${money(r.amount)}</td></tr>`,
     ),
     "</table>",
-    "<p>Thank you,<br>Micheal Breedlove<br>Press Farm</p>",
+    "<p>Thank you,</p>",
+    SIGNATURE_HTML,
     "</div>",
   ].join("");
   return { subject, text, html };

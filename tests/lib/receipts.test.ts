@@ -82,6 +82,17 @@ describe("the email", () => {
   });
 });
 
+describe("the signature on the month's email", () => {
+  it("closes both versions once, after the receipts", () => {
+    const mail = receiptsEmail({ month: "2026-12", rows: [row()], monthTotal: 45.2, monthCount: 1, part: 1, parts: 1 });
+    expect(mail.text.endsWith("O 707-967-0550\nwww.pressnapavalley.com | @pressnapavalley")).toBe(true);
+    expect(mail.text.match(/Micheal Breedlove/g)).toHaveLength(1);
+    expect(mail.html.match(/MICHEAL BREEDLOVE/g)).toHaveLength(1);
+    expect(mail.html).toMatch(/src="https?:\/\/[^"]+\/assets\/restaurants\/press\.png"/);
+    expect(mail.html.indexOf("Culinary Farm Manager")).toBeGreaterThan(mail.html.indexOf("Home Depot"));
+  });
+});
+
 describe("sanitizeReadReceipt", () => {
   const cats = ["Seeds", "Supplies", "Other"];
   it("keeps what is sound and empties what is not", () => {
