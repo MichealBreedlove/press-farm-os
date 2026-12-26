@@ -71,20 +71,34 @@ function CalendarPageDrawing({ page, year }: { page: CalendarPage; year: number 
   );
 }
 
-function Legend() {
-  const x = (i: number) => 30 + i * 88;
+function KeyText({ x, y, label, meaning }: { x: number; y: number; label: string; meaning: string }) {
   return (
-    <>
-      {STAGE_ORDER.map((stage, i) => (
-        <g key={stage}>
-          <rect x={x(i)} y={66} width={12} height={9} fill={FILL[stage]} stroke={INK.green} strokeWidth={0.5} />
-          <T x={x(i) + 16} y={74} size={8}>{STAGE_META[stage].label}</T>
-        </g>
-      ))}
-      <rect x={x(4)} y={66} width={12} height={9} fill="#fff" stroke={INK.green} strokeWidth={0.6} strokeDasharray="3 2" />
-      <T x={x(4) + 16} y={74} size={8}>Planned, not sown yet</T>
-      <T x={PAGE_W - 30} y={74} size={8} anchor="end" fill={INK.grey}>est. = estimated dates</T>
-    </>
+    <text x={x} y={y} fontSize={8.5}>
+      <tspan fontWeight={700}>{label}</tspan>
+      <tspan dx={5} fill={INK.grey}>{meaning}</tspan>
+    </text>
+  );
+}
+
+/** The colour key at the top of every sheet: two columns of stages, then what a dashed bar and "est." mean. */
+function Legend() {
+  const columns = [30, 262, 510];
+  return (
+    <g>
+      {STAGE_ORDER.map((stage, i) => {
+        const x = columns[Math.floor(i / 2)]!;
+        const y = 62 + (i % 2) * 12;
+        return (
+          <g key={stage}>
+            <rect x={x} y={y} width={18} height={9} fill={FILL[stage]} stroke={INK.green} strokeWidth={0.5} />
+            <KeyText x={x + 23} y={y + 8} label={STAGE_META[stage].label} meaning={STAGE_META[stage].meaning} />
+          </g>
+        );
+      })}
+      <rect x={columns[2]} y={62} width={18} height={9} fill="#fff" stroke={INK.green} strokeWidth={0.6} strokeDasharray="3 2" />
+      <KeyText x={columns[2]! + 23} y={70} label="Pale, dashed outline" meaning="planned, not sown yet" />
+      <KeyText x={columns[2]! + 23} y={82} label="est." meaning="estimated dates" />
+    </g>
   );
 }
 

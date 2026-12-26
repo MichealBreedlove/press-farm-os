@@ -7,11 +7,12 @@
 
 import type { MilestoneKind, PlantingStatus, StageKey } from "./types";
 
-export const STAGE_META: Record<StageKey, { label: string; bar: string }> = {
-  tray: { label: "In trays", bar: "bg-pf-master-blue/40" },
-  growing: { label: "Growing", bar: "bg-farm-green/35" },
-  harvest: { label: "Harvest", bar: "bg-amber-500" },
-  holding: { label: "Still in the row", bar: "bg-farm-muted/30" },
+/** `meaning` is the line beside the colour in the calendar's key, on screen and in print. */
+export const STAGE_META: Record<StageKey, { label: string; meaning: string; bar: string }> = {
+  tray: { label: "In trays", meaning: "started, not in the ground yet", bar: "bg-pf-master-blue/40" },
+  growing: { label: "Growing", meaning: "in the ground, not ready to pick", bar: "bg-farm-green/35" },
+  harvest: { label: "Harvest", meaning: "ready to pick", bar: "bg-amber-500" },
+  holding: { label: "Still in the row", meaning: "picking is over, not pulled out", bar: "bg-farm-muted/30" },
 };
 
 export const STAGE_ORDER: StageKey[] = ["tray", "growing", "harvest", "holding"];

@@ -56,6 +56,7 @@ import type {
 } from "@/lib/planting-calendar";
 import type { TaskPerson } from "@/lib/tasks/people";
 import { addDaysISO, cn } from "@/lib/utils";
+import { CalendarLegend } from "./CalendarLegend";
 import { ComingUp } from "./ComingUp";
 import { ScheduledSowings, type ScheduledSowing } from "./ScheduledSowings";
 import { CopySeason } from "./CopySeason";
@@ -750,16 +751,19 @@ export function PlantingCalendar({
                 : "No plantings yet. Add the first one and its sowings line up here, with any break in harvest marked."}
             </p>
           ) : (
-            <PlantingTimeline
-              groups={view === "rows" ? rowGroupsShown : cropGroups}
-              window={win}
-              todayIso={todayIso}
-              labelWidth={view === "rows" ? 112 : 124}
-              frost={frost}
-              onBarClick={openEdit}
-              onBarMove={moveBar}
-              moveLocked={moving}
-            />
+            <>
+              <CalendarLegend view={view === "rows" ? "rows" : "crops"} frost={frost} />
+              <PlantingTimeline
+                groups={view === "rows" ? rowGroupsShown : cropGroups}
+                window={win}
+                todayIso={todayIso}
+                labelWidth={view === "rows" ? 112 : 124}
+                frost={frost}
+                onBarClick={openEdit}
+                onBarMove={moveBar}
+                moveLocked={moving}
+              />
+            </>
           )}
         </div>
       )}
@@ -769,16 +773,13 @@ export function PlantingCalendar({
           Press and hold a bar, then slide it to change its sow date; its other dates move with it. Scroll sideways for
           later months. Tap a row&apos;s name to add a planting there. Rows with nothing planned in
           these months fold into one line — &ldquo;Every row&rdquo; lists them one by one. Under a row&apos;s name is how
-          much of it is taken today. A bar outlined in amber is in a row with more feet booked than the row has; with no
-          feet entered a planting counts as the whole row. The green band under each quadrant&apos;s months shows how
-          full its rows are, week by week.
+          much of it is taken today. With no feet entered a planting counts as the whole row.
         </p>
       )}
       {view === "crops" && !asTable && cropGroups.length > 0 && (
         <p className="text-[11px] text-farm-muted leading-relaxed px-1">
           Press and hold a bar, then slide it to change its sow date; its other dates move with it. Scroll sideways for
-          later months. A dashed red block is a stretch with no harvest between two sowings of the
-          same crop — the days the kitchen would need the substitute.
+          later months.
         </p>
       )}
       {(view === "rows" || (view === "crops" && !asTable)) && (

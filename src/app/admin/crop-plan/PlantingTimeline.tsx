@@ -3,10 +3,10 @@
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
-import { STAGE_META, STAGE_ORDER, barDateLabels, dayFraction, frostSpans, moveText, spanGeometry, weekTicks } from "@/lib/planting-calendar";
+import { STAGE_META, barDateLabels, dayFraction, frostSpans, moveText, spanGeometry, weekTicks } from "@/lib/planting-calendar";
 import type { DateSpan, FrostDates, StageSegment, SupplyGap, TimelineWindow } from "@/lib/planting-calendar";
 import { addDaysISO, cn } from "@/lib/utils";
-import { monthDay, shortDate, slashDate } from "./format";
+import { shortDate, slashDate } from "./format";
 import { useBarDrag } from "./useBarDrag";
 
 export interface TimelineBar {
@@ -377,22 +377,6 @@ export function PlantingTimeline({
           </div>,
           document.body,
         )}
-
-      <div className="px-3 py-2 border-t border-farm-dark/5 bg-farm-cream/30 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-farm-muted uppercase tracking-wider">
-        {STAGE_ORDER.map((stage) => (
-          <span key={stage} className="inline-flex items-center gap-1.5">
-            <span className={cn("inline-block w-3 h-3 rounded-sm", STAGE_META[stage].bar)} />
-            {STAGE_META[stage].label}
-          </span>
-        ))}
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block w-px h-3 bg-pf-master-orange" /> Today
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block w-3 h-3 rounded-sm bg-pf-master-blue/[0.12] border border-dashed border-pf-master-blue/30" />
-          Frost {monthDay(`2023-${frost.first}`)} – {monthDay(`2023-${frost.last}`)}
-        </span>
-      </div>
     </div>
   );
 }
