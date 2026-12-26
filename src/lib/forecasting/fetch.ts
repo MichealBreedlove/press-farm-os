@@ -59,8 +59,8 @@ const CROP_SELECT = `
  * Load the full forecasting dataset spanning [from, to] (inclusive).
  *
  * - Field crops: any planting whose harvest window overlaps the range, i.e.
- *   harvest_start <= to AND harvest_end >= from. Cancelled / terminated rows
- *   are filtered out in the compute layer (kept here so callers can inspect).
+ *   harvest_start <= to AND harvest_end >= from. Planned, cancelled and
+ *   terminated rows are filtered out in the compute layer (kept here so callers can inspect).
  * - Microgreens: batches sown recently enough that their harvest window could
  *   still overlap the range. We pull a generous lookback (batches sown up to
  *   ~120 days before `from`, through batches sown up to `to`) and let the
