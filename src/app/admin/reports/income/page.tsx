@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { AutoPrint } from "@/components/shared/AutoPrint";
 import { PrintButton } from "@/components/shared/PrintButton";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { farmerPayForRange, LEGACY_FARMER_PAY_RATES } from "@/lib/farmer-pay";
@@ -161,7 +162,7 @@ export default async function AdminIncomeStatementPage({ searchParams }: Props) 
 
   return (
     <main className="pb-24 bg-farm-cream min-h-screen">
-      <header className="page-header no-wordmark">
+      <header className="page-header no-wordmark print-hide">
         <div className="flex items-center gap-2">
           <Link href="/admin/reports" className="text-white/70 hover:text-white">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -194,13 +195,16 @@ export default async function AdminIncomeStatementPage({ searchParams }: Props) 
           </Link>
         </div>
       </header>
-      <EditorialHero
-        eyebrow="By the Numbers"
-        title="Income Statement"
-        subtitle="Quarterly P&L · margins · benchmarks"
-        flower="calendula"
-        backHref="/admin/reports"
-      />
+      <AutoPrint />
+      <div className="print-hide">
+        <EditorialHero
+          eyebrow="By the Numbers"
+          title="Income Statement"
+          subtitle="Quarterly P&L · margins · benchmarks"
+          flower="calendula"
+          backHref="/admin/reports"
+        />
+      </div>
       <ReportTabs active="income" />
 
       {!hasData ? (
@@ -208,7 +212,7 @@ export default async function AdminIncomeStatementPage({ searchParams }: Props) 
           No data for Q{quarter} {year}.
         </div>
       ) : (
-        <div className="px-4 py-6 space-y-4">
+        <div className="income-report px-4 py-6 space-y-4">
 
           {/* Full P&L Statement */}
           <div className="card overflow-hidden">

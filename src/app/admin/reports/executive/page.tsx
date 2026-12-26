@@ -2,6 +2,7 @@ import { ReportTabs } from "@/components/admin/ReportTabs";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
+import { AutoPrint } from "@/components/shared/AutoPrint";
 import { PrintButton } from "@/components/shared/PrintButton";
 import ExecutiveDashboard from "./ExecutiveDashboard";
 import { EditorialHero } from "@/components/shared/EditorialHero";
@@ -404,13 +405,16 @@ export default async function AdminExecutiveReportsPage() {
           <PrintButton label="Download PDF" />
         </div>
       </header>
-      <EditorialHero
-        eyebrow="By the Numbers"
-        title="Executive Summary"
-        subtitle="Print-ready full overview · for stakeholders"
-        flower="squash-blossom"
-        backHref="/admin/reports"
-      />
+      <AutoPrint />
+      <div className="print-hide">
+        <EditorialHero
+          eyebrow="By the Numbers"
+          title="Executive Summary"
+          subtitle="Print-ready full overview · for stakeholders"
+          flower="squash-blossom"
+          backHref="/admin/reports"
+        />
+      </div>
       <ReportTabs active="executive" />
 
       <ExecutiveDashboard data={execData} />

@@ -24,6 +24,7 @@ import {
   Menu,
   Newspaper,
   PackageOpen,
+  Printer,
   Receipt,
   Settings,
   ShieldCheck,
@@ -46,7 +47,7 @@ import { cn } from "@/lib/utils";
 const ICONS: Record<string, LucideIcon> = {
   AtSign, BarChart3, Bean, Boxes, CalendarDays, CalendarHeart, Carrot, CheckSquare,
   ClipboardList, Clock, FileText, Home, Leaf, Lightbulb, Mail, Map, Newspaper,
-  PackageOpen, Receipt, Settings, ShieldCheck, Sparkles, Sprout, StickyNote, TreePine,
+  PackageOpen, Printer, Receipt, Settings, ShieldCheck, Sparkles, Sprout, StickyNote, TreePine,
   TrendingUp, Users,
 };
 const iconFor = (name: string): LucideIcon => ICONS[name] ?? Menu;

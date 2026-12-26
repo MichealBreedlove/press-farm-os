@@ -1,0 +1,39 @@
+/**
+ * The documents on the Meeting Documents page (/admin/meeting). To add one,
+ * add an entry here; if it is drawn by /admin/meeting/print, also add its key
+ * to SHEET_KEYS and a case on that page.
+ */
+
+/** Documents drawn as landscape sheets by /admin/meeting/print. */
+export const SHEET_KEYS = ["farm-map", "planter-boxes", "planting-calendar"] as const;
+export type SheetKey = (typeof SHEET_KEYS)[number];
+
+export interface MeetingDoc {
+  key: string;
+  title: string;
+  description: string;
+  /** Page that shows the document. The Print button opens it with ?print=1. */
+  href: string;
+  paper: "landscape" | "portrait";
+}
+
+export const sheetHref = (...keys: SheetKey[]) => `/admin/meeting/print?doc=${keys.join(",")}`;
+
+export const MEETING_DOCS: MeetingDoc[] = [
+  { key: "executive", title: "Executive summary", description: "Yearly P&L, revenue by restaurant, expenses and top items on one page", href: "/admin/reports/executive", paper: "portrait" },
+  { key: "income", title: "Income statement (P&L)", description: "The latest quarter: revenue, expenses, farmer pay and net income", href: "/admin/reports/income", paper: "portrait" },
+  { key: "farm-map", title: "Farm map", description: "Overview and one page per quadrant, with what is in each row now", href: sheetHref("farm-map"), paper: "landscape" },
+  { key: "planter-boxes", title: "Planter box maps", description: "PRESS back garden and Under-Study, with what is in each box now", href: sheetHref("planter-boxes"), paper: "landscape" },
+  { key: "planting-calendar", title: "Planting calendar", description: "Every row from January to December, one page per quadrant", href: sheetHref("planting-calendar"), paper: "landscape" },
+];
+
+/** Adds ?print=1, which opens the print window once the page has loaded. */
+export function printHref(href: string): string {
+  return `${href}${href.includes("?") ? "&" : "?"}print=1`;
+}
+
+/** "farm-map,planter-boxes" → known sheets, in page order, each once. */
+export function parseSheetKeys(value: string | string[] | undefined): SheetKey[] {
+  const wanted = new Set((Array.isArray(value) ? value.join(",") : (value ?? "")).split(","));
+  return SHEET_KEYS.filter((k) => wanted.has(k));
+}

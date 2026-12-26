@@ -60,6 +60,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
     eyebrow: "The work and the ground",
     links: [
       { href: "/admin/calendar", label: "Calendar", icon: "CalendarDays", flower: "anise-hyssop", description: "Orders, tasks, plantings and harvest by day" },
+      { href: "/admin/meeting", label: "Meeting Documents", icon: "Printer", flower: "bachelor-button", description: "P&L, maps and planting calendar, ready to print" },
       { href: "/admin/tasks", label: "Tasks", icon: "CheckSquare", flower: "borage", description: "Today's farm work" },
       {
         href: "/admin/growing",

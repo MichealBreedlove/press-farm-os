@@ -369,6 +369,12 @@
     border-radius: 2px !important;
   }
 
+  /* ── Income statement: one page. Browsers leave backgrounds off, so the
+     dark Net Income block has to be dark words on white paper. ── */
+  .income-report { padding: 0 !important; zoom: 0.82; }
+  .income-report .bg-farm-dark { background: white !important; border-top: 2px solid #000; }
+  .income-report .bg-farm-dark * { color: #000 !important; }
+
   /* ── Planting Calendar, List view: print the plan and nothing else ──
      Only applies while the List view is on screen (it is the only place
      .planting-list-print exists), so printing any other view is unchanged. */
