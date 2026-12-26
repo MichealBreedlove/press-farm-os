@@ -45,7 +45,10 @@ const TWO_MONTHS_RANGE: readonly [number, number] = [42, 74]; // ~2 months
 
 // ─── Field crops ─────────────────────────────────────────────────────────────
 
+// "planned" is out because chefs read this forecast and must never see a sowing
+// that was scheduled but not actually sown (Micheal's standing rule).
 const EXCLUDED_PLANTING_STATUSES: ReadonlySet<string> = new Set([
+  "planned",
   "cancelled",
   "terminated",
 ]);
@@ -66,17 +69,17 @@ function plantingCategory(p: ForecastPlantingRow): string | null {
   return p.category ?? p.items?.category ?? null;
 }
 
-/** A planting can supply if it has a harvest window and isn't cancelled/terminated. */
+/** A planting can supply if it has a harvest window and isn't planned/cancelled/terminated. */
 function plantingIsLive(p: ForecastPlantingRow): boolean {
   if (!p.harvest_start || !p.harvest_end) return false;
-  const status = (p.status ?? "").toLowerCase();
+  const status = (p.status ?? "planned").toLowerCase();
   return !EXCLUDED_PLANTING_STATUSES.has(status);
 }
 
 /**
  * Field-crop harvest windows that overlap [from, to] (inclusive).
  * A planting overlaps when harvest_start <= to AND harvest_end >= from.
- * Cancelled / terminated plantings are excluded.
+ * Planned (not sown yet), cancelled and terminated plantings are excluded.
  */
 export function fieldCropWindows(
   from: string,

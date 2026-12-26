@@ -106,6 +106,12 @@ describe("fieldCropWindows", () => {
     expect(out).toEqual([]);
   });
 
+  it("excludes plantings that are planned but not sown, whatever dates they have", () => {
+    const rows = [planting({ id: "p-plan", status: "planned" }), planting({ id: "p-none", status: null })];
+    expect(fieldCropWindows("2026-05-01", "2026-06-30", rows)).toEqual([]);
+    expect(fieldCropWindows("2026-05-01", "2026-06-30", [planting({ status: "planted" })])).toHaveLength(1);
+  });
+
   it("excludes cancelled plantings", () => {
     const out = fieldCropWindows("2026-05-26", "2026-06-10", [
       planting({ id: "p-cancel", status: "cancelled" }),
