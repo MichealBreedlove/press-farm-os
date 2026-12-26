@@ -16,7 +16,7 @@ function Entry({ swatch, label, meaning }: { swatch: ReactNode; label: string; m
   );
 }
 
-const LIST = "grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4";
+const LIST = "grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-5";
 
 /** What the timeline's colours mean, above the bars: the stages always, the other marks one tap away. */
 export function CalendarLegend({ view, frost }: { view: "rows" | "crops"; frost: FrostDates }) {
@@ -31,6 +31,16 @@ export function CalendarLegend({ view, frost }: { view: "rows" | "crops"; frost:
             meaning={STAGE_META[stage].meaning}
           />
         ))}
+        <Entry
+          swatch={
+            <span className="relative h-3.5 w-6">
+              <span className={cn("absolute inset-0 rounded-sm opacity-[0.55]", STAGE_META.growing.bar)} />
+              <span className="absolute inset-0 rounded-sm border border-dashed border-farm-green" />
+            </span>
+          }
+          label="Pale, dashed outline"
+          meaning="planned, not sown yet"
+        />
       </ul>
       <details className="group">
         <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-1 text-xs text-farm-green [&::-webkit-details-marker]:hidden">

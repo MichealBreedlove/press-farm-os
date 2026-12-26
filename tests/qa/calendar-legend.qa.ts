@@ -7,9 +7,12 @@ for (const [name, viewport] of Object.entries({ phone: { width: 375, height: 812
     await page.setViewportSize(viewport);
     await page.goto(fixture);
     const key = page.getByRole("region", { name: "Color key" });
-    for (const label of ["In trays", "Growing", "Harvest", "Still in the row"]) await expect(key.getByText(label, { exact: true })).toBeVisible();
+    for (const label of ["In trays", "Growing", "Harvest", "Still in the row", "Pale, dashed outline"]) await expect(key.getByText(label, { exact: true })).toBeVisible();
     const firstBar = page.getByRole("button", { name: /^Radish · / }).first();
     expect((await key.boundingBox())!.y).toBeLessThan((await firstBar.boundingBox())!.y);
+
+    // Radish is planned and sits in rows 1 and 2; the sown turnip and pulled lettuce stay solid.
+    await expect(page.locator("[data-planned]")).toHaveCount(2);
 
     await expect(key.getByText("Amber outline")).toBeHidden();
     await key.getByText("Lines and outlines").click();

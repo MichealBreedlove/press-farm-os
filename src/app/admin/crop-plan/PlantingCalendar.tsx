@@ -130,12 +130,15 @@ function within(span: DateSpan | null, date: string): boolean {
   return !!span && span.start <= date && date <= span.end;
 }
 
+const isPlanned = (p: PlantingRow) => (p.status ?? "planned") === "planned";
+
 function barTitle(p: PlantingRow): string {
   const span = plantingSpan(p);
   const harvest = harvestWindow(p);
   return [
     plantingLabel(p),
     plantingWhere(p),
+    isPlanned(p) ? "planned, not sown yet" : null,
     span ? `${monthDay(span.start)} – ${monthDay(span.end)}` : null,
     harvest ? `harvest ${monthDay(harvest.start)} – ${monthDay(harvest.end)}` : null,
   ]
@@ -166,6 +169,7 @@ function laneBars(
       span: { start: s.start, end: s.end },
       track: tracks[s.id] ?? 0,
       warn: warn?.(p),
+      planned: isPlanned(p),
       faded: p.status === "terminated",
       openEnd: !hasKnownEnd(p),
       latestMove: latestMove(p, todayIso),

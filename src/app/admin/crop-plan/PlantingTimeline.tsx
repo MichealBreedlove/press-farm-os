@@ -19,6 +19,8 @@ export interface TimelineBar {
   track: number;
   /** Amber outline — shares a row with a different crop. */
   warn?: boolean;
+  /** Not sown yet: drawn pale with a dashed outline, as on the printed sheets. */
+  planned?: boolean;
   /** Pulled out: drawn faded. */
   faded?: boolean;
   /** Nothing says when it ends, so the bar's end is a drawing default and gets no date. */
@@ -287,6 +289,7 @@ export function PlantingTimeline({
                                       className={cn(
                                         "absolute",
                                         STAGE_META[seg.stage].bar,
+                                        bar.planned && "opacity-[0.55]",
                                         i === 0 && "rounded-l-md",
                                         i === visible.length - 1 && "rounded-r-md",
                                       )}
@@ -294,6 +297,14 @@ export function PlantingTimeline({
                                     />
                                   );
                                 })}
+                                {bar.planned && (
+                                  <span
+                                    aria-hidden="true"
+                                    data-planned
+                                    className="absolute rounded-md border border-dashed border-farm-green"
+                                    style={{ left: pct(whole.left), width: pct(whole.width), top, height: BAR_HEIGHT }}
+                                  />
+                                )}
                                 <button
                                   type="button"
                                   onClick={(e) => {
