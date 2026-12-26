@@ -97,7 +97,17 @@ export interface ReceiptExpense {
   receipt_type?: string | null;
   /** Ticked = goes in the month's email. */
   receipt_send?: boolean | null;
+  /** Ticked = purchasing was handed the receipt: not emailed, not missing. */
+  receipt_in_person?: boolean | null;
 }
+
+type ReceiptState = Pick<ReceiptExpense, "receipt_path" | "receipt_send" | "receipt_in_person">;
+
+/** Goes in the month's email: a file is attached, the tick is on, and it was not handed over in person. */
+export const goesInReceiptEmail = (e: ReceiptState): boolean => Boolean(e.receipt_path) && e.receipt_send !== false && !e.receipt_in_person;
+
+/** Still needs a receipt: no file, and it was not handed over in person. */
+export const needsReceipt = (e: ReceiptState): boolean => !e.receipt_path && !e.receipt_in_person;
 
 /** "01 2026-12-03 Home Depot 45.20.pdf" — numbered so the files read in the order of the list. */
 export function receiptAttachmentName(e: ReceiptExpense, index: number): string {
@@ -199,6 +209,7 @@ export interface ReceiptFields {
   receipt_name?: string | null;
   receipt_type?: string | null;
   receipt_send?: boolean;
+  receipt_in_person?: boolean;
 }
 
 /**
@@ -224,6 +235,10 @@ export function receiptFieldsFromBody(body: Record<string, unknown>): { values: 
   if ("receipt_send" in body) {
     if (typeof body.receipt_send !== "boolean") return { values: {}, error: "receipt_send must be true or false." };
     values.receipt_send = body.receipt_send;
+  }
+  if ("receipt_in_person" in body) {
+    if (typeof body.receipt_in_person !== "boolean") return { values: {}, error: "receipt_in_person must be true or false." };
+    values.receipt_in_person = body.receipt_in_person;
   }
   return { values, error: null };
 }

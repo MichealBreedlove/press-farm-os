@@ -400,6 +400,7 @@ export type Database = {
           description: string | null
           farm_id: string
           id: string
+          receipt_in_person: boolean
           receipt_name: string | null
           receipt_path: string | null
           receipt_send: boolean
@@ -416,6 +417,7 @@ export type Database = {
           description?: string | null
           farm_id: string
           id?: string
+          receipt_in_person?: boolean
           receipt_name?: string | null
           receipt_path?: string | null
           receipt_send?: boolean
@@ -432,6 +434,7 @@ export type Database = {
           description?: string | null
           farm_id?: string
           id?: string
+          receipt_in_person?: boolean
           receipt_name?: string | null
           receipt_path?: string | null
           receipt_send?: boolean

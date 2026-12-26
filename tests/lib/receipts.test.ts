@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   batchBySize,
+  goesInReceiptEmail,
+  needsReceipt,
+  receiptFieldsFromBody,
   isLastDayOfMonth,
   receiptReminderKind,
   isReceiptPath,
@@ -24,6 +27,25 @@ describe("receipt paths", () => {
     expect(isReceiptPath("../item-photos/a.jpg")).toBe(false);
     expect(isReceiptPath("2026-13/a.pdf")).toBe(false);
     expect(isReceiptPath("2026-12/a.html")).toBe(false);
+  });
+});
+
+describe("a receipt given in person", () => {
+  it("is neither emailed nor missing, with or without a file", () => {
+    for (const receipt_path of [null, "2026-12/hd-1.pdf"]) {
+      const e = row({ receipt_path, receipt_send: true, receipt_in_person: true });
+      expect(goesInReceiptEmail(e)).toBe(false);
+      expect(needsReceipt(e)).toBe(false);
+    }
+  });
+  it("goes back to what it was when unticked", () => {
+    expect(goesInReceiptEmail(row({ receipt_in_person: false }))).toBe(true);
+    expect(goesInReceiptEmail(row({ receipt_send: false }))).toBe(false);
+    expect(needsReceipt(row({ receipt_path: null, receipt_in_person: false }))).toBe(true);
+  });
+  it("saves only a true or false tick", () => {
+    expect(receiptFieldsFromBody({ receipt_in_person: true })).toEqual({ values: { receipt_in_person: true }, error: null });
+    expect(receiptFieldsFromBody({ receipt_in_person: "yes" }).error).toBeTruthy();
   });
 });
 

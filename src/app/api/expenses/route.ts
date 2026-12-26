@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   const admin = createAdminClient();
   let query = admin
     .from("farm_expenses")
-    .select("id, date, category, description, amount, vendor, receipt_path, receipt_name, receipt_send, created_at")
+    .select("id, date, category, description, amount, vendor, receipt_path, receipt_name, receipt_send, receipt_in_person, created_at")
     .order("date", { ascending: false });
 
   if (month) {
@@ -96,7 +96,7 @@ export async function POST(request: Request) {
       amount,
       ...receipt.values,
     })
-    .select("id, date, category, description, amount, vendor, receipt_path, receipt_name, receipt_send")
+    .select("id, date, category, description, amount, vendor, receipt_path, receipt_name, receipt_send, receipt_in_person")
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

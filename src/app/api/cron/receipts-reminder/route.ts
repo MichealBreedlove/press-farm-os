@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-auth";
 import { APP_URL, FROM_ADDRESSES } from "@/lib/constants";
-import { monthName, receiptReminderKind } from "@/lib/receipts";
+import { monthName, needsReceipt, receiptReminderKind } from "@/lib/receipts";
 import { loadReceiptMonth, receiptsToSend } from "@/lib/receipts-server";
 import { safeResendSend } from "@/lib/resend/client";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -27,7 +27,8 @@ export async function GET(request: Request) {
   if (month.sent) return NextResponse.json({ ok: true, reminded: false, reason: "already sent" });
 
   const ready = receiptsToSend(month);
-  const noReceipt = month.expenses.filter((e) => !e.receipt_path).length;
+  const noReceipt = month.expenses.filter(needsReceipt).length;
+  const inPerson = month.expenses.filter((e) => e.receipt_in_person).length;
   const total = ready.reduce((n, r) => n + r.amount, 0);
   const label = monthName(month.month);
   const subject = kind === "last" ? `Receipts for ${label}: last day — review and send` : `Receipts for ${label}: month ends in 2 days`;
@@ -35,7 +36,8 @@ export async function GET(request: Request) {
     kind === "last" ? `Today is the last day of ${label}.` : `${label} ends in two days.`,
     ``,
     `${ready.length} receipt${ready.length === 1 ? "" : "s"} ticked to send, $${total.toFixed(2)}.`,
-    noReceipt > 0 ? `${noReceipt} expense${noReceipt === 1 ? " has" : "s have"} no receipt attached yet.` : `Every expense has a receipt.`,
+    noReceipt > 0 ? `${noReceipt} expense${noReceipt === 1 ? " has" : "s have"} no receipt attached yet.` : `No receipts are missing.`,
+    ...(inPerson > 0 ? [`${inPerson} given in person (not in the email).`] : []),
     month.recipient ? `They go to ${month.recipient} when you press Send.` : `No one is set to receive them yet.`,
     ``,
     `Review and send: ${APP_URL}/admin/expenses/receipts?month=${month.month}`,

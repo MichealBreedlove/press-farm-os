@@ -72,7 +72,7 @@ export async function PATCH(
     .from("farm_expenses")
     .update(patch)
     .eq("id", id)
-    .select("id, date, category, description, amount, vendor, receipt_path, receipt_name, receipt_send")
+    .select("id, date, category, description, amount, vendor, receipt_path, receipt_name, receipt_send, receipt_in_person")
     .maybeSingle();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

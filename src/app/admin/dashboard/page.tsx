@@ -10,6 +10,7 @@ import { WeatherWidget } from "@/components/shared/WeatherWidget";
 import { loadDashboardWork, loadDashboardHarvests } from "@/lib/dashboard-operations-server";
 import { dashboardDeliveryDays, dashboardMoney, type DashboardOrder } from "@/lib/dashboard-operations";
 import { DashboardOperations } from "@/components/admin/DashboardOperations";
+import { needsReceipt } from "@/lib/receipts";
 import { loadReceiptMonth, receiptsToSend } from "@/lib/receipts-server";
 import { pendingOrderDays, todayLines } from "@/lib/today";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -158,7 +159,7 @@ export default async function AdminDashboardPage() {
   const monthExpenseTotal = dashboardMoney(monthExpensesResult.data);
   const receiptsAttached = receiptMonth ? receiptMonth.expenses.filter((e) => e.receipt_path).length : 0;
   const receiptsGoing = receiptMonth ? receiptsToSend(receiptMonth).length : 0;
-  const receiptsMissing = receiptMonth ? receiptMonth.expenses.filter((e) => !e.receipt_path && e.receipt_send !== false).length : 0;
+  const receiptsMissing = receiptMonth ? receiptMonth.expenses.filter((e) => needsReceipt(e) && e.receipt_send !== false).length : 0;
 
   const orderCountError = Boolean(activeOrders.error);
   const pendingOrders = pendingOrderDays(orderCountError ? [] : activeOrders.data, today);

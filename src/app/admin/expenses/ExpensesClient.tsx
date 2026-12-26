@@ -19,6 +19,8 @@ interface Expense {
   receipt_name?: string | null;
   /** Ticked = this receipt goes in the month's email. */
   receipt_send?: boolean | null;
+  /** Ticked = handed to purchasing in person: nothing to attach or send. */
+  receipt_in_person?: boolean | null;
 }
 
 interface Props {
@@ -42,6 +44,7 @@ export function ExpensesClient({ month, defaultDate, expenses, totalByCategory, 
   // Receipt on the expense being added or edited: undefined = leave as it is, null = take it off.
   const [receipt, setReceipt] = useState<UploadedReceipt | null | undefined>(undefined);
   const [receiptSend, setReceiptSend] = useState(true);
+  const [receiptInPerson, setReceiptInPerson] = useState(false);
   const [receiptBusy, setReceiptBusy] = useState(false);
   const [receiptNote, setReceiptNote] = useState<string | null>(null);
   const [ticking, setTicking] = useState<string | null>(null);
@@ -65,6 +68,7 @@ export function ExpensesClient({ month, defaultDate, expenses, totalByCategory, 
     setError(null);
     setReceipt(undefined);
     setReceiptSend(true);
+    setReceiptInPerson(false);
     setReceiptNote(null);
   }
 
@@ -84,6 +88,7 @@ export function ExpensesClient({ month, defaultDate, expenses, totalByCategory, 
       if (!showForm) {
         setEditingId(null);
         setReceiptSend(true);
+        setReceiptInPerson(false);
         setShowForm(true);
       }
       setReceiptNote("Saved. Reading the receipt…");
@@ -108,15 +113,15 @@ export function ExpensesClient({ month, defaultDate, expenses, totalByCategory, 
     }
   }
 
-  /** Tick or untick "send to purchasing" on a saved expense. */
-  async function toggleSend(exp: Expense) {
+  /** Save one receipt tick ("send to purchasing" or "given in person") on a saved expense. */
+  async function saveTick(exp: Expense, tick: { receipt_send: boolean } | { receipt_in_person: boolean }) {
     setTicking(exp.id);
     setError(null);
     try {
       const res = await fetch(`/api/expenses/${exp.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ receipt_send: exp.receipt_send === false }),
+        body: JSON.stringify(tick),
       });
       if (!res.ok) throw new Error("That did not save. Try again.");
       startTransition(() => router.refresh());
@@ -151,6 +156,7 @@ export function ExpensesClient({ month, defaultDate, expenses, totalByCategory, 
     setError(null);
     setReceipt(undefined);
     setReceiptSend(exp.receipt_send !== false);
+    setReceiptInPerson(exp.receipt_in_person === true);
     setReceiptNote(null);
   }
 
@@ -171,6 +177,7 @@ export function ExpensesClient({ month, defaultDate, expenses, totalByCategory, 
         vendor: form.vendor || null,
         amount,
         receipt_send: receiptSend,
+        receipt_in_person: receiptInPerson,
         // Only sent when a file was just attached or taken off.
         ...(receipt === undefined ? {} : receipt === null ? { receipt_path: null } : { receipt_path: receipt.path, receipt_name: receipt.name, receipt_type: receipt.type }),
       };
@@ -374,9 +381,15 @@ export function ExpensesClient({ month, defaultDate, expenses, totalByCategory, 
             })()}
             {receiptNote && <p className="text-xs text-farm-muted">{receiptNote}</p>}
             <label className="flex items-center gap-2 min-h-[44px] text-sm text-farm-dark">
-              <input type="checkbox" checked={receiptSend} onChange={(e) => setReceiptSend(e.target.checked)} className="w-5 h-5 accent-farm-green" />
-              Send this receipt to purchasing at month end
+              <input type="checkbox" checked={receiptInPerson} onChange={(e) => setReceiptInPerson(e.target.checked)} className="w-5 h-5 accent-farm-green" />
+              Receipt given to purchasing in person
             </label>
+            {!receiptInPerson && (
+              <label className="flex items-center gap-2 min-h-[44px] text-sm text-farm-dark">
+                <input type="checkbox" checked={receiptSend} onChange={(e) => setReceiptSend(e.target.checked)} className="w-5 h-5 accent-farm-green" />
+                Send this receipt to purchasing at month end
+              </label>
+            )}
           </div>
 
           {error && <p className="text-xs text-red-600">{error}</p>}
@@ -409,23 +422,35 @@ export function ExpensesClient({ month, defaultDate, expenses, totalByCategory, 
                   <p className="text-sm text-farm-dark/80 mt-1 truncate">{exp.description}</p>
                 )}
                 <p className="text-base font-semibold text-farm-dark mt-1">${exp.amount.toFixed(2)}</p>
-                <div className="flex items-center gap-3 mt-1">
+                <div className="flex items-center flex-wrap gap-x-3 mt-1">
                   {exp.receipt_path ? (
                     <a href={`/api/expenses/${exp.id}/receipt`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-farm-green underline min-h-[36px]">
                       <Paperclip className="w-3.5 h-3.5" aria-hidden="true" /> Receipt
                     </a>
-                  ) : (
+                  ) : !exp.receipt_in_person ? (
                     <span className="text-xs text-amber-800">No receipt</span>
+                  ) : null}
+                  {!exp.receipt_in_person && (
+                    <label className="inline-flex items-center gap-1.5 text-xs text-farm-dark min-h-[44px]">
+                      <input
+                        type="checkbox"
+                        checked={exp.receipt_send !== false}
+                        disabled={ticking === exp.id}
+                        onChange={() => saveTick(exp, { receipt_send: exp.receipt_send === false })}
+                        className="w-[18px] h-[18px] accent-farm-green"
+                      />
+                      Send to purchasing
+                    </label>
                   )}
-                  <label className="inline-flex items-center gap-1.5 text-xs text-farm-dark min-h-[36px]">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-farm-dark min-h-[44px]">
                     <input
                       type="checkbox"
-                      checked={exp.receipt_send !== false}
+                      checked={exp.receipt_in_person === true}
                       disabled={ticking === exp.id}
-                      onChange={() => toggleSend(exp)}
+                      onChange={() => saveTick(exp, { receipt_in_person: !exp.receipt_in_person })}
                       className="w-[18px] h-[18px] accent-farm-green"
                     />
-                    Send to purchasing
+                    Given in person
                   </label>
                 </div>
               </div>

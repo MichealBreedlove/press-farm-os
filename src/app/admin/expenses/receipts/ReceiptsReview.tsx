@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Paperclip } from "lucide-react";
+import { goesInReceiptEmail, needsReceipt } from "@/lib/receipts";
 import type { ReceiptMonth } from "@/lib/receipts-server";
 
 const money = (n: number) => `$${n.toFixed(2)}`;
@@ -21,19 +22,19 @@ export function ReceiptsReview({ data, label }: { data: ReceiptMonth; label: str
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
-  const withReceipt = rows.filter((r) => r.receipt_path);
-  const going = withReceipt.filter((r) => r.receipt_send !== false);
-  const held = withReceipt.filter((r) => r.receipt_send === false);
-  const missing = rows.filter((r) => !r.receipt_path);
+  const going = rows.filter(goesInReceiptEmail);
+  const inPerson = rows.filter((r) => r.receipt_in_person);
+  const held = rows.filter((r) => r.receipt_path && r.receipt_send === false && !r.receipt_in_person);
+  const missing = rows.filter(needsReceipt);
   const total = going.reduce((n, r) => n + r.amount, 0);
 
-  async function toggle(id: string, next: boolean) {
+  async function toggle(id: string, tick: { receipt_send: boolean } | { receipt_in_person: boolean }) {
     setBusy(id);
     setMessage(null);
     try {
-      const res = await fetch(`/api/expenses/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receipt_send: next }) });
+      const res = await fetch(`/api/expenses/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(tick) });
       if (!res.ok) throw new Error();
-      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, receipt_send: next } : r)));
+      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...tick } : r)));
     } catch {
       setMessage({ kind: "error", text: "That tick did not save. Try again." });
     } finally {
@@ -66,18 +67,16 @@ export function ReceiptsReview({ data, label }: { data: ReceiptMonth; label: str
     }
   }
 
-  const row = (r: (typeof rows)[number], canTick: boolean) => (
+  const row = (r: (typeof rows)[number], tick: "send" | "in-person") => (
     <li key={r.id} className="flex items-center gap-3 px-3 py-2 min-h-[52px]">
-      {canTick && (
-        <input
-          type="checkbox"
-          aria-label={`Send the ${r.vendor ?? "expense"} receipt of ${day(r.date)}`}
-          checked={r.receipt_send !== false}
-          disabled={busy === r.id}
-          onChange={(e) => toggle(r.id, e.target.checked)}
-          className="w-6 h-6 accent-farm-green flex-shrink-0"
-        />
-      )}
+      <input
+        type="checkbox"
+        aria-label={tick === "send" ? `Send the ${r.vendor ?? "expense"} receipt of ${day(r.date)}` : `The ${r.vendor ?? "expense"} receipt of ${day(r.date)} was given in person`}
+        checked={tick === "send" ? r.receipt_send !== false : r.receipt_in_person === true}
+        disabled={busy === r.id}
+        onChange={(e) => toggle(r.id, tick === "send" ? { receipt_send: e.target.checked } : { receipt_in_person: e.target.checked })}
+        className="w-6 h-6 accent-farm-green flex-shrink-0"
+      />
       <div className="min-w-0 flex-1">
         <p className="text-sm text-farm-dark truncate">
           {r.vendor ?? "No vendor"} <span className="text-farm-muted">· {day(r.date)} · {r.category}</span>
@@ -114,24 +113,32 @@ export function ReceiptsReview({ data, label }: { data: ReceiptMonth; label: str
         {going.length === 0 ? (
           <p className="text-sm text-farm-muted py-3">No ticked receipts in {label}.</p>
         ) : (
-          <ul className="card divide-y divide-farm-dark/5">{going.map((r) => row(r, true))}</ul>
+          <ul className="card divide-y divide-farm-dark/5">{going.map((r) => row(r, "send"))}</ul>
         )}
       </section>
 
       {held.length > 0 && (
         <section>
           <h2 className="text-xs font-bold uppercase tracking-wider text-farm-muted mb-2">Not being sent · {held.length}</h2>
-          <ul className="card divide-y divide-farm-dark/5">{held.map((r) => row(r, true))}</ul>
+          <ul className="card divide-y divide-farm-dark/5">{held.map((r) => row(r, "send"))}</ul>
           <p className="text-xs text-farm-muted mt-1">Tick one to put it back in the email.</p>
+        </section>
+      )}
+
+      {inPerson.length > 0 && (
+        <section>
+          <h2 className="text-xs font-bold uppercase tracking-wider text-farm-muted mb-2">Given in person · {inPerson.length}</h2>
+          <ul className="card divide-y divide-farm-dark/5">{inPerson.map((r) => row(r, "in-person"))}</ul>
+          <p className="text-xs text-farm-muted mt-1">Purchasing already has these. They are not in the email.</p>
         </section>
       )}
 
       {missing.length > 0 && (
         <section>
           <h2 className="text-xs font-bold uppercase tracking-wider text-amber-800 mb-2">No receipt attached · {missing.length}</h2>
-          <ul className="card divide-y divide-farm-dark/5">{missing.map((r) => row(r, false))}</ul>
+          <ul className="card divide-y divide-farm-dark/5">{missing.map((r) => row(r, "in-person"))}</ul>
           <p className="text-xs text-farm-muted mt-1">
-            Attach them on <Link href={`/admin/expenses?month=${data.month}`} className="text-farm-green underline">Expenses</Link> (edit the expense). They are not in the email.
+            Attach them on <Link href={`/admin/expenses?month=${data.month}`} className="text-farm-green underline">Expenses</Link> (edit the expense), or tick one if you gave the receipt to purchasing in person. They are not in the email.
           </p>
         </section>
       )}

@@ -1,6 +1,6 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { ADMIN_EMAIL } from "@/lib/constants";
-import { RECEIPTS_RECIPIENT_KEY, isReceiptPath, monthBounds, receiptsSentKey, type ReceiptExpense } from "@/lib/receipts";
+import { RECEIPTS_RECIPIENT_KEY, goesInReceiptEmail, isReceiptPath, monthBounds, receiptsSentKey, type ReceiptExpense } from "@/lib/receipts";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -22,7 +22,7 @@ export async function loadReceiptMonth(admin: AdminClient, month: string): Promi
   const [expensesRes, settingsRes] = await Promise.all([
     admin
       .from("farm_expenses")
-      .select("id, date, vendor, category, description, amount, receipt_path, receipt_name, receipt_type, receipt_send")
+      .select("id, date, vendor, category, description, amount, receipt_path, receipt_name, receipt_type, receipt_send, receipt_in_person")
       .gte("date", start)
       .lte("date", end)
       .order("date", { ascending: true })
@@ -49,7 +49,7 @@ export async function loadReceiptMonth(admin: AdminClient, month: string): Promi
   };
 }
 
-/** The receipts that go in the month's email: a file is attached and the tick is on. */
+/** The receipts that go in the month's email: a file is attached, the tick is on, and it was not handed over in person. */
 export function receiptsToSend(month: ReceiptMonth) {
-  return month.expenses.filter((e) => e.receipt_path && e.receipt_send !== false);
+  return month.expenses.filter(goesInReceiptEmail);
 }
