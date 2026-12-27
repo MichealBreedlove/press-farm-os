@@ -51,6 +51,8 @@ export interface YieldRule extends YieldRate {
   firstPickDays?: number;
   /** Say how many plants it comes from beside the amount, for leaves picked off standing plants. */
   showPlants?: boolean;
+  /** What the same plants give instead, when picking one costs the other (pods or flowers). */
+  or?: YieldRate;
   /** Something else picked off the same plants. */
   also?: YieldRate;
   /** Where the rate comes from, in plain words. */
@@ -67,6 +69,7 @@ export interface YieldAmount {
 }
 
 export interface YieldEstimate extends YieldAmount {
+  or: YieldAmount | null;
   also: YieldAmount | null;
   /** Weeks counted, for a crop picked over and over. */
   weeks: number | null;
@@ -108,6 +111,7 @@ export function parseYieldRules(value: string | null | undefined): YieldRule[] {
       return (
         isWords(rule.crop) &&
         (rule.variety === undefined || isWords(rule.variety)) &&
+        (rule.or === undefined || isRate(rule.or)) &&
         (rule.also === undefined || isRate(rule.also)) &&
         [rule.plantsPerFoot, rule.maxWeeks, rule.firstPickDays].every((n) => n === undefined || (isNumber(n) && n > 0))
       );
@@ -204,6 +208,7 @@ export function estimateYield(p: PlantingRow, rules: YieldRule[], layout: FieldL
   if (!main) return null;
   return {
     ...main,
+    or: rule.or ? amount(rule.or) : null,
     also: rule.also ? amount(rule.also) : null,
     weeks: rule.gives === "weekly" ? weeks : null,
     yearly: rule.gives === "yearly",
@@ -224,14 +229,16 @@ export function roughNumber(n: number): string {
 }
 
 /**
- * "≈ 1,500 flowers"; "+ 900 pods" when the same plants give two things, and
+ * "≈ 1,500 flowers"; "or 900 pods" when it is one or the other, "+ 900 pods"
+ * when the same plants give both, and
  * "from 110 plants" when the rule asks for the plants to be named. A planting
  * in several rows is counted per row ("≈ 1,500 flowers a row × 2 rows"),
  * because the calendar draws it once in each of them.
  */
 export function yieldText(e: YieldEstimate): string {
   const each = Math.max(1, e.rows);
+  const or = e.or ? ` or ${roughNumber(e.or.total / each)} ${e.or.what}` : "";
   const also = e.also ? ` + ${roughNumber(e.also.total / each)} ${e.also.what}` : "";
   const from = e.showPlants && e.plants ? ` from ${roughNumber(e.plants / each)} plants` : "";
-  return `≈ ${roughNumber(e.total / each)} ${e.what}${also}${from}${e.yearly ? " a year" : ""}${each > 1 ? ` a row × ${each} rows` : ""}`;
+  return `≈ ${roughNumber(e.total / each)} ${e.what}${or}${also}${from}${e.yearly ? " a year" : ""}${each > 1 ? ` a row × ${each} rows` : ""}`;
 }

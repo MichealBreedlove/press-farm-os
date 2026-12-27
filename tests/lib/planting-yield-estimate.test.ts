@@ -53,6 +53,18 @@ describe("estimateYield", () => {
     expect(yieldText(estimateYield(row({ crop_name: "Lettuce" }), [leaves], LAYOUT)!)).toBe("≈ 1,000 leaves from 100 plants");
   });
 
+  it("says one or the other when picking one costs the other, plus what comes with either", () => {
+    const peas: YieldRule = {
+      crop: ["pea"], what: "pods", gives: "once", per: "foot", rate: [40, 20, 60],
+      or: { what: "flowers", gives: "once", per: "foot", rate: [60, 30, 100] },
+      also: { what: "LG tendrils", gives: "once", per: "foot", rate: [0.2, 0.1, 0.4] },
+    };
+    const e = estimateYield(row({ crop_name: "Snap peas", location_rows: "4-5" }), [peas], LAYOUT)!;
+    expect(e.or).toMatchObject({ total: 3000, low: 1500, high: 5000 });
+    expect(yieldText(e)).toBe("≈ 1,000 pods or 1,500 flowers + 5 LG tendrils a row × 2 rows");
+    expect(parseYieldRules(JSON.stringify([peas, { ...peas, or: { what: "flowers" } }]))).toEqual([peas]);
+  });
+
   it("reads the Corn Field's rows and a yearly crop", () => {
     expect(est({ location_quadrant: 3, location_rows: "Corn Field 1-3" })?.total).toBe(1500);
     expect(yieldText(est({ location_rows: "4-5" })!)).toBe("≈ 500 radishes a row × 2 rows");

@@ -13,6 +13,7 @@ export function YieldCard({ estimate: e }: { estimate: YieldEstimate }) {
       {e.rows > 1 && (
         <p className="text-sm font-medium text-farm-dark">
           {roughNumber(e.total)} {e.what}
+          {e.or ? ` or ${roughNumber(e.or.total)} ${e.or.what}` : ""}
           {e.also ? ` and ${roughNumber(e.also.total)} ${e.also.what}` : ""} in all
         </p>
       )}
@@ -23,6 +24,7 @@ export function YieldCard({ estimate: e }: { estimate: YieldEstimate }) {
       )}
       <p className="text-xs text-farm-muted mt-1 leading-snug">
         Estimate, not a count. {e.rows > 1 ? "All rows together could be" : "Could be"} {range(e)}
+        {e.or ? `, or ${range(e.or)}` : ""}
         {e.also ? `, and ${range(e.also)}` : ""}. Worked out from {size}.{e.basis ? ` ${e.basis}` : ""}
       </p>
     </section>
