@@ -15,6 +15,8 @@ export interface CropPicture {
   name: string;
   /** What is picked: "Flower", "Leaves", "Pods, 1 to 3 inches". */
   part: string;
+  /** One more line under the part: an estimated size, or which plant it comes from. */
+  detail?: string;
   group: string;
   photo: string | null;
   /** Who took it and under which licence, printed under the picture. */
@@ -67,6 +69,7 @@ export function parseCropPictures(value: string | null | undefined): CropPicture
       part: text(r.part, 80),
       group: text(r.group, 60) || "Other",
       photo: isSheetPhoto(r.photo) || isLinkedPhoto(r.photo) ? r.photo : null,
+      ...(text(r.detail, 60) ? { detail: text(r.detail, 60) } : {}),
       ...(text(r.credit, 160) ? { credit: text(r.credit, 160) } : {}),
       ...(text(r.close, 120) ? { close: text(r.close, 120) } : {}),
       ...(r.ask === true ? { ask: true } : {}),
@@ -108,8 +111,8 @@ export function groupCrops(list: CropPicture[]): CropGroup[] {
 
 /** Pictures across, and heights in inches, of the two sizes on a letter page. */
 export const SHEET_SIZES = {
-  small: { label: "12 to a page", across: 3, photo: 1.72, row: 2.36 },
-  large: { label: "6 to a page", across: 2, photo: 2.4, row: 3.04 },
+  small: { label: "12 to a page", across: 3, photo: 1.68, row: 2.36 },
+  large: { label: "6 to a page", across: 2, photo: 2.36, row: 3.04 },
 } as const;
 export type SheetSize = keyof typeof SHEET_SIZES;
 

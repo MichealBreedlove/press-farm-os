@@ -8,11 +8,11 @@ const many = (n: number, group: string) => Array.from({ length: n }, (_, i) => c
 describe("parseCropPictures", () => {
   it("keeps good entries once and drops pictures from other sites", () => {
     const list = parseCropPictures(JSON.stringify([
-      crop("a"), crop("a"), { id: "b" }, crop("c", { photo: "https://evil.example/x.jpg" }), crop("d", { ask: true, close: "Not this variety" }),
+      crop("a"), crop("a"), { id: "b" }, crop("c", { photo: "https://evil.example/x.jpg" }), crop("d", { ask: true, detail: "About 4 in across", close: "Not this variety" }),
     ]));
     expect(list.map((c) => c.id)).toEqual(["a", "c", "d"]);
     expect(list[1].photo).toBeNull();
-    expect(list[2]).toMatchObject({ ask: true, close: "Not this variety" });
+    expect(list[2]).toMatchObject({ ask: true, detail: "About 4 in across", close: "Not this variety" });
   });
   it("keeps a linked photo, which the page itself can't add", () => {
     const linked = "https://blogger.googleusercontent.com/img/b/x/s1000/a.JPG";

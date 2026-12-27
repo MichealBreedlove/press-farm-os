@@ -215,7 +215,7 @@ function CropCard({ crop, ticked, onTick, onNo, onPhoto }: { crop: CropPicture; 
         <input type="checkbox" className="sr-only" checked={ticked} onChange={(e) => onTick(e.target.checked)} />
         <span className="relative block aspect-[4/3] bg-farm-cream">
           {crop.photo ? (
-            <Image src={crop.photo} alt="" unoptimized={isLinkedPhoto(crop.photo)} referrerPolicy="no-referrer" fill sizes="(max-width: 640px) 50vw, 256px" className={`object-cover ${ticked ? "" : "opacity-60"}`} />
+            <Image src={crop.photo} alt="" unoptimized={isLinkedPhoto(crop.photo)} referrerPolicy="no-referrer" fill sizes="(max-width: 640px) 50vw, 256px" className={`object-contain ${ticked ? "" : "opacity-60"}`} />
           ) : (
             <span className="flex h-full items-center justify-center text-sm text-farm-muted">No picture yet</span>
           )}
@@ -225,6 +225,7 @@ function CropCard({ crop, ticked, onTick, onNo, onPhoto }: { crop: CropPicture; 
         </span>
         <span className="block px-3 pt-2 font-semibold leading-tight text-farm-dark">{crop.name}</span>
         <span className="block px-3 text-sm text-farm-muted">{crop.part}</span>
+        {crop.detail && <span className="block px-3 text-sm text-farm-muted">{crop.detail}</span>}
         {crop.close && <span className="block px-3 pt-1 text-xs text-amber-800">{crop.close}</span>}
       </label>
       <div className="mt-auto flex flex-wrap items-center gap-x-3 px-3 pb-1">
@@ -272,11 +273,12 @@ function CropPaper({ innerRef, pages, size }: { innerRef: React.RefObject<HTMLDi
                   <div key={c.id} className="overflow-hidden" style={{ paddingTop: "0.08in" }}>
                     <div className="relative overflow-hidden border border-black/30" style={{ height: `${photo}in` }}>
                       {c.photo
-                        ? <Image src={c.photo} alt="" unoptimized={isLinkedPhoto(c.photo)} referrerPolicy="no-referrer" width={640} height={480} loading="eager" className="h-full w-full object-cover" />
+                        ? <Image src={c.photo} alt="" unoptimized={isLinkedPhoto(c.photo)} referrerPolicy="no-referrer" width={640} height={480} loading="eager" className="h-full w-full object-contain" />
                         : <div className="flex h-full items-center justify-center" style={{ fontSize: "9pt" }}>No picture yet</div>}
                     </div>
                     <div className="truncate font-bold" style={{ fontSize: "10.5pt", lineHeight: 1.25 }}>{c.name}</div>
                     <div className="truncate" style={{ fontSize: "9pt", lineHeight: 1.2 }}>{c.part}</div>
+                    {c.detail && <div className="truncate" style={{ fontSize: "9pt", lineHeight: 1.2 }}>{c.detail}</div>}
                     {[c.close, c.credit && `Photo: ${c.credit}`].filter(Boolean).map((line) => (
                       <div key={line} className="truncate" style={{ fontSize: "5.5pt", lineHeight: 1.25, color: "#555" }}>{line}</div>
                     ))}
