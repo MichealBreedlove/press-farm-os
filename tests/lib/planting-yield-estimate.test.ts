@@ -55,7 +55,7 @@ describe("estimateYield", () => {
 
   it("reads the Corn Field's rows and a yearly crop", () => {
     expect(est({ location_quadrant: 3, location_rows: "Corn Field 1-3" })?.total).toBe(1500);
-    expect(yieldText(est({ location_rows: "4-5" })!)).toBe("≈ 1,000 radishes over 2 rows");
+    expect(yieldText(est({ location_rows: "4-5" })!)).toBe("≈ 500 radishes a row × 2 rows");
     expect(yieldText(est({ crop_name: "Lavender" })!)).toBe("≈ 2,500 stems a year");
   });
 

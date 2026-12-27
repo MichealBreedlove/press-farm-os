@@ -248,16 +248,16 @@ export function PlantingList({ plantings, todayIso, yields, filtered, leaveOff, 
             const body = (
               <span className="block min-w-0 flex-1">
                 <span className="flex items-start justify-between gap-2">
-                  <span className="text-sm font-medium text-farm-dark break-words">{plantingLabel(p)}</span>
+                  <span className="text-sm font-medium text-farm-dark break-words">
+                    {plantingLabel(p)}
+                    {yields.has(p.id) && <span className="print-hide font-semibold text-farm-green"> {yields.get(p.id)}</span>}
+                  </span>
                   <span className={cn(STATUS_META[status].badge, "flex-shrink-0")}>{STATUS_META[status].label}</span>
                 </span>
                 <span className="block text-[11px] text-farm-muted mt-0.5">
                   {[where ?? "No location yet", amount].filter(Boolean).join(" · ")}
                 </span>
                 <span className="block text-xs text-farm-dark/80 mt-1 leading-snug">{plantingDateLine(p, thisYear)}</span>
-                {yields.has(p.id) && (
-                  <span className="print-hide block text-sm font-semibold text-farm-green mt-0.5">{yields.get(p.id)}</span>
-                )}
                 {next?.overdue && (
                   <span className="block text-[11px] text-red-700 font-medium mt-0.5">
                     {MILESTONE_META[next.kind].label} {relativeDays(next.inDays)}

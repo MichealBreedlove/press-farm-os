@@ -12,7 +12,7 @@ import { useBarDrag } from "./useBarDrag";
 export interface TimelineBar {
   id: string;
   label: string;
-  /** About what it should bring in ("≈ 600 radishes"), printed under the dates. */
+  /** About what it should bring in ("≈ 600 radishes"), beside its name, or under the dates when the bar is short. */
   yieldText?: string;
   /** Spoken / hover description: crop, place, dates. */
   title: string;
@@ -60,7 +60,7 @@ export interface TimelineGroup {
 const BAR_HEIGHT = 20;
 /** The line of dates printed under each bar. */
 const DATE_LINE = 11;
-/** The line under the dates: about what the planting should bring in. */
+/** The line under the dates, for a yield that does not fit beside the name: about what the planting should bring in. */
 const YIELD_LINE = 13;
 const TRACK_HEIGHT = BAR_HEIGHT + DATE_LINE + YIELD_LINE + 5;
 const LANE_PADDING = 8;
@@ -339,7 +339,15 @@ export function PlantingTimeline({
                                     paddingBottom: DATE_LINE + YIELD_LINE,
                                   }}
                                 >
-                                  {bar.label}
+                                  {/* The yield sits beside the crop's name; on a bar too short for both it wraps to the line under the dates. */}
+                                  <span className="flex flex-wrap items-center content-start gap-x-1.5" style={{ rowGap: DATE_LINE }}>
+                                    <span className="max-w-full truncate">{bar.label}</span>
+                                    {bar.yieldText && (
+                                      <span data-yield className="max-w-full truncate font-bold leading-[13px] tabular-nums">
+                                        {bar.yieldText}
+                                      </span>
+                                    )}
+                                  </span>
                                 </button>
                                 {barDateLabels(bar.segments, win, DATE_LABEL_WIDTH, bar.openEnd).map((d) => (
                                   <span
@@ -355,16 +363,6 @@ export function PlantingTimeline({
                                     {slashDate(d.date)}
                                   </span>
                                 ))}
-                                {bar.yieldText && (
-                                  <span
-                                    aria-hidden="true"
-                                    data-yield
-                                    className="absolute text-[10px] leading-[13px] font-semibold tabular-nums text-farm-green truncate pointer-events-none"
-                                    style={{ left: pct(whole.left), width: pct(whole.width), top: top + BAR_HEIGHT + DATE_LINE }}
-                                  >
-                                    {bar.yieldText}
-                                  </span>
-                                )}
                               </div>
                             );
                           })}

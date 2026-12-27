@@ -226,10 +226,12 @@ export function roughNumber(n: number): string {
 /**
  * "≈ 1,500 flowers"; "+ 900 pods" when the same plants give two things, and
  * "from 110 plants" when the rule asks for the plants to be named. A planting
- * drawn in several rows says so, or its total would read as each row's.
+ * in several rows is counted per row ("≈ 1,500 flowers a row × 2 rows"),
+ * because the calendar draws it once in each of them.
  */
 export function yieldText(e: YieldEstimate): string {
-  const also = e.also ? ` + ${roughNumber(e.also.total)} ${e.also.what}` : "";
-  const from = e.showPlants && e.plants ? ` from ${roughNumber(e.plants)} plants` : "";
-  return `≈ ${roughNumber(e.total)} ${e.what}${also}${from}${e.yearly ? " a year" : ""}${e.rows > 1 ? ` over ${e.rows} rows` : ""}`;
+  const each = Math.max(1, e.rows);
+  const also = e.also ? ` + ${roughNumber(e.also.total / each)} ${e.also.what}` : "";
+  const from = e.showPlants && e.plants ? ` from ${roughNumber(e.plants / each)} plants` : "";
+  return `≈ ${roughNumber(e.total / each)} ${e.what}${also}${from}${e.yearly ? " a year" : ""}${each > 1 ? ` a row × ${each} rows` : ""}`;
 }

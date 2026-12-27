@@ -10,13 +10,19 @@ export function YieldCard({ estimate: e }: { estimate: YieldEstimate }) {
   return (
     <section aria-label="Expected yield" className="rounded-xl border border-farm-green/20 bg-farm-green/[0.04] p-3">
       <p className="text-lg font-semibold text-farm-green leading-snug">{yieldText(e)}</p>
+      {e.rows > 1 && (
+        <p className="text-sm font-medium text-farm-dark">
+          {roughNumber(e.total)} {e.what}
+          {e.also ? ` and ${roughNumber(e.also.total)} ${e.also.what}` : ""} in all
+        </p>
+      )}
       {e.perWeek !== null && weeks !== null && (
         <p className="text-sm text-farm-dark">
-          About {roughNumber(e.perWeek)} a week over {weeks} week{weeks === 1 ? "" : "s"} of picking
+          About {roughNumber(e.perWeek)} a week{e.rows > 1 ? " in all" : ""} over {weeks} week{weeks === 1 ? "" : "s"} of picking
         </p>
       )}
       <p className="text-xs text-farm-muted mt-1 leading-snug">
-        Estimate, not a count. Could be {range(e)}
+        Estimate, not a count. {e.rows > 1 ? "All rows together could be" : "Could be"} {range(e)}
         {e.also ? `, and ${range(e.also)}` : ""}. Worked out from {size}.{e.basis ? ` ${e.basis}` : ""}
       </p>
     </section>
