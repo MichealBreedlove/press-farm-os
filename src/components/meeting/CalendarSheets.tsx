@@ -1,10 +1,10 @@
 import { STAGE_META, STAGE_ORDER, timelineWindow, YIELD_WARNING, type StageKey } from "@/lib/planting-calendar";
-import type { CalendarPage, SheetBar } from "@/lib/meeting/calendar-sheet";
+import { LABEL_WIDTH, type CalendarPage, type SheetBar } from "@/lib/meeting/calendar-sheet";
 import { fitText, textWidth } from "@/lib/meeting/text";
 import { INK, PAGE_W, Sheet, T } from "./Sheet";
 
 const FILL: Record<StageKey, string> = { tray: "#A9C6E3", growing: "#BFDDB4", harvest: "#F3C04B", holding: "#D6D6D6" };
-const X0 = 96;
+const X0 = LABEL_WIDTH + 36;
 const WIDTH = PAGE_W - 30 - X0;
 const TOP = 116;
 
@@ -78,7 +78,7 @@ function CalendarPageDrawing({ page, year }: { page: CalendarPage; year: number 
       {page.lanes.map((lane, i) => {
         const y = tops[i]!;
         const empty = lane.tracks.every((t) => t.length === 0);
-        const label = fitText(lane.label, X0 - 36, 9, 6, true);
+        const label = fitText(lane.label, LABEL_WIDTH, 9, 6, true);
         return (
           <g key={`${lane.key}-${i}`}>
             {i % 2 === 0 && <rect x={30} y={y} width={PAGE_W - 60} height={heights[i]} fill="#F5F7F3" />}
@@ -115,6 +115,22 @@ function KeyText({ x, y, label, meaning }: { x: number; y: number; label: string
   );
 }
 
+/** The key on the greenhouse page, where the bars are trays and pots. */
+function StartsLegend() {
+  return (
+    <g>
+      <rect x={30} y={62} width={18} height={9} fill={FILL.tray} stroke={INK.green} strokeWidth={0.5} />
+      <KeyText x={53} y={70} label="In trays" meaning="from the day it is sown" />
+      <rect x={30} y={74} width={18} height={9} fill={FILL.growing} stroke={INK.green} strokeWidth={0.5} />
+      <KeyText x={53} y={82} label="In pots" meaning="moved up from the trays" />
+      <rect x={262} y={62} width={18} height={9} fill="#fff" stroke={INK.green} strokeWidth={0.6} strokeDasharray="3 2" />
+      <KeyText x={285} y={70} label="Pale, dashed outline" meaning="planned, not sown yet" />
+      <KeyText x={262} y={82} label="sow 68" meaning="seeds to start, extra included, because not every seed comes up" />
+      <KeyText x={30} y={96} label="A bar ends the day the crop is planted out." meaning="Dates follow the planting calendar." />
+    </g>
+  );
+}
+
 /** The colour key at the top of every sheet: two columns of stages, then what a dashed bar and "est." mean. */
 function Legend() {
   const columns = [30, 262, 510];
@@ -138,17 +154,17 @@ function Legend() {
   );
 }
 
-/** The planting calendar for one year, one page per quadrant and one for the rest. */
+/** The planting calendar for one year, one page per quadrant, the greenhouse starts, and one for the rest. */
 export function CalendarSheets({ pages, year, asOf }: { pages: CalendarPage[]; year: number; asOf: string }) {
   return pages.map((page, i) => (
     <Sheet
       key={page.key}
       title={`Planting calendar ${year} — ${page.title}`}
-      subtitle="Every row, January to December"
+      subtitle={page.starts ? "When to start each crop, January to December" : "Every row, January to December"}
       page={`${i + 1} of ${pages.length}`}
       footer={`Press Farm · Planting calendar ${year} · as of ${asOf}`}
     >
-      <Legend />
+      {page.starts ? <StartsLegend /> : <Legend />}
       <CalendarPageDrawing page={page} year={year} />
     </Sheet>
   ));

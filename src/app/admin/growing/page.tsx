@@ -8,6 +8,7 @@ import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { HarvestBuckets } from "@/components/admin/HarvestBuckets";
 import { getAvailabilityBuckets } from "@/lib/forecasting";
 import { TRAY_STATUS_LABELS, TRAY_STATUS_COLORS } from "@/lib/microgreens/constants";
+import { hasTrayStage } from "@/lib/planting-calendar";
 import { growingOverview } from "@/lib/planting-calendar/overview";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import { formatDateShort, todayPacific, cn } from "@/lib/utils";
@@ -91,6 +92,12 @@ export default async function GrowingHubPage() {
   const seedsActive = seedRows.filter((s) => s.status === "active").length;
   const seedsLow = seedRows.filter((s) => s.status === "active" && s.is_low).length;
 
+  // ── Greenhouse: the next days something is sown in trays ───────────
+  const sowDays = Array.from(new Set(planned.flatMap((p) => {
+    const row = rows.find((r) => r.id === p.id);
+    return row && hasTrayStage(row) && row.sow_date >= today ? [row.sow_date as string] : [];
+  }))).sort();
+
   const cards: { href: string; title: string; stat: string; caption: string; flower: string; warn?: boolean }[] = [
     {
       href: "/admin/crop-plan",
@@ -98,6 +105,13 @@ export default async function GrowingHubPage() {
       stat: plantingsError ? "—" : `${established.length}`,
       caption: plantingsError ? "Unavailable — open calendar to retry" : `established · ${plannedCount} planned separately`,
       flower: "squash-bud",
+    },
+    {
+      href: "/admin/crop-plan?view=greenhouse",
+      title: "Greenhouse",
+      stat: sowDays[0] ? formatDateShort(sowDays[0]) : "—",
+      caption: plantingsError ? "Unavailable — open calendar to retry" : sowDays[0] ? `next tray sowing · ${sowDays.length} sowing days planned` : "no tray sowings planned",
+      flower: "thai-basil",
     },
     {
       href: "/admin/planter-boxes",

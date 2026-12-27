@@ -1,16 +1,15 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { EditorialHero } from "@/components/shared/EditorialHero";
-import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
-import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, parseGreenhouseRoom, parseGreenhouseRules, parseYieldRules, toPlantingRow } from "@/lib/planting-calendar";
+import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, parseGreenhouseRacks, parseGreenhouseRules, parseYieldRules, toPlantingRow } from "@/lib/planting-calendar";
 import { parseLeaveOff } from "@/lib/meeting/leave-off";
 import { loadLeaveOff } from "@/lib/meeting/server";
 import { loadHarvestRecords, loadOrderedLines, loadPlantingSeedLogs, loadPlantingTaskInfo, loadSeedLots } from "@/lib/planting-calendar/server";
 import { listTaskPeople } from "@/lib/tasks/people";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import type { ScheduledSowing } from "./ScheduledSowings";
+import { CalendarHead } from "./CalendarHead";
 import { PlantingCalendar } from "./PlantingCalendar";
 import type { CatalogItem, FieldTask } from "./types";
 
@@ -40,7 +39,7 @@ export default async function PlantingCalendarPage() {
   const admin = createAdminClient();
   const today = todayPacific();
 
-  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people, notesRes, seedLots, seedLogs, harvests, leaveOff] = await Promise.all([
+  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people, notesRes, seedLots, seedLogs, harvests, leaveOff, traysRes] = await Promise.all([
     admin
       .from("plantings")
       .select("*")
@@ -72,7 +71,7 @@ export default async function PlantingCalendarPage() {
     // the calendar leaves the quadrant / rows fields out of what it saves.
     admin.from("plantings").select("location_place").limit(1),
     // First / last frost for the band on the timelines; defaults apply until they are saved.
-    admin.from("farm_settings").select("key, value").in("key", ["frost_first", "frost_last", "field_layout", "yield_estimates", "greenhouse_rules", "greenhouse_room"]),
+    admin.from("farm_settings").select("key, value").in("key", ["frost_first", "frost_last", "field_layout", "yield_estimates", "greenhouse_rules", "greenhouse_racks"]),
     // The tasks plantings put on the task list, and the people they can go to.
     loadPlantingTaskInfo(admin),
     listTaskPeople(admin),
@@ -90,7 +89,13 @@ export default async function PlantingCalendarPage() {
     loadHarvestRecords(admin),
     // Crops kept off paper (edited on Meeting Documents). Null = unreadable, and then the list does not print.
     loadLeaveOff().then(parseLeaveOff, () => null),
+    // Microgreens grow on the same racks as the starts; the ready ones are moved to a rack of their own.
+    admin.from("microgreen_trays").select("status").in("status", ["soaking", "blackout", "light"]).limit(1000),
   ]);
+
+  // Until they are moved into the light, microgreens stand on the bottom shelves.
+  const underLights = traysRes.data?.filter((t) => t.status === "light").length ?? 0;
+  const microgreenTrays = traysRes.data ? { lit: underLights, dark: traysRes.data.length - underLights } : null;
 
   const locationReady = !locationProbe.error;
   const plantings = (plantingsRes.data ?? []).map(toPlantingRow);
@@ -148,21 +153,7 @@ export default async function PlantingCalendarPage() {
 
   return (
     <main className="pb-24">
-      <header className="page-header">
-        <h1 className="page-title">Planting Calendar</h1>
-      </header>
-      <EditorialHero
-        eyebrow="Growing"
-        title="Planting Calendar"
-        subtitle={
-          liveCount > 0
-            ? `${liveCount} planting${liveCount === 1 ? "" : "s"} planned or in the ground — by day, by row, by crop`
-            : "Plan every sowing and track it to harvest — by day, by row, by crop"
-        }
-        flower="squash-bud"
-        backHref="/admin/growing"
-      />
-      <GrowingTabs active="crop-plan" />
+      <CalendarHead liveCount={liveCount} />
       <PlantingCalendar
         initialPlantings={plantings}
         items={items}
@@ -181,7 +172,8 @@ export default async function PlantingCalendarPage() {
         layout={parseFieldLayout(frostRes.data?.find((r) => r.key === "field_layout")?.value)}
         yieldRules={parseYieldRules(frostRes.data?.find((r) => r.key === "yield_estimates")?.value)}
         greenhouseRules={parseGreenhouseRules(frostRes.data?.find((r) => r.key === "greenhouse_rules")?.value)}
-        greenhouseRoom={parseGreenhouseRoom(frostRes.data?.find((r) => r.key === "greenhouse_room")?.value)}
+        greenhouseRacks={parseGreenhouseRacks(frostRes.data?.find((r) => r.key === "greenhouse_racks")?.value)}
+        microgreenTrays={microgreenTrays}
         locationReady={locationReady}
         leaveOff={leaveOff}
       />

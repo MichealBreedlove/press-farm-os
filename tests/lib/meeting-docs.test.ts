@@ -4,7 +4,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CalendarSheets } from "@/components/meeting/CalendarSheets";
 import { YieldSheets } from "@/components/meeting/YieldSheets";
-import { buildLaneGroups, DEFAULT_FIELD_LAYOUT, parseYieldRules, plantingYields, rowsByQuadrant, YIELD_WARNING, yieldTable, type PlantingRow } from "@/lib/planting-calendar";
+import { buildLaneGroups, DEFAULT_FIELD_LAYOUT, parseYieldRules, plantingYields, rowsByQuadrant, YIELD_WARNING, yieldTable, type GreenhouseRule, type PlantingRow } from "@/lib/planting-calendar";
 import { calendarPages, dateTexts, defaultYear, LANES_HEIGHT } from "@/lib/meeting/calendar-sheet";
 import { MEETING_DOCS, parseSheetKeys, printHref } from "@/lib/meeting/docs";
 import { farmMap, inGround, overviewLines, summerDay } from "@/lib/meeting/farm-map";
@@ -165,6 +165,20 @@ describe("planting calendar sheets", () => {
     expect(pages.length).toBeGreaterThan(1);
     expect(pages.flatMap((p) => p.lanes.flatMap((l) => l.tracks.flat()))).toHaveLength(80);
     for (const p of pages) expect(p.lanes.reduce((s, l) => s + l.tracks.length, 0) * p.trackHeight).toBeLessThanOrEqual(LANES_HEIGHT + 0.01);
+  });
+  it("prints the greenhouse starts once, with what to sow", () => {
+    const rules: GreenhouseRule[] = [{ crop: ["tomato"], cells: 50, extra: 0.25, days: [42, 63], pots: { inch: 4, day: 28, over: 45 } }];
+    const tomato = planting({ crop_name: "Tomatoes", status: "planned", quantity: 54, quantity_unit: "plants", sow_date: "2027-01-11", transplant_date: "2027-03-15" });
+    const row = planting({ crop_name: "Broccoli", status: "planned", location_rows: "2", sow_date: "2026-11-22", transplant_date: "2027-01-14" });
+    const trays = { location_place: "greenhouse", location_quadrant: null, location_rows: null, status: "planted", sow_date: "2026-11-22", quantity: 6, quantity_unit: "trays" } as const;
+    const rows = [tomato, row, planting({ ...trays, crop_name: "Broccoli", transplant_date: "2026-12-20" }), planting({ ...trays, crop_name: "Loose" })];
+    const pages = calendarPages(rows, DEFAULT_FIELD_LAYOUT, 2027, undefined, rules);
+    const page = pages.find((p) => p.starts)!;
+    expect(page.lanes.map((l) => l.label)).toEqual(["Broccoli", "Tomatoes"]);
+    expect(page.lanes[0]!.tracks.flat().map((b) => [b.planned, b.dates[0]])).toEqual([[false, "sow Nov 22 ’26 · out Jan 14"]]);
+    expect(page.lanes[1]!.tracks.flat()[0]).toMatchObject({ planned: true, yields: ["sow 68"], dates: ["sow Jan 11 · pots Feb 8 · out Mar 15", "sow Jan 11 · out Mar 15", "Jan 11–Mar 15"] });
+    // Trays with no planting-out date are still on paper.
+    expect(pages.filter((p) => p.key.startsWith("rest")).flatMap((p) => p.lanes.flatMap((l) => l.tracks.flat().map((b) => b.name)))).toEqual(["Loose"]);
   });
   it("lets a bar's words run only to the next bar", () => {
     const pages = calendarPages([planting({ termination_date: "2027-03-01" }), planting({ sow_date: "2027-07-01" })], DEFAULT_FIELD_LAYOUT, 2027);

@@ -2,11 +2,13 @@ import Link from "next/link";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
-export type GrowingTab = "overview" | "crop-plan" | "planter-boxes" | "seeds" | "microgreens";
+export type GrowingTab = "overview" | "crop-plan" | "greenhouse" | "planter-boxes" | "seeds" | "microgreens";
 
 export const GROWING_TABS: { key: GrowingTab; label: string; href: string }[] = [
   { key: "overview", label: "Overview", href: "/admin/growing" },
   { key: "crop-plan", label: "Planting Calendar", href: "/admin/crop-plan" },
+  // The Planting Calendar's own Greenhouse view, opened directly.
+  { key: "greenhouse", label: "Greenhouse", href: "/admin/crop-plan?view=greenhouse" },
   { key: "planter-boxes", label: "Planter Boxes", href: "/admin/planter-boxes" },
   ...(SEEDS_ENABLED ? [{ key: "seeds" as GrowingTab, label: "Seeds", href: "/admin/seeds" }] : []),
   { key: "microgreens", label: "Microgreens", href: "/admin/microgreens" },

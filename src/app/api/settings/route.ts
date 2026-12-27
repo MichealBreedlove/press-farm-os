@@ -24,8 +24,8 @@ const SETTINGS_KEYS = new Set([
   "frost_last",
   // Planting Calendar — rows per quadrant and row length, JSON (read by parseFieldLayout)
   "field_layout",
-  // Planting Calendar — tray spaces the greenhouse has for starts (read by parseGreenhouseRoom)
-  "greenhouse_room",
+  // Planting Calendar — the greenhouse racks, JSON (read by parseGreenhouseRacks)
+  "greenhouse_racks",
   // Meeting Documents — words for crops kept off the printouts (read by loadLeaveOff)
   "print_leave_off",
 ]);

@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { parseFieldLayout, parseYieldRules, toPlantingRow, type CropYieldNumbers, type FieldLayout, type PlantingRow, type YieldRule } from "@/lib/planting-calendar";
+import { parseFieldLayout, parseGreenhouseRules, parseYieldRules, toPlantingRow, type CropYieldNumbers, type FieldLayout, type GreenhouseRule, type PlantingRow, type YieldRule } from "@/lib/planting-calendar";
 import { parseLeaveOff, splitLeftOff } from "./leave-off";
 import type { BoxRecord } from "./planter-map";
 
@@ -13,16 +13,21 @@ export async function loadLeaveOff(): Promise<string> {
   return data?.value ?? "";
 }
 
-export async function loadPlantingsForPrint(): Promise<{ shown: PlantingRow[]; leftOff: PlantingRow[]; layout: FieldLayout }> {
+export async function loadPlantingsForPrint(): Promise<{ shown: PlantingRow[]; leftOff: PlantingRow[]; layout: FieldLayout; greenhouseRules: GreenhouseRule[] }> {
   const admin = createAdminClient();
-  const [words, layout, rows] = await Promise.all([
+  const [words, settings, rows] = await Promise.all([
     loadLeaveOff(),
-    admin.from("farm_settings").select("value").eq("key", "field_layout").maybeSingle(),
+    admin.from("farm_settings").select("key, value").in("key", ["field_layout", "greenhouse_rules"]),
     admin.from("plantings").select("*").neq("status", "cancelled").order("sow_date").order("id").limit(1000),
   ]);
-  if (layout.error) throw new Error(`Could not read the field layout: ${layout.error.message}`);
+  if (settings.error) throw new Error(`Could not read the field layout: ${settings.error.message}`);
   if (rows.error) throw new Error(`Could not read plantings: ${rows.error.message}`);
-  return { ...splitLeftOff(rows.data.map(toPlantingRow), parseLeaveOff(words)), layout: parseFieldLayout(layout.data?.value) };
+  const setting = (key: string) => settings.data.find((s) => s.key === key)?.value;
+  return {
+    ...splitLeftOff(rows.data.map(toPlantingRow), parseLeaveOff(words)),
+    layout: parseFieldLayout(setting("field_layout")),
+    greenhouseRules: parseGreenhouseRules(setting("greenhouse_rules")),
+  };
 }
 
 export async function loadBoxesForPrint(): Promise<BoxRecord[]> {

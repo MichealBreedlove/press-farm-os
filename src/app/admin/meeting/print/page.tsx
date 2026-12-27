@@ -109,7 +109,7 @@ export default async function MeetingPrintPage({
         </div>
         {docs.includes("farm-map") && field && <FarmMapSheets map={farmMap(field.shown, field.leftOff, field.layout, mapDay)} asOf={asOf} planFor={mapDay && dayText(mapDay)} />}
         {docs.includes("planter-boxes") && boxes && <PlanterSheets map={planterMap(boxes)} asOf={asOf} />}
-        {docs.includes("planting-calendar") && field && <CalendarSheets pages={calendarPages(all, field.layout, year, yields)} year={year} asOf={asOf} />}
+        {docs.includes("planting-calendar") && field && <CalendarSheets pages={calendarPages(all, field.layout, year, yields, field.greenhouseRules)} year={year} asOf={asOf} />}
         {field && numbers && (
           <YieldSheets
             table={yieldTable(all, { ...numbers, layout: field.layout, year, all })}

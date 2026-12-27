@@ -10,7 +10,7 @@
  * rates: this repo is public.
  *
  * Room is counted in tray spaces: the 10 x 20 inches one standard tray takes.
- * Microgreen trays are not counted; they have their own page.
+ * Microgreen trays share the racks, so room is worked out with and without them.
  * Pure; tested in tests/lib/planting-greenhouse.test.ts.
  */
 
@@ -91,10 +91,46 @@ export function parseGreenhouseRules(value: string | null | undefined): Greenhou
   }
 }
 
-/** Tray spaces the greenhouse has for starts; null = not entered. */
-export function parseGreenhouseRoom(value: string | null | undefined): number | null {
-  const n = Number(value);
-  return Number.isInteger(n) && n > 0 && n <= 2000 ? n : null;
+/** One rack: how many shelves, how many of them (from the bottom) have no lights, and the trays a shelf holds. */
+export interface GreenhouseRack {
+  shelves: number;
+  dark: number;
+  trays: number;
+  /** "holding" = for microgreens ready to harvest; "spare" = stores equipment, trays only when needed. Neither is room for starts. */
+  use?: "holding" | "spare";
+}
+
+/** Tray spaces, or trays, on shelves with lights and on the bottom shelves without. */
+export interface TraySpaces {
+  lit: number;
+  dark: number;
+}
+
+const whole = (n: unknown, max: number): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= max;
+
+/** The racks as saved; empty when not entered or not readable. */
+export function parseGreenhouseRacks(value: string | null | undefined): GreenhouseRack[] {
+  if (!value) return [];
+  try {
+    const list: unknown = JSON.parse(value);
+    if (!Array.isArray(list) || list.length > 50) return [];
+    const ok = (r: GreenhouseRack | null) => !!r && whole(r.shelves, 50) && whole(r.dark, r.shelves) && whole(r.trays, 100) && (r.use === undefined || r.use === "holding" || r.use === "spare");
+    return list.every(ok) ? (list as GreenhouseRack[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Where starts can stand, and what the racks set aside for something else hold. */
+export function rackSpaces(racks: GreenhouseRack[]): TraySpaces & { holding: number; spare: number } {
+  const sum = (use: GreenhouseRack["use"], shelves: (r: GreenhouseRack) => number) =>
+    racks.reduce((n, r) => n + (r.use === use ? shelves(r) * r.trays : 0), 0);
+  return {
+    lit: sum(undefined, (r) => r.shelves - r.dark),
+    dark: sum(undefined, (r) => r.dark),
+    holding: sum("holding", (r) => r.shelves),
+    spare: sum("spare", (r) => r.shelves),
+  };
 }
 
 function ruleFor(p: Pick<PlantingRow, "crop_name" | "variety">, rules: GreenhouseRule[]): GreenhouseRule | null {
@@ -108,6 +144,8 @@ function ruleFor(p: Pick<PlantingRow, "crop_name" | "variety">, rules: Greenhous
 export interface GreenhouseBatch {
   key: string;
   plantingIds: string[];
+  /** Trays on the calendar in their own right that are shown here as part of their row. */
+  trayIds: string[];
   crop: string;
   label: string;
   where: string[];
@@ -156,13 +194,13 @@ export function greenhouseBatches(all: PlantingRow[], rules: GreenhouseRule[], l
     const key = `${cropKey(p)}|${p.sow_date}`;
     if (p.location_place !== "greenhouse" && p.status === "planned" && !rowFor.has(key)) rowFor.set(key, p);
   }
-  const traysFor = new Map<string, number>();
+  const traysFor = new Map<string, PlantingRow[]>();
   const claimed = new Set<string>();
   for (const t of inTrays) {
     const row = rowFor.get(`${cropKey(t)}|${t.sow_date}`);
     if (!row) continue;
     claimed.add(t.id);
-    traysFor.set(row.id, (traysFor.get(row.id) ?? 0) + (t.quantity as number));
+    traysFor.set(row.id, [...(traysFor.get(row.id) ?? []), t]);
   }
 
   const groups = new Map<string, PlantingRow[]>();
@@ -179,7 +217,8 @@ export function greenhouseBatches(all: PlantingRow[], rules: GreenhouseRule[], l
     const out = first.transplant_date!;
     const days = diffDays(sow, out);
     const own = list.reduce((n, p) => n + (p.location_place === "greenhouse" && p.quantity_unit === "trays" ? (p.quantity ?? 0) : 0), 0);
-    const traysNow = list.reduce((n, p) => n + (traysFor.get(p.id) ?? 0), 0) + own || null;
+    const trays = list.flatMap((p) => traysFor.get(p.id) ?? []);
+    const traysNow = trays.reduce((n, t) => n + t.quantity!, 0) + own || null;
     const started = traysNow !== null || list.some((p) => (p.status ?? "planned") !== "planned");
     const counts = list.map((p) => plantsOf(p, rule, all, layout));
     const plants = counts.some((n) => n === null) ? null : counts.reduce<number>((n, c) => n + c!, 0);
@@ -188,6 +227,7 @@ export function greenhouseBatches(all: PlantingRow[], rules: GreenhouseRule[], l
     return {
       key,
       plantingIds: list.map((p) => p.id),
+      trayIds: trays.map((t) => t.id),
       crop: first.crop_name,
       label: plantingLabel(first),
       where: Array.from(new Set(list.flatMap((p) => plantingWhereShort(p) ?? []))),
@@ -225,39 +265,55 @@ export function potsPerSpace(inch: number): number {
   return Math.max(1, Math.floor(TRAY_SQ_IN / (inch * inch)));
 }
 
+/** Days a new sowing stands on the bottom shelves before it needs light. An estimate, the same for every crop. */
+export const SPROUT_DAYS = 7;
+
 export interface GreenhouseWeek {
   /** Monday. */
   start: string;
-  /** Most tray spaces in use on any day of the week, part trays included. */
-  spaces: number;
+  /** Tray spaces of starts under lights and still sprouting, on the week's fullest day. */
+  lit: number;
+  dark: number;
+  /** Trays more than the racks hold, `others` included; 0 = it fits. */
+  over: number;
   /** Most pots standing outside on any day of the week. */
   potsOutside: number;
 }
 
 /** Tray spaces and outside pots a batch takes on one day. */
-function useOn(b: GreenhouseBatch, date: string): { spaces: number; outside: number } {
-  if (date < b.sow || date >= b.out) return { spaces: 0, outside: 0 };
+function useOn(b: GreenhouseBatch, date: string): TraySpaces & { outside: number } {
+  if (date < b.sow || date >= b.out) return { lit: 0, dark: 0, outside: 0 };
   if (b.pots && date >= b.pots.date) {
-    return b.pots.outside ? { spaces: 0, outside: b.pots.count } : { spaces: b.pots.count / potsPerSpace(b.pots.inch), outside: 0 };
+    return b.pots.outside ? { lit: 0, dark: 0, outside: b.pots.count } : { lit: b.pots.count / potsPerSpace(b.pots.inch), dark: 0, outside: 0 };
   }
-  return { spaces: b.traysNow ?? (b.rule && b.sowCells ? b.sowCells / b.rule.cells : 0), outside: 0 };
+  const trays = b.traysNow ?? (b.rule && b.sowCells ? b.sowCells / b.rule.cells : 0);
+  return date < addDaysISO(b.sow, SPROUT_DAYS) ? { lit: 0, dark: trays, outside: 0 } : { lit: trays, dark: 0, outside: 0 };
 }
 
-/** Room taken, week by week, from the week of `from` through the last planting-out. */
-export function greenhouseWeeks(batches: GreenhouseBatch[], from: string): GreenhouseWeek[] {
+/**
+ * Room taken, week by week, from the week of `from` through the last
+ * planting-out. Sprouting trays go on the bottom shelves and spill onto lit
+ * ones when those are full; a growing tray cannot use a shelf without lights.
+ * `others` = growing trays that are not starts (microgreens), the same every
+ * week; `over` is then how many fewer of them would make the week fit.
+ */
+export function greenhouseWeeks(batches: GreenhouseBatch[], from: string, room: TraySpaces, others: TraySpaces = { lit: 0, dark: 0 }): GreenhouseWeek[] {
+  const up = (n: number) => Math.max(0, Math.ceil(n - 1e-9));
   const last = batches.reduce((d, b) => (b.out > d ? b.out : d), from);
   const weekday = (new Date(`${from}T12:00:00Z`).getUTCDay() + 6) % 7;
   const weeks: GreenhouseWeek[] = [];
   for (let start = addDaysISO(from, -weekday); start < last; start = addDaysISO(start, 7)) {
-    let spaces = 0;
+    let best = { lit: 0, dark: 0, need: -1 };
     let potsOutside = 0;
     for (let d = 0; d < 7; d++) {
-      const date = addDaysISO(start, d);
-      const day = batches.map((b) => useOn(b, date));
-      spaces = Math.max(spaces, day.reduce((n, u) => n + u.spaces, 0));
+      const day = batches.map((b) => useOn(b, addDaysISO(start, d)));
+      const lit = up(day.reduce((n, u) => n + u.lit, 0));
+      const dark = up(day.reduce((n, u) => n + u.dark, 0));
+      const need = lit + others.lit + Math.max(0, dark + others.dark - room.dark);
+      if (need > best.need || (need === best.need && lit + dark > best.lit + best.dark)) best = { lit, dark, need };
       potsOutside = Math.max(potsOutside, day.reduce((n, u) => n + u.outside, 0));
     }
-    weeks.push({ start, spaces: Math.max(0, Math.ceil(spaces - 1e-9)), potsOutside });
+    weeks.push({ start, lit: best.lit, dark: best.dark, over: Math.max(0, best.need - room.lit), potsOutside });
   }
   return weeks;
 }

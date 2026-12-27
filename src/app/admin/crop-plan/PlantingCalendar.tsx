@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useBrowserPreference } from "@/hooks/useBrowserPreference";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { shiftMonth } from "@/lib/calendar";
@@ -49,6 +50,7 @@ import type {
   FieldLayout,
   FrostDates,
   GreenhouseBatch,
+  GreenhouseRack,
   GreenhouseRule,
   MilestoneKind,
   OrderedLine,
@@ -59,6 +61,7 @@ import type {
   PlantingTaskInfo,
   RowNote,
   SeedLot,
+  TraySpaces,
   YieldRule,
 } from "@/lib/planting-calendar";
 import type { TaskPerson } from "@/lib/tasks/people";
@@ -136,9 +139,10 @@ interface Props {
   layout: FieldLayout;
   /** What a foot or a plant of each crop is estimated to give. */
   yieldRules: YieldRule[];
-  /** How each crop is started in the greenhouse, and the tray spaces there are for starts. */
+  /** How each crop is started in the greenhouse, the racks there, and the microgreen trays on them today. */
   greenhouseRules: GreenhouseRule[];
-  greenhouseRoom: number | null;
+  greenhouseRacks: GreenhouseRack[];
+  microgreenTrays: TraySpaces | null;
   /** False until migration 112 (quadrant / rows on plantings) has run. */
   locationReady: boolean;
   /** Words of crops kept off printouts; null when they could not be read. */
@@ -201,10 +205,10 @@ function laneBars(
 }
 
 /** The greenhouse timeline: one lane per crop, a bar from sowing (blue) through pots (green) to planting out. */
-function greenhouseGroups(batches: GreenhouseBatch[]): TimelineGroup[] {
+function greenhouseLanes(batches: GreenhouseBatch[]): TimelineLane[] {
   const byCrop = new Map<string, GreenhouseBatch[]>();
   for (const b of batches) byCrop.set(b.crop, [...(byCrop.get(b.crop) ?? []), b]);
-  const lanes = Array.from(byCrop, ([crop, list]): TimelineLane => {
+  return Array.from(byCrop, ([crop, list]): TimelineLane => {
     const spans = list.map((b) => ({ id: b.key, start: b.sow, end: b.out }));
     const { tracks, count } = packTracks(spans);
     const longest = Math.round(Math.max(...list.map((b) => b.days)) / 7);
@@ -232,7 +236,6 @@ function greenhouseGroups(batches: GreenhouseBatch[]): TimelineGroup[] {
       }),
     };
   }).sort((a, b) => a.label.localeCompare(b.label));
-  return lanes.length > 0 ? [{ key: "greenhouse", label: "Crop", meta: `${batches.length} sowings`, lanes }] : [];
 }
 
 /**
@@ -272,7 +275,8 @@ export function PlantingCalendar({
   layout: initialLayout,
   yieldRules,
   greenhouseRules,
-  greenhouseRoom: initialRoom,
+  greenhouseRacks: initialRacks,
+  microgreenTrays,
   locationReady,
   leaveOff,
 }: Props) {
@@ -292,12 +296,15 @@ export function PlantingCalendar({
   const [filter, setFilter] = useState<PlantingFilter>(NO_FILTER);
   const [frost, setFrost] = useState<FrostDates>(initialFrost);
   const [layout, setLayout] = useState<FieldLayout>(initialLayout);
-  const [greenhouseRoom, setGreenhouseRoom] = useState<number | null>(initialRoom);
+  const [greenhouseRacks, setGreenhouseRacks] = useState<GreenhouseRack[]>(initialRacks);
   const savedView = useBrowserPreference(VIEW_STORAGE_KEY);
   const [chosenView, setView] = useState<View | null>(null);
   const [tableChoice, setAsTable] = useState<boolean | null>(null);
-  const view = chosenView ?? VIEWS.find((v) => v.key === savedView)?.key
-    ?? (savedView && Object.hasOwn(OLD_VIEWS, savedView) ? OLD_VIEWS[savedView] : "rows");
+  // The greenhouse has its own address (the Greenhouse tab of Growing), so it is read from there and never remembered.
+  const view: View = useSearchParams().get("view") === "greenhouse"
+    ? "greenhouse"
+    : chosenView ?? VIEWS.find((v) => v.key === savedView && v.key !== "greenhouse")?.key
+      ?? (savedView && Object.hasOwn(OLD_VIEWS, savedView) ? OLD_VIEWS[savedView]! : "rows");
   const asTable = tableChoice ?? (savedView === "list");
   const todayYear = Number(todayIso.slice(0, 4));
   const todayMonth = Number(todayIso.slice(5, 7));
@@ -313,6 +320,13 @@ export function PlantingCalendar({
   const movingRef = useRef(false);
 
   const chooseView = (next: View) => {
+    if ((next === "greenhouse") !== (view === "greenhouse")) {
+      const url = new URL(window.location.href);
+      if (next === "greenhouse") url.searchParams.set("view", next);
+      else url.searchParams.delete("view");
+      window.history.replaceState(null, "", url);
+    }
+    if (next === "greenhouse") return;
     setView(next);
     try {
       window.localStorage.setItem(VIEW_STORAGE_KEY, next);
@@ -506,11 +520,24 @@ export function PlantingCalendar({
     return new Map(Array.from(plantingYields(rows, numbers), ([id, texts]) => [id, texts[0]!]));
   }, [rows, items, layout, yieldRules]);
 
+  // The greenhouse: starts are read from the whole calendar, then narrowed to what the filters show.
+  const allBatches = useMemo(() => greenhouseBatches(live, greenhouseRules, layout), [live, greenhouseRules, layout]);
+  const batches = useMemo(() => allBatches.filter((b) => b.plantingIds.some((id) => shownIds.has(id))), [allBatches, shownIds]);
+  /** One lane per crop, then trays in the greenhouse that have no planting-out date and so no start to show. */
+  const startLanes = useMemo((): TimelineLane[] => {
+    const inStarts = new Set(allBatches.flatMap((b) => [...b.plantingIds, ...b.trayIds]));
+    const rest = laneGroups.find((g) => g.key === "greenhouse")?.lanes.flatMap((l) => l.plantingIds) ?? [];
+    const list = rest.flatMap((id) => (!inStarts.has(id) && shownIds.has(id) ? (byId.get(id) ?? []) : []));
+    const lanes = greenhouseLanes(batches);
+    if (list.length > 0) lanes.push({ key: "trays", label: "Other trays", sub: "no plant-out date", ...laneBars(list, plantingLabel, todayIso, yields) });
+    return lanes;
+  }, [allBatches, batches, laneGroups, shownIds, byId, todayIso, yields]);
+
   // ── Timeline lanes ───────────────────────────────────────────────────
   const rowGroups = useMemo((): TimelineGroup[] => {
     const shared = new Set(overflows.flatMap((o) => o.plantingIds.map((id) => `${o.laneKey}|${id}`)));
     const over = new Set(overflows.map((o) => o.laneKey));
-    return laneGroups.map((group) => {
+    const groups = laneGroups.filter((g) => g.key !== "greenhouse").map((group): TimelineGroup => {
       const quadrant = /^q\d+$/.test(group.key) ? Number(group.key.slice(1)) : null;
       const lanes = group.lanes.map((lane): TimelineLane => {
         const list = lane.plantingIds.flatMap((id) => (shownIds.has(id) ? (byId.get(id) ?? []) : []));
@@ -560,7 +587,13 @@ export function PlantingCalendar({
         lanes,
       };
     });
-  }, [laneGroups, overflows, byId, shownIds, freeToday, useToday, live, layout, win, openNew, todayIso, yields]);
+    // The same starts as the Greenhouse view, so the two never disagree.
+    if (startLanes.length > 0) {
+      const at = groups.findIndex((g) => g.key === "planters" || g.key === "none");
+      groups.splice(at < 0 ? groups.length : at, 0, { key: "greenhouse", label: "Greenhouse", meta: "in trays and pots", lanes: startLanes });
+    }
+    return groups;
+  }, [laneGroups, overflows, byId, shownIds, freeToday, useToday, live, layout, win, openNew, todayIso, yields, startLanes]);
 
   /**
    * Fifty-five rows is a long scroll on a phone, so runs of rows with nothing
@@ -627,10 +660,10 @@ export function PlantingCalendar({
     return lanes.length > 0 ? [{ key: "crops", label: "Crop", meta: `${lanes.length} ${filtering ? "shown" : "planned"}`, lanes }] : [];
   }, [shown, filtering, todayIso, yields]);
 
-  // The greenhouse: starts are read from the whole calendar, then narrowed to what the filters show.
-  const allBatches = useMemo(() => greenhouseBatches(live, greenhouseRules, layout), [live, greenhouseRules, layout]);
-  const batches = useMemo(() => allBatches.filter((b) => b.plantingIds.some((id) => shownIds.has(id))), [allBatches, shownIds]);
-  const startGroups = useMemo(() => greenhouseGroups(batches), [batches]);
+  const startGroups = useMemo(
+    (): TimelineGroup[] => (startLanes.length > 0 ? [{ key: "greenhouse", label: "Crop", meta: `${batches.length} sowings`, lanes: startLanes }] : []),
+    [startLanes, batches],
+  );
   const timelineGroups = view === "rows" ? rowGroupsShown : view === "greenhouse" ? startGroups : cropGroups;
 
   const windowLabel = `${win.months[0]!.label} ${win.months[0]!.year} – ${win.months[win.months.length - 1]!.label} ${win.months[win.months.length - 1]!.year}`;
@@ -640,20 +673,22 @@ export function PlantingCalendar({
 
   return (
     <div className="planting-calendar px-4 py-6 max-w-5xl mx-auto space-y-6">
-      {/* Stats */}
-      <div className="grid grid-cols-4 gap-2">
-        {[
-          { value: String(stats.inGround), label: "In the ground" },
-          { value: String(stats.inHarvest), label: "In harvest" },
-          { value: String(stats.due), label: stats.late > 0 ? `Due · ${stats.late} late` : "Due in 14 days", warn: stats.late > 0 },
-          { value: `${stats.freeRows}/${stats.totalRows}`, label: "Rows free" },
-        ].map((s) => (
-          <div key={s.label} className="card px-2 py-3 text-center">
-            <p className={cn("text-lg font-bold tabular-nums", s.warn ? "text-red-700" : "text-farm-dark")}>{s.value}</p>
-            <p className="text-[10px] leading-tight text-farm-muted mt-0.5">{s.label}</p>
-          </div>
-        ))}
-      </div>
+      {/* The Greenhouse section opens straight on the starts. */}
+      {view !== "greenhouse" && (
+        <div className="grid grid-cols-4 gap-2">
+          {[
+            { value: String(stats.inGround), label: "In the ground" },
+            { value: String(stats.inHarvest), label: "In harvest" },
+            { value: String(stats.due), label: stats.late > 0 ? `Due · ${stats.late} late` : "Due in 14 days", warn: stats.late > 0 },
+            { value: `${stats.freeRows}/${stats.totalRows}`, label: "Rows free" },
+          ].map((s) => (
+            <div key={s.label} className="card px-2 py-3 text-center">
+              <p className={cn("text-lg font-bold tabular-nums", s.warn ? "text-red-700" : "text-farm-dark")}>{s.value}</p>
+              <p className="text-[10px] leading-tight text-farm-muted mt-0.5">{s.label}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       {!locationReady && (
         <p className="text-xs text-amber-800 bg-amber-50 border border-amber-700/15 rounded-xl px-4 py-3">
@@ -671,11 +706,13 @@ export function PlantingCalendar({
         </p>
       )}
 
-      <ScheduledSowings sowings={scheduledSowings} todayIso={todayIso} />
+      {view !== "greenhouse" && <ScheduledSowings sowings={scheduledSowings} todayIso={todayIso} />}
 
-      <ComingUp actions={actions} plantings={byId} tasks={tasksSoon} todayIso={todayIso} onOpen={openEdit} onDone={markDone} />
+      {view !== "greenhouse" && (
+        <ComingUp actions={actions} plantings={byId} tasks={tasksSoon} todayIso={todayIso} onOpen={openEdit} onDone={markDone} />
+      )}
 
-      {overflows.length > 0 && (
+      {view !== "greenhouse" && overflows.length > 0 && (
         <section className="rounded-xl border border-amber-700/20 bg-amber-50 px-4 py-3">
           <h3 className="text-[11px] tracking-[0.18em] uppercase text-amber-800 font-semibold">
             {overflows.length} row{overflows.length === 1 ? "" : "s"} with more booked than fits
@@ -869,10 +906,11 @@ export function PlantingCalendar({
         <GreenhouseView
           batches={batches}
           allBatches={allBatches}
-          room={greenhouseRoom}
+          racks={greenhouseRacks}
+          microgreens={microgreenTrays}
           todayIso={todayIso}
           onOpen={openEdit}
-          onRoomSaved={setGreenhouseRoom}
+          onRacksSaved={setGreenhouseRacks}
         />
       )}
 

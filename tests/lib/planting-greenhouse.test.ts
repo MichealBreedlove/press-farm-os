@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_FIELD_LAYOUT, greenhouseBatches, greenhouseWeeks, parseGreenhouseRoom, parseGreenhouseRules, potsPerSpace, traysToSow } from "@/lib/planting-calendar";
+import { DEFAULT_FIELD_LAYOUT, greenhouseBatches, greenhouseWeeks, parseGreenhouseRacks, parseGreenhouseRules, potsPerSpace, rackSpaces, traysToSow } from "@/lib/planting-calendar";
 import type { GreenhouseRule, PlantingRow } from "@/lib/planting-calendar";
 
 const RULES: GreenhouseRule[] = [
@@ -71,17 +71,30 @@ describe("room", () => {
     expect(traysToSow(day)).toEqual([{ cells: 50, sown: 204, trays: 5 }]);
   });
 
-  it("counts trays, then pots, and nothing after planting out", () => {
-    const weeks = greenhouseWeeks(batches(row({})), "2027-01-13");
+  const room = { lit: 5, dark: 1 };
+
+  it("counts sprouting trays, then lit trays, then pots, and nothing after planting out", () => {
+    const weeks = greenhouseWeeks(batches(row({})), "2027-01-13", room);
     expect(potsPerSpace(4)).toBe(12);
-    expect(weeks[0]).toEqual({ start: "2027-01-11", spaces: 2, potsOutside: 0 });
-    expect(weeks.find((w) => w.start === "2027-02-08")?.spaces).toBe(5);
+    expect(weeks[0]).toEqual({ start: "2027-01-11", lit: 0, dark: 2, over: 0, potsOutside: 0 });
+    expect(weeks[1]).toMatchObject({ start: "2027-01-18", lit: 2, dark: 0 });
+    expect(weeks.find((w) => w.start === "2027-02-08")).toMatchObject({ lit: 5, dark: 0, over: 0 });
     expect(weeks[weeks.length - 1]!.start).toBe("2027-03-08");
+  });
+
+  it("spills sprouting trays onto lit shelves, never growing trays onto dark ones, and adds the microgreens", () => {
+    const over = (r: typeof room, others?: typeof room) => greenhouseWeeks(batches(row({})), "2027-01-13", r, others).filter((w) => w.over > 0).map((w) => w.start);
+    expect(over({ lit: 5, dark: 0 })).toEqual([]);
+    expect(over({ lit: 4, dark: 50 })).toEqual(["2027-02-08", "2027-02-15", "2027-02-22", "2027-03-01", "2027-03-08"]);
+    expect(over(room, { lit: 4, dark: 1 })).toHaveLength(9);
+    expect(over(room, { lit: 3, dark: 0 })).toHaveLength(5);
+    // The number to grow fewer of.
+    expect(greenhouseWeeks(batches(row({})), "2027-02-08", room, { lit: 3, dark: 0 })[0]!.over).toBe(3);
   });
 
   it("keeps pots that stand outside out of the greenhouse", () => {
     const b = batches(row({ crop_name: "Broccoli", quantity: 74, sow_date: "2027-08-08", transplant_date: "2027-10-10" }));
-    expect(greenhouseWeeks(b, "2027-09-06")[0]).toEqual({ start: "2027-09-06", spaces: 0, potsOutside: 82 });
+    expect(greenhouseWeeks(b, "2027-09-06", room)[0]).toEqual({ start: "2027-09-06", lit: 0, dark: 0, over: 0, potsOutside: 82 });
   });
 });
 
@@ -90,8 +103,14 @@ describe("settings", () => {
     expect(parseGreenhouseRules(null)).toEqual([]);
     expect(parseGreenhouseRules("{")).toEqual([]);
     expect(parseGreenhouseRules(JSON.stringify([RULES[0], { crop: ["x"] }, null]))).toHaveLength(1);
-    expect(parseGreenhouseRoom("26")).toBe(26);
-    expect(parseGreenhouseRoom("")).toBeNull();
-    expect(parseGreenhouseRoom("-3")).toBeNull();
+  });
+
+  it("reads the racks and adds up their shelves", () => {
+    const racks = [4, 5, 3].map((trays) => ({ shelves: 5, dark: 1, trays }));
+    expect(rackSpaces(parseGreenhouseRacks(JSON.stringify(racks)))).toEqual({ lit: 48, dark: 12, holding: 0, spare: 0 });
+    const unlit = { shelves: 5, dark: 5, trays: 4 };
+    const five = JSON.stringify([...racks, { ...unlit, use: "holding" }, { ...unlit, use: "spare" }]);
+    expect(rackSpaces(parseGreenhouseRacks(five))).toEqual({ lit: 48, dark: 12, holding: 20, spare: 20 });
+    for (const bad of [null, "", "26", "{", JSON.stringify([{ ...racks[0], trays: null }]), JSON.stringify([{ ...racks[0], dark: 6 }])]) expect(parseGreenhouseRacks(bad)).toEqual([]);
   });
 });
