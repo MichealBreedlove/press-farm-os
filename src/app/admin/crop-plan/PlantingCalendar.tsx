@@ -11,6 +11,8 @@ import {
   buildLaneGroups,
   cornFieldRowOf,
   comingUp,
+  estimateYield,
+  expectedYield,
   feetText,
   fieldSpan,
   findRowOverflows,
@@ -26,6 +28,8 @@ import {
   packTracks,
   placeOptions,
   quadrantFill,
+  roughNumber,
+  rowShare,
   rowUseOn,
   rowsByQuadrant,
   rowsWithRoom,
@@ -40,6 +44,7 @@ import {
   timelineWindow,
   walkGroups,
   yearOptions,
+  yieldText,
 } from "@/lib/planting-calendar";
 import type {
   DateSpan,
@@ -54,8 +59,10 @@ import type {
   PlantingTaskInfo,
   RowNote,
   SeedLot,
+  YieldRule,
 } from "@/lib/planting-calendar";
 import type { TaskPerson } from "@/lib/tasks/people";
+import { UNIT_TYPES } from "@/lib/constants";
 import { addDaysISO, cn } from "@/lib/utils";
 import { CalendarLegend } from "./CalendarLegend";
 import { ComingUp } from "./ComingUp";
@@ -121,6 +128,8 @@ interface Props {
   frost: FrostDates;
   /** Rows per quadrant and row length. */
   layout: FieldLayout;
+  /** What a foot or a plant of each crop is estimated to give. */
+  yieldRules: YieldRule[];
   /** False until migration 112 (quadrant / rows on plantings) has run. */
   locationReady: boolean;
   /** Words of crops kept off printouts; null when they could not be read. */
@@ -152,6 +161,7 @@ function laneBars(
   list: PlantingRow[],
   label: (p: PlantingRow) => string,
   todayIso: string,
+  yields: Map<string, string>,
   warn?: (p: PlantingRow) => boolean,
 ): { bars: TimelineBar[]; trackCount: number } {
   const spans = list.flatMap((p) => {
@@ -165,7 +175,8 @@ function laneBars(
     return {
       id: p.id,
       label: label(p),
-      title: barTitle(p),
+      yieldText: yields.get(p.id),
+      title: [barTitle(p), yields.get(p.id)].filter(Boolean).join(" · "),
       segments: plantingSegments(p),
       span: { start: s.start, end: s.end },
       track: tracks[s.id] ?? 0,
@@ -215,6 +226,7 @@ export function PlantingCalendar({
   todayIso,
   frost: initialFrost,
   layout: initialLayout,
+  yieldRules,
   locationReady,
   leaveOff,
 }: Props) {
@@ -430,6 +442,20 @@ export function PlantingCalendar({
     setMoving(false);
   }
 
+  /** About what each planting should bring in; the crop's own yield per foot wins where one is entered. */
+  const yields = useMemo(() => {
+    const crops = new Map(items.map((i) => [i.id, i]));
+    const out = new Map<string, string>();
+    for (const p of rows) {
+      const crop = p.item_id ? crops.get(p.item_id) : undefined;
+      const entered = crop ? expectedYield(p, crop, layout) : null;
+      const guess = entered ? null : estimateYield(p, yieldRules, layout, rowShare(p, rows));
+      if (entered) out.set(p.id, `≈ ${roughNumber(entered.total)} ${UNIT_TYPES.find((u) => u.value === entered.unit)?.label ?? entered.unit}`);
+      else if (guess) out.set(p.id, yieldText(guess));
+    }
+    return out;
+  }, [rows, items, layout, yieldRules]);
+
   // ── Timeline lanes ───────────────────────────────────────────────────
   const rowGroups = useMemo((): TimelineGroup[] => {
     const shared = new Set(overflows.flatMap((o) => o.plantingIds.map((id) => `${o.laneKey}|${id}`)));
@@ -438,7 +464,7 @@ export function PlantingCalendar({
       const quadrant = /^q\d+$/.test(group.key) ? Number(group.key.slice(1)) : null;
       const lanes = group.lanes.map((lane): TimelineLane => {
         const list = lane.plantingIds.flatMap((id) => (shownIds.has(id) ? (byId.get(id) ?? []) : []));
-        const { bars, trackCount } = laneBars(list, plantingLabel, todayIso, (p) => shared.has(`${lane.key}|${p.id}`));
+        const { bars, trackCount } = laneBars(list, plantingLabel, todayIso, yields, (p) => shared.has(`${lane.key}|${p.id}`));
         const rowNumber = lane.isRow ? Number(lane.key.split(":r")[1]) : null;
         const cornRow = cornFieldRowOf(lane.key);
         const use = useToday[lane.key];
@@ -484,7 +510,7 @@ export function PlantingCalendar({
         lanes,
       };
     });
-  }, [laneGroups, overflows, byId, shownIds, freeToday, useToday, live, layout, win, openNew, todayIso]);
+  }, [laneGroups, overflows, byId, shownIds, freeToday, useToday, live, layout, win, openNew, todayIso, yields]);
 
   /**
    * Fifty-five rows is a long scroll on a phone, so runs of rows with nothing
@@ -537,7 +563,7 @@ export function PlantingCalendar({
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, list]): TimelineLane => {
         const gaps = supplyGaps(list);
-        const { bars, trackCount } = laneBars(list, (p) => p.variety ?? plantingWhereShort(p) ?? "", todayIso);
+        const { bars, trackCount } = laneBars(list, (p) => p.variety ?? plantingWhereShort(p) ?? "", todayIso, yields);
         return {
           key,
           label: list[0]!.crop_name,
@@ -549,7 +575,7 @@ export function PlantingCalendar({
         };
       });
     return lanes.length > 0 ? [{ key: "crops", label: "Crop", meta: `${lanes.length} ${filtering ? "shown" : "planned"}`, lanes }] : [];
-  }, [shown, filtering, todayIso]);
+  }, [shown, filtering, todayIso, yields]);
 
   const windowLabel = `${win.months[0]!.label} ${win.months[0]!.year} – ${win.months[win.months.length - 1]!.label} ${win.months[win.months.length - 1]!.year}`;
   const step = winMonths === 12 ? 3 : 1;
@@ -694,7 +720,7 @@ export function PlantingCalendar({
       )}
 
       {view === "crops" && asTable && (
-        <PlantingList plantings={shown} todayIso={todayIso} filtered={filtering} leaveOff={leaveOff} onOpen={openEdit} onMoved={upsert} />
+        <PlantingList plantings={shown} todayIso={todayIso} yields={yields} filtered={filtering} leaveOff={leaveOff} onOpen={openEdit} onMoved={upsert} />
       )}
 
       {(view === "rows" || (view === "crops" && !asTable)) && (
@@ -862,6 +888,8 @@ export function PlantingCalendar({
           todayIso={todayIso}
           frost={frost}
           layout={layout}
+          yieldRules={yieldRules}
+          plantings={rows}
           findRows={findRows}
           rotations={rotations}
           seedLots={seedLots}

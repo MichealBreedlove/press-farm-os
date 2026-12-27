@@ -10,6 +10,7 @@ export * from "./move";
 export * from "./copy";
 export * from "./growing";
 export * from "./supply";
+export * from "./yield-estimate";
 export * from "./rotation";
 export * from "./seed-order";
 export * from "./harvest-record";

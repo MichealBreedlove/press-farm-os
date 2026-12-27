@@ -12,7 +12,7 @@ const row = (id: string, crop_name: string): PlantingRow => ({
 /** The rows of the list that reach paper. */
 function onPaper(leaveOff: string[] | null) {
   const html = renderToStaticMarkup(
-    <PlantingList plantings={[row("a", "Radish"), row("b", "Tomato"), row("c", "Cherry tomato")]} todayIso="2026-12-26" filtered={false} leaveOff={leaveOff} onOpen={() => {}} onMoved={() => {}} />,
+    <PlantingList plantings={[row("a", "Radish"), row("b", "Tomato"), row("c", "Cherry tomato")]} todayIso="2026-12-26" yields={new Map([["a", "≈ 600 radishes"]])} filtered={false} leaveOff={leaveOff} onOpen={() => {}} onMoved={() => {}} />,
   );
   const rows = html.split("<li ").slice(1);
   expect(rows).toHaveLength(3); // all of them stay on screen

@@ -12,6 +12,8 @@ import { useBarDrag } from "./useBarDrag";
 export interface TimelineBar {
   id: string;
   label: string;
+  /** About what it should bring in ("≈ 600 radishes"), printed under the dates. */
+  yieldText?: string;
   /** Spoken / hover description: crop, place, dates. */
   title: string;
   segments: StageSegment[];
@@ -58,7 +60,9 @@ export interface TimelineGroup {
 const BAR_HEIGHT = 20;
 /** The line of dates printed under each bar. */
 const DATE_LINE = 11;
-const TRACK_HEIGHT = BAR_HEIGHT + DATE_LINE + 5;
+/** The line under the dates: about what the planting should bring in. */
+const YIELD_LINE = 13;
+const TRACK_HEIGHT = BAR_HEIGHT + DATE_LINE + YIELD_LINE + 5;
 const LANE_PADDING = 8;
 /** A lane with nothing on it stays this short, so folded empty rows don't stretch the page. */
 const EMPTY_LANE_HEIGHT = 34;
@@ -329,10 +333,10 @@ export function PlantingTimeline({
                                     width: pct(whole.width),
                                     minWidth: 10,
                                     top,
-                                    // Covers the date line too, so the dates are part of the tap target.
-                                    height: BAR_HEIGHT + DATE_LINE,
+                                    // Covers the lines under the bar too, so they are part of the tap target.
+                                    height: BAR_HEIGHT + DATE_LINE + YIELD_LINE,
                                     lineHeight: `${BAR_HEIGHT}px`,
-                                    paddingBottom: DATE_LINE,
+                                    paddingBottom: DATE_LINE + YIELD_LINE,
                                   }}
                                 >
                                   {bar.label}
@@ -351,6 +355,16 @@ export function PlantingTimeline({
                                     {slashDate(d.date)}
                                   </span>
                                 ))}
+                                {bar.yieldText && (
+                                  <span
+                                    aria-hidden="true"
+                                    data-yield
+                                    className="absolute text-[10px] leading-[13px] font-semibold tabular-nums text-farm-green truncate pointer-events-none"
+                                    style={{ left: pct(whole.left), width: pct(whole.width), top: top + BAR_HEIGHT + DATE_LINE }}
+                                  >
+                                    {bar.yieldText}
+                                  </span>
+                                )}
                               </div>
                             );
                           })}

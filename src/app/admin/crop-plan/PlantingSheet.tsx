@@ -21,6 +21,7 @@ import {
   daysToMaturityFor,
   diffDays,
   draftLaneKeys,
+  estimateYield,
   expandSuccession,
   expectedYield,
   feetText,
@@ -34,6 +35,7 @@ import {
   plantingLabel,
   replan,
   rotationWarnings,
+  rowShare,
   seedNeedFor,
   seedUnit,
   sizeFromTarget,
@@ -42,6 +44,7 @@ import {
 } from "@/lib/planting-calendar";
 import { UNIT_TYPES } from "@/lib/constants";
 import { HarvestLog } from "./HarvestLog";
+import { YieldCard } from "./YieldCard";
 import type {
   DateSpan,
   FieldLayout,
@@ -59,6 +62,7 @@ import type {
   PlantingTaskInfo,
   RowRoom,
   SeedLot,
+  YieldRule,
 } from "@/lib/planting-calendar";
 import { addDaysISO } from "@/lib/utils";
 import { chipClass, monthDay, relativeDays, shortDate } from "./format";
@@ -73,6 +77,9 @@ interface Props {
   todayIso: string;
   frost: FrostDates;
   layout: FieldLayout;
+  yieldRules: YieldRule[];
+  /** Every planting, to see which ones split a row with this one. */
+  plantings: PlantingRow[];
   /** Numbered rows with room for `feet` (null = a whole row) through `span`, leaving out the planting being edited. */
   findRows: (span: DateSpan, feet: number | null, excludeId?: string) => RowRoom[];
   /** What has grown in each piece of ground, for the same-family note under Where. */
@@ -312,6 +319,8 @@ export function PlantingSheet({
   todayIso,
   frost,
   layout,
+  yieldRules,
+  plantings,
   findRows,
   rotations,
   seedLots,
@@ -519,20 +528,17 @@ export function PlantingSheet({
     ]),
   );
   /** What the planting on the form should give, when the crop's yield and the feet of row are known. */
-  const expected = pickedItem
-    ? expectedYield(
-        {
-          ...draftRow(form, planting?.id ?? "draft"),
-          bed_feet: Number(form.bedFeet) > 0 ? Number(form.bedFeet) : null,
-          quantity: form.quantity === "" ? null : Number(form.quantity),
-          quantity_unit: form.quantity_unit,
-          location_quadrant: quadrant,
-          location_rows: form.where?.location_rows ?? null,
-        },
-        pickedItem,
-        layout,
-      )
-    : null;
+  const drafted: PlantingRow = {
+    ...draftRow(form, planting?.id ?? "draft"),
+    bed_feet: Number(form.bedFeet) > 0 ? Number(form.bedFeet) : null,
+    quantity: form.quantity === "" ? null : Number(form.quantity),
+    quantity_unit: form.quantity_unit,
+    location_quadrant: quadrant,
+    location_rows: form.where?.location_rows ?? null,
+  };
+  const expected = pickedItem ? expectedYield(drafted, pickedItem, layout) : null;
+  /** Our estimate, for a crop with no yield per foot of its own entered. */
+  const guess = expected ? null : estimateYield(drafted, yieldRules, layout, rowShare(drafted, plantings));
 
   const repeatDates = useMemo(
     () =>
@@ -656,6 +662,8 @@ export function PlantingSheet({
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-6">
+          {guess && <YieldCard estimate={guess} />}
+
           {/* Next step — the one-tap way to keep the calendar true */}
           {next && (
             <section className="rounded-xl border border-farm-green/20 bg-farm-green/[0.04] p-3 space-y-2">
@@ -1180,7 +1188,7 @@ export function PlantingSheet({
                 </div>
               ) : (
                 <p className="text-[11px] text-farm-muted leading-snug">
-                  To see what a planting should give, or size one from what the kitchen needs, {pickedItem.name} needs a yield per
+                  To use your own numbers, or size a planting from what the kitchen needs, {pickedItem.name} needs a yield per
                   foot of row and a harvest length. Enter them under Growing defaults on the Crops view.
                 </p>
               )}

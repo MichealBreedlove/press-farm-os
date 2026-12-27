@@ -23,6 +23,8 @@ import type { SaveResult } from "./types";
 interface Props {
   plantings: PlantingRow[];
   todayIso: string;
+  /** About what each planting should bring in, by planting id. */
+  yields: Map<string, string>;
   /** True when a search or filter is narrowing the list. */
   filtered: boolean;
   /** Words of crops kept off printouts, as on Meeting Documents; null when unreadable, and then nothing prints. */
@@ -45,7 +47,7 @@ function statusOf(p: PlantingRow): PlantingStatus {
  * take it away as CSV or on paper. Reads the same filtered plantings as the
  * other views.
  */
-export function PlantingList({ plantings, todayIso, filtered, leaveOff, onOpen, onMoved }: Props) {
+export function PlantingList({ plantings, todayIso, yields, filtered, leaveOff, onOpen, onMoved }: Props) {
   const [sort, setSort] = useState<PlantingSort>("sow");
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -253,6 +255,9 @@ export function PlantingList({ plantings, todayIso, filtered, leaveOff, onOpen, 
                   {[where ?? "No location yet", amount].filter(Boolean).join(" · ")}
                 </span>
                 <span className="block text-xs text-farm-dark/80 mt-1 leading-snug">{plantingDateLine(p, thisYear)}</span>
+                {yields.has(p.id) && (
+                  <span className="print-hide block text-sm font-semibold text-farm-green mt-0.5">{yields.get(p.id)}</span>
+                )}
                 {next?.overdue && (
                   <span className="block text-[11px] text-red-700 font-medium mt-0.5">
                     {MILESTONE_META[next.kind].label} {relativeDays(next.inDays)}

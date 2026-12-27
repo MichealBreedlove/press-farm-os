@@ -1,0 +1,24 @@
+import { roughNumber, yieldText } from "@/lib/planting-calendar";
+import type { YieldAmount, YieldEstimate } from "@/lib/planting-calendar";
+
+const range = (a: YieldAmount) => `${roughNumber(a.low)} to ${roughNumber(a.high)} ${a.what}`;
+
+/** About what the open planting should bring in, how sure that is, and what it was worked out from. */
+export function YieldCard({ estimate: e }: { estimate: YieldEstimate }) {
+  const size = [e.plants ? `${e.plants} plants` : null, e.feet ? `${Math.round(e.feet)} ft of row` : null].filter(Boolean).join(", ");
+  const weeks = e.weeks ? Math.max(1, Math.round(e.weeks)) : null;
+  return (
+    <section aria-label="Expected yield" className="rounded-xl border border-farm-green/20 bg-farm-green/[0.04] p-3">
+      <p className="text-lg font-semibold text-farm-green leading-snug">{yieldText(e)}</p>
+      {e.perWeek !== null && weeks !== null && (
+        <p className="text-sm text-farm-dark">
+          About {roughNumber(e.perWeek)} a week over {weeks} week{weeks === 1 ? "" : "s"} of picking
+        </p>
+      )}
+      <p className="text-xs text-farm-muted mt-1 leading-snug">
+        Estimate, not a count. Could be {range(e)}
+        {e.also ? `, and ${range(e.also)}` : ""}. Worked out from {size}.{e.basis ? ` ${e.basis}` : ""}
+      </p>
+    </section>
+  );
+}
