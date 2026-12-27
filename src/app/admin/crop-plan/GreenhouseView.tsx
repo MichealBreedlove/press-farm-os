@@ -54,7 +54,7 @@ function BatchRow({ batch: b, year, onOpen }: { batch: GreenhouseBatch; year: nu
   const cells = b.rule?.cells;
   return (
     <li>
-      <button type="button" onClick={() => onOpen(b.plantingIds[0]!)} className="w-full px-4 py-3 text-left hover:bg-farm-cream/40">
+      <button type="button" onClick={() => onOpen(b.plantingIds[0]!)} className="w-full px-4 py-2 text-left hover:bg-farm-cream/40">
         <span className="flex items-baseline justify-between gap-3">
           <span className="text-sm font-medium text-farm-dark">{b.label}</span>
           {b.started ? (
@@ -63,24 +63,20 @@ function BatchRow({ batch: b, year, onOpen }: { batch: GreenhouseBatch; year: nu
             <span className="flex-shrink-0 text-sm font-semibold tabular-nums text-farm-dark">Sow {b.sowCells}</span>
           ) : null}
         </span>
-        <span className="mt-0.5 block text-xs text-farm-muted">
+        <span className="block text-xs text-farm-muted">
           {b.started
             ? `Sown ${monthDayYear(b.sow, year)}`
             : b.sowCells !== null
               ? `${b.plants} plants needed, ${extraText(b)}, ${cells}-cell trays`
               : "Plant count or tray size not entered"}
+          {b.pots && `. ${monthDayYear(b.pots.date, year)}: ${b.pots.count} to ${b.pots.inch} in pots${b.pots.outside ? ", outside" : ""}`}
         </span>
-        {b.pots && (
-          <span className="mt-0.5 block text-xs text-farm-muted">
-            {monthDayYear(b.pots.date, year)}: move {b.pots.count} to {b.pots.inch} in pots{b.pots.outside ? ", kept outside" : ""}
-          </span>
-        )}
-        <span className="mt-0.5 block text-xs text-farm-dark">
+        <span className="block text-xs text-farm-dark">
           Out {monthDayYear(b.out, year)}
           {b.where.length > 0 && ` to ${b.where.join(", ")}`}, after {stay(b.days)}
         </span>
         {b.timing && b.rule && (
-          <span className="mt-1 block text-xs text-amber-800">
+          <span className="block text-xs text-amber-800">
             {b.timing === "long" ? "Longer" : "Shorter"} than usual. {b.crop} is normally inside {weeksRange(...b.rule.days)}.
           </span>
         )}
@@ -312,7 +308,7 @@ export function GreenhouseView({
             const late = sow < todayIso;
             return (
               <div key={sow} data-sowing-day={sow} className={CARD}>
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 bg-farm-cream/60 px-4 py-2.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 bg-farm-cream/60 px-4 py-1.5">
                   <p className={cn("text-sm font-semibold", late ? "text-red-700" : "text-farm-dark")}>
                     {shortDate(sow, true)}{late && " (late)"}
                   </p>

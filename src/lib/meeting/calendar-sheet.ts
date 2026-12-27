@@ -5,14 +5,17 @@
 import {
   buildLaneGroups,
   cornFieldRowOf,
+  dayFraction,
   greenhouseBatches,
   hasKnownEnd,
   hasTrayStage,
+  packStarts,
   packTracks,
   plantingSegments,
   plantingSpan,
   rowsByQuadrant,
   spanGeometry,
+  startLabel,
   timelineWindow,
   type FieldLayout,
   type GreenhouseBatch,
@@ -32,10 +35,12 @@ export interface SheetBar {
   right: number;
   /** Where the next bar on the same line starts (1 = the end of the year): how far the text may run. */
   room: number;
+  /** Where its words begin, when that is before the bar (a start near the end of the year). */
+  words?: number;
   segments: { stage: StageKey; left: number; width: number }[];
   planned: boolean;
   name: string;
-  /** What a bar with little room says instead: the crop without its variety, or a start's count and day. */
+  /** The crop without its variety, for a bar with little room. */
   crop: string;
   /** The dates in words, longest form first. */
   dates: string[];
@@ -62,11 +67,14 @@ export interface CalendarPage {
 
 /** Height available to the lanes on a page, in points. */
 export const LANES_HEIGHT = 446;
-/** Width of the column that names each line, in points. */
+/** Width of the column that names each line, and of the year beside it, in points. */
 export const LABEL_WIDTH = 60;
+export const TRACK_WIDTH = 666;
 const MIN_TRACK = 14;
 const MAX_TRACK = 34;
-const MAX_TRACKS = Math.floor(LANES_HEIGHT / MIN_TRACK);
+/** Greenhouse lines are thinner, so a year of starts goes on one page. */
+const MIN_START_TRACK = 12;
+const MAX_START_TRACK = 13;
 
 /** December's meetings are about next year. */
 export function defaultYear(today: string): number {
@@ -162,57 +170,62 @@ export function calendarPages(plantings: PlantingRow[], layout: FieldLayout, yea
 function setRoom(tracks: SheetBar[][]) {
   for (const track of tracks) {
     track.sort((a, b) => a.left - b.left);
-    track.forEach((bar, i) => (bar.room = track[i + 1]?.left ?? 1));
+    track.forEach((bar, i) => (bar.room = track[i + 1]?.words ?? track[i + 1]?.left ?? 1));
   }
 }
 
-/** One line per crop: each sowing from its trays, through pots, to the day it is planted out. */
+/** Size of the words on a greenhouse line, in points. */
+const START_WORDS = 8.1;
+
+/** Every start on as few lines as fit, first sowing at the top: from its trays, through pots, to the day it is planted out. */
 function startLanes(batches: GreenhouseBatch[], year: number): SheetLane[] {
   const win = timelineWindow(year, 1, 12);
-  const byCrop = new Map<string, GreenhouseBatch[]>();
-  for (const b of batches) if (spanGeometry({ start: b.sow, end: b.out }, win)) byCrop.set(b.crop, [...(byCrop.get(b.crop) ?? []), b]);
-  return Array.from(byCrop, ([crop, list]): SheetLane => {
-    const packed = packTracks(list.map((b) => ({ id: b.key, start: b.sow, end: b.out })));
-    const tracks: SheetBar[][] = Array.from({ length: packed.count }, () => []);
-    for (const b of list) {
-      const at = spanGeometry({ start: b.sow, end: b.out }, win)!;
-      const stages: { stage: StageKey; start: string; end: string }[] = b.pots
-        ? [{ stage: "tray", start: b.sow, end: addDaysISO(b.pots.date, -1) }, { stage: "growing", start: b.pots.date, end: b.out }]
-        : [{ stage: "tray", start: b.sow, end: b.out }];
-      const [sow, out] = [day(b.sow, year), day(b.out, year)];
-      tracks[packed.tracks[b.key]!]!.push({
-        id: b.key,
-        left: at.left,
-        right: at.left + at.width,
-        room: 1,
-        segments: stages.flatMap(({ stage, ...span }) => {
-          const g = spanGeometry(span, win);
-          return g ? [{ stage, ...g }] : [];
-        }),
-        planned: !b.started,
-        // The line's own label names the crop, unless it is too long to print whole there.
-        name: textWidth(b.crop, 6, true) <= LABEL_WIDTH ? (b.label === b.crop ? b.crop : b.label.slice(b.label.indexOf(" · ") + 3)) : b.label,
-        crop: b.started || b.sowCells === null ? sow : `sow ${b.sowCells} · ${sow}`,
-        dates: [...(b.pots ? [`sow ${sow} · pots ${day(b.pots.date, year)} · out ${out}`] : []), `sow ${sow} · out ${out}`, `${sow}–${out}`],
-        yields: b.started ? [] : b.sowCells !== null ? [`sow ${b.sowCells}`] : [],
-      });
-    }
-    setRoom(tracks);
-    return { key: `start:${crop}`, label: crop, tracks };
-  }).sort((a, b) => a.label.localeCompare(b.label));
+  const dates = (b: GreenhouseBatch) => `${day(b.sow, year)}–${day(b.out, year)}`;
+  const seeds = (b: GreenhouseBatch) => (b.started || b.sowCells === null ? [] : [`sow ${b.sowCells}`]);
+  const words = (b: GreenhouseBatch) => [startLabel(b), ...seeds(b), dates(b)].join(" · ");
+  const { starts, count } = packStarts(batches, win, (b) => ((textWidth(words(b), START_WORDS, true) + 8) / TRACK_WIDTH) * win.totalDays);
+  if (starts.length === 0) return [];
+  const tracks: SheetBar[][] = Array.from({ length: count }, () => []);
+  for (const { batch: b, track, wordsFrom } of starts) {
+    const at = spanGeometry({ start: b.sow, end: b.out }, win)!;
+    const stages: { stage: StageKey; start: string; end: string }[] = b.pots
+      ? [{ stage: "tray", start: b.sow, end: addDaysISO(b.pots.date, -1) }, { stage: "growing", start: b.pots.date, end: b.out }]
+      : [{ stage: "tray", start: b.sow, end: b.out }];
+    const [sow, out] = [day(b.sow, year), day(b.out, year)];
+    tracks[track]!.push({
+      id: b.key,
+      left: at.left,
+      right: at.left + at.width,
+      words: Math.min(at.left, dayFraction(wordsFrom, win) ?? at.left),
+      room: 1,
+      segments: stages.flatMap(({ stage, ...span }) => {
+        const g = spanGeometry(span, win);
+        return g ? [{ stage, ...g }] : [];
+      }),
+      planned: !b.started,
+      name: startLabel(b),
+      crop: b.crop,
+      dates: [...(b.pots ? [`sow ${sow} · pots ${day(b.pots.date, year)} · out ${out}`] : []), `sow ${sow} · out ${out}`, dates(b)],
+      yields: seeds(b),
+    });
+  }
+  setRoom(tracks);
+  return [{ key: "starts", label: "All crops", tracks }];
 }
 
 function paginate(group: { key: string; title: string; lanes: SheetLane[] }): CalendarPage[] {
+  const starts = group.key === "greenhouse";
+  const most = Math.floor(LANES_HEIGHT / (starts ? MIN_START_TRACK : MIN_TRACK));
   // A lane with more lines than a page holds runs on to the next page.
   const pieces = group.lanes.flatMap((l) => {
     const parts: SheetLane[] = [];
-    for (let i = 0; i < l.tracks.length; i += MAX_TRACKS) parts.push({ ...l, tracks: l.tracks.slice(i, i + MAX_TRACKS) });
+    for (let i = 0; i < l.tracks.length; i += most) parts.push({ ...l, tracks: l.tracks.slice(i, i + most) });
     return parts;
   });
   const pages: SheetLane[][] = [[]];
   let used = 0;
   for (const piece of pieces) {
-    if (used > 0 && used + piece.tracks.length > MAX_TRACKS) {
+    if (used > 0 && used + piece.tracks.length > most) {
       pages.push([]);
       used = 0;
     }
@@ -223,9 +236,9 @@ function paginate(group: { key: string; title: string; lanes: SheetLane[] }): Ca
     const count = lanes.reduce((n, l) => n + l.tracks.length, 0);
     return {
       key: `${group.key}-${i}`,
-      starts: group.key === "greenhouse",
+      starts,
       title: i === 0 ? group.title : `${group.title} (continued)`,
-      trackHeight: Math.min(MAX_TRACK, LANES_HEIGHT / Math.max(1, count)),
+      trackHeight: Math.min(starts ? MAX_START_TRACK : MAX_TRACK, LANES_HEIGHT / Math.max(1, count)),
       lanes,
     };
   });

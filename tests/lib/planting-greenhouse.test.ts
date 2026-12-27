@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_FIELD_LAYOUT, greenhouseBatches, greenhouseWeeks, parseGreenhouseRacks, parseGreenhouseRules, potsPerSpace, rackSpaces, traysToSow } from "@/lib/planting-calendar";
+import { DEFAULT_FIELD_LAYOUT, greenhouseBatches, greenhouseWeeks, packStarts, parseGreenhouseRacks, parseGreenhouseRules, potsPerSpace, rackSpaces, startLabel, traysToSow } from "@/lib/planting-calendar";
 import type { GreenhouseRule, PlantingRow } from "@/lib/planting-calendar";
 
 const RULES: GreenhouseRule[] = [
@@ -112,5 +112,30 @@ describe("settings", () => {
     const five = JSON.stringify([...racks, { ...unlit, use: "holding" }, { ...unlit, use: "spare" }]);
     expect(rackSpaces(parseGreenhouseRacks(five))).toEqual({ lit: 48, dark: 12, holding: 20, spare: 20 });
     for (const bad of [null, "", "26", "{", JSON.stringify([{ ...racks[0], trays: null }]), JSON.stringify([{ ...racks[0], dark: 6 }])]) expect(parseGreenhouseRacks(bad)).toEqual([]);
+  });
+});
+
+describe("packStarts", () => {
+  const year = { start: "2027-01-01", end: "2027-12-31" };
+  const pea = (over: Partial<PlantingRow>) => row({ crop_name: "Snap peas", variety: null, ...over });
+
+  it("puts starts of any crop on one line unless their bars or words meet", () => {
+    const list = batches(
+      row({ id: "a" }),
+      pea({ id: "b", sow_date: "2027-04-10", transplant_date: "2027-05-01" }),
+      row({ id: "old", sow_date: "2026-08-01", transplant_date: "2026-09-01" }),
+    );
+    expect(packStarts(list, year, () => 60)).toMatchObject({ count: 1, starts: [{ track: 0 }, { track: 0 }] });
+    expect(packStarts(list, year, () => 100).count).toBe(2);
+  });
+
+  it("begins the words earlier when they would run off the end", () => {
+    const list = batches(pea({ sow_date: "2027-12-10", transplant_date: "2028-01-10" }));
+    expect(packStarts(list, year, () => 60).starts[0]!.wordsFrom).toBe("2027-11-02");
+  });
+
+  it("leaves remarks and very long varieties to the tap", () => {
+    expect(startLabel({ crop: "Genovese Basil (Maybe - Tomato Water)", label: "Genovese Basil (Maybe - Tomato Water)" })).toBe("Genovese Basil");
+    expect(startLabel({ crop: "Cauliflower", label: "Cauliflower · Romanetto, Fioretto & Murasaki, a third each" })).toBe("Cauliflower");
   });
 });

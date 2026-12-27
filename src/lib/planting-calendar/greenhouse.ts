@@ -15,10 +15,10 @@
  */
 
 import { addDaysISO } from "@/lib/utils";
-import { diffDays, hasTrayStage, plantingLabel, plantingWhereShort } from "./compute";
+import { diffDays, hasTrayStage, packTracks, plantingLabel, plantingWhereShort } from "./compute";
 import type { FieldLayout } from "./layout";
 import { isBackup, lineFactor } from "./layout";
-import type { PlantingRow } from "./types";
+import type { PlantingRow, TimelineWindow } from "./types";
 import { rowFeetOf, rowShare } from "./yield-estimate";
 
 export interface GreenhousePots {
@@ -251,6 +251,43 @@ export function greenhouseBatches(all: PlantingRow[], rules: GreenhouseRule[], l
     const total = batches.reduce((n, o) => n + (o.rule === b.rule && o.sow === b.sow ? (o.plants ?? 0) : 0), 0);
     return { ...b, sowCells: b.plants + Math.ceil((b.rule.extraCells * b.plants) / total - 1e-9) };
   });
+}
+
+/** Longest crop and variety written on a start's bar, in letters; past it the variety is left to the tap. */
+const SHORT_LABEL = 38;
+
+/** Crop and variety for a thin bar, without remarks in brackets ("Siam Queen Thai Basil (Maybe - …)"). */
+export function startLabel(b: Pick<GreenhouseBatch, "label" | "crop">): string {
+  const plain = (text: string) => text.replace(/\s*\([^)]*\)/g, "").trim();
+  const label = plain(b.label);
+  return label.length <= SHORT_LABEL ? label : plain(b.crop);
+}
+
+export interface PackedStart {
+  batch: GreenhouseBatch;
+  track: number;
+  /** The day its words begin at: its first day on screen, or earlier when they would run off the end. */
+  wordsFrom: string;
+}
+
+/**
+ * Every start on screen, on as few lines as possible: starts of any crop share
+ * a line when neither their bars nor their words meet. `wordDays` is how many
+ * days of the timeline a start's words take; they may run past a short bar.
+ */
+export function packStarts(batches: GreenhouseBatch[], win: Pick<TimelineWindow, "start" | "end">, wordDays: (b: GreenhouseBatch) => number): { starts: PackedStart[]; count: number } {
+  const placed = batches
+    .filter((b) => b.sow <= win.end && b.out >= win.start)
+    .map((batch) => {
+      const days = Math.ceil(wordDays(batch));
+      const first = batch.sow > win.start ? batch.sow : win.start;
+      const latest = addDaysISO(win.end, 1 - days);
+      const from = first <= latest ? first : latest > win.start ? latest : win.start;
+      const wordsEnd = addDaysISO(from, days);
+      return { batch, wordsFrom: from, start: from, end: wordsEnd > batch.out ? wordsEnd : batch.out };
+    });
+  const { tracks, count } = packTracks(placed.map((p) => ({ id: p.batch.key, start: p.start, end: p.end })));
+  return { starts: placed.map((p) => ({ batch: p.batch, wordsFrom: p.wordsFrom, track: tracks[p.batch.key]! })), count };
 }
 
 /** Trays to fill on one sowing day, by tray size: small lots of the same size share a tray. */

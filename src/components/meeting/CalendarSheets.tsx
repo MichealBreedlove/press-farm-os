@@ -1,11 +1,11 @@
 import { STAGE_META, STAGE_ORDER, timelineWindow, YIELD_WARNING, type StageKey } from "@/lib/planting-calendar";
-import { LABEL_WIDTH, type CalendarPage, type SheetBar } from "@/lib/meeting/calendar-sheet";
+import { LABEL_WIDTH, TRACK_WIDTH, type CalendarPage, type SheetBar } from "@/lib/meeting/calendar-sheet";
 import { fitText, textWidth } from "@/lib/meeting/text";
 import { INK, PAGE_W, Sheet, T } from "./Sheet";
 
 const FILL: Record<StageKey, string> = { tray: "#A9C6E3", growing: "#BFDDB4", harvest: "#F3C04B", holding: "#D6D6D6" };
 const X0 = LABEL_WIDTH + 36;
-const WIDTH = PAGE_W - 30 - X0;
+const WIDTH = TRACK_WIDTH;
 const TOP = 116;
 
 /** What is written on a bar, line by line: the crop with its yield, then the dates. */
@@ -47,8 +47,9 @@ function barWords(bar: SheetBar, room: number, h: number): { size: number; lines
 
 function Bar({ bar, y, h }: { bar: SheetBar; y: number; h: number }) {
   const left = X0 + bar.left * WIDTH;
+  const words = bar.words ?? bar.left;
   // The words may run past a short bar, up to the next one on the line.
-  const room = (bar.room - bar.left) * WIDTH - 6;
+  const room = (bar.room - words) * WIDTH - 6;
   const { size, lines } = barWords(bar, room, h);
   const at = lines.length === 3 ? [0.33, 0.61, 0.88] : lines.length === 2 ? [0.44, 0.8] : [0.5 + (size * 0.35) / h];
   return (
@@ -58,7 +59,7 @@ function Bar({ bar, y, h }: { bar: SheetBar; y: number; h: number }) {
       ))}
       <rect x={left} y={y + 1.5} width={(bar.right - bar.left) * WIDTH} height={h - 3} fill="none" stroke={INK.green} strokeWidth={0.6} strokeDasharray={bar.planned ? "3 2" : undefined} />
       {lines.map((line, i) => (
-        <text key={i} x={left + 3} y={y + h * at[i]!} fontSize={line.size} fontWeight={line.bold ? 700 : 400}>
+        <text key={i} x={X0 + words * WIDTH + 3} y={y + h * at[i]!} fontSize={line.size} fontWeight={line.bold ? 700 : 400}>
           {line.text}
           {line.after && <tspan dx={6} fontSize={Math.min(6.8, size)} fill={INK.green}>{line.after}</tspan>}
         </text>

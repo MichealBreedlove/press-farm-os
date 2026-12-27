@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { STAGE_META, barDateLabels, dayFraction, frostSpans, moveText, spanGeometry, weekTicks } from "@/lib/planting-calendar";
 import type { DateSpan, FrostDates, StageSegment, SupplyGap, TimelineWindow } from "@/lib/planting-calendar";
+import { textWidth } from "@/lib/meeting/text";
 import { addDaysISO, cn } from "@/lib/utils";
 import { shortDate, slashDate } from "./format";
 import { useBarDrag } from "./useBarDrag";
@@ -29,6 +30,8 @@ export interface TimelineBar {
   openEnd?: boolean;
   /** The most days later the bar may be dragged; null / absent = it cannot be moved. */
   latestMove?: number | null;
+  /** On a thin lane, the day its words begin at. */
+  wordsFrom?: string;
   /** What its first day is — "Sow", "Sown", "Transplant" — for the label shown while dragging. */
   startWord?: string;
 }
@@ -43,6 +46,8 @@ export interface TimelineLane {
   bars: TimelineBar[];
   trackCount: number;
   gaps?: SupplyGap[];
+  /** Thin bars with one line of words each and nothing printed under them. */
+  thin?: boolean;
   /** Makes the label a button (e.g. "add a planting in this row"). */
   onLabelClick?: () => void;
   labelHint?: string;
@@ -67,7 +72,12 @@ const LANE_PADDING = 8;
 /** A lane with nothing on it stays this short, so folded empty rows don't stretch the page. */
 const EMPTY_LANE_HEIGHT = 34;
 /** The scrolling part never gets narrower than this, so a month stays readable on a phone. */
-const TRACK_MIN_WIDTH = 720;
+export const TRACK_MIN_WIDTH = 720;
+/** One line of a thin lane, and the bar on it. */
+const THIN_TRACK = 20;
+const THIN_BAR = 16;
+/** Room the words of a thin bar need, in pixels, padding included. */
+export const thinWordsWidth = (words: string) => textWidth(words, 10) + 12;
 /** Room one "11/26" needs (about 23px at this size, plus a gap), as a share of the narrowest track. */
 const DATE_LABEL_WIDTH = 26 / TRACK_MIN_WIDTH;
 
@@ -208,7 +218,9 @@ export function PlantingTimeline({
                 {!isCollapsed &&
                   group.lanes.map((lane) => {
                     const height =
-                      lane.bars.length > 0 ? lane.trackCount * TRACK_HEIGHT + LANE_PADDING : EMPTY_LANE_HEIGHT;
+                      lane.bars.length > 0
+                        ? lane.trackCount * (lane.thin ? THIN_TRACK : TRACK_HEIGHT) + LANE_PADDING
+                        : EMPTY_LANE_HEIGHT;
                     const labelInner = (
                       <>
                         <span className="block text-[11px] font-medium text-farm-dark truncate">{lane.label}</span>
@@ -240,7 +252,10 @@ export function PlantingTimeline({
                           </button>
                         ) : (
                           <div
-                            className="sticky left-0 z-10 bg-white flex-shrink-0 px-2 border-r border-farm-dark/10 flex flex-col justify-center"
+                            className={cn(
+                              "sticky left-0 z-10 bg-white flex-shrink-0 px-2 border-r border-farm-dark/10 flex flex-col",
+                              lane.thin ? "justify-start pt-2" : "justify-center",
+                            )}
                             style={{ width: labelWidth, minHeight: height }}
                           >
                             {labelInner}
@@ -280,7 +295,9 @@ export function PlantingTimeline({
                             const movable = !!onBarMove && !moveLocked && latest !== null;
                             const whole = spanGeometry(bar.span, win);
                             if (!whole) return null;
-                            const top = LANE_PADDING / 2 + bar.track * TRACK_HEIGHT;
+                            const top = LANE_PADDING / 2 + bar.track * (lane.thin ? THIN_TRACK : TRACK_HEIGHT);
+                            const barHeight = lane.thin ? THIN_BAR : BAR_HEIGHT;
+                            const wordsAt = Math.min(whole.left, bar.wordsFrom ? (dayFraction(bar.wordsFrom, win) ?? 1) : 1);
                             const visible = bar.segments.filter((s) => spanGeometry(s, win));
                             return (
                               <div key={bar.id} className={cn(bar.faded && "opacity-50", dragging && "relative z-[5]")}>
@@ -297,7 +314,7 @@ export function PlantingTimeline({
                                         i === 0 && "rounded-l-md",
                                         i === visible.length - 1 && "rounded-r-md",
                                       )}
-                                      style={{ left: pct(g.left), width: pct(g.width), top, height: BAR_HEIGHT }}
+                                      style={{ left: pct(g.left), width: pct(g.width), top, height: barHeight }}
                                     />
                                   );
                                 })}
@@ -306,7 +323,7 @@ export function PlantingTimeline({
                                     aria-hidden="true"
                                     data-planned
                                     className="absolute rounded-md border border-dashed border-farm-green"
-                                    style={{ left: pct(whole.left), width: pct(whole.width), top, height: BAR_HEIGHT }}
+                                    style={{ left: pct(whole.left), width: pct(whole.width), top, height: barHeight }}
                                   />
                                 )}
                                 <button
@@ -328,7 +345,14 @@ export function PlantingTimeline({
                                     movable && "select-none [-webkit-touch-callout:none] cursor-grab",
                                     dragging && "ring-2 ring-farm-green shadow-lg cursor-grabbing",
                                   )}
-                                  style={{
+                                  style={lane.thin ? {
+                                    left: pct(wordsAt),
+                                    width: pct(whole.left + whole.width - wordsAt),
+                                    minWidth: thinWordsWidth(bar.label),
+                                    top,
+                                    height: THIN_BAR,
+                                    lineHeight: `${THIN_BAR}px`,
+                                  } : {
                                     left: pct(whole.left),
                                     width: pct(whole.width),
                                     minWidth: 10,
@@ -349,7 +373,7 @@ export function PlantingTimeline({
                                     )}
                                   </span>
                                 </button>
-                                {barDateLabels(bar.segments, win, DATE_LABEL_WIDTH, bar.openEnd).map((d) => (
+                                {!lane.thin && barDateLabels(bar.segments, win, DATE_LABEL_WIDTH, bar.openEnd).map((d) => (
                                   <span
                                     key={`${d.align}-${d.date}`}
                                     aria-hidden="true"

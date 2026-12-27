@@ -22,9 +22,11 @@ import {
   latestMove,
   moveText,
   shiftPlanting,
+  startLabel,
   startWord,
   hasKnownEnd,
   matchesFilter,
+  packStarts,
   packTracks,
   placeOptions,
   quadrantFill,
@@ -61,6 +63,7 @@ import type {
   PlantingTaskInfo,
   RowNote,
   SeedLot,
+  TimelineWindow,
   TraySpaces,
   YieldRule,
 } from "@/lib/planting-calendar";
@@ -80,10 +83,10 @@ import { PlantingWalk } from "./PlantingWalk";
 import { RotationCard } from "./RotationCard";
 import { CropRecommendations } from "./CropRecommendations";
 import { PlantingSheet } from "./PlantingSheet";
-import { PlantingTimeline, type TimelineBar, type TimelineGroup, type TimelineLane } from "./PlantingTimeline";
+import { PlantingTimeline, TRACK_MIN_WIDTH, thinWordsWidth, type TimelineBar, type TimelineGroup, type TimelineLane } from "./PlantingTimeline";
 import { MovedBar } from "./MovedBar";
 import { SupplyWeeks } from "./SupplyWeeks";
-import { monthDay, shortDate } from "./format";
+import { monthDay, shortDate, slashDate } from "./format";
 import type { CatalogItem, FieldTask, SaveResult, SheetDefaults } from "./types";
 
 // Trimmed 2026-12-07 ("too much everywhere"): three views of the plantings and
@@ -204,38 +207,36 @@ function laneBars(
   return { bars, trackCount: count };
 }
 
-/** The greenhouse timeline: one lane per crop, a bar from sowing (blue) through pots (green) to planting out. */
-function greenhouseLanes(batches: GreenhouseBatch[]): TimelineLane[] {
-  const byCrop = new Map<string, GreenhouseBatch[]>();
-  for (const b of batches) byCrop.set(b.crop, [...(byCrop.get(b.crop) ?? []), b]);
-  return Array.from(byCrop, ([crop, list]): TimelineLane => {
-    const spans = list.map((b) => ({ id: b.key, start: b.sow, end: b.out }));
-    const { tracks, count } = packTracks(spans);
-    const longest = Math.round(Math.max(...list.map((b) => b.days)) / 7);
-    return {
-      key: crop,
-      label: crop,
-      sub: `up to ${longest} week${longest === 1 ? "" : "s"}`,
-      trackCount: count,
-      bars: list.map((b, i): TimelineBar => {
-        const span = spans[i]!;
-        return {
-          id: b.plantingIds[0]!,
-          label: b.sowCells !== null && !b.started ? `${b.label} · sow ${b.sowCells}` : b.label,
-          title: `${b.label}, sow ${monthDay(b.sow)}${b.pots ? `, pots ${monthDay(b.pots.date)}` : ""}, plant out ${monthDay(b.out)}`,
-          segments: b.pots
-            ? [
-                { stage: "tray", start: b.sow, end: addDaysISO(b.pots.date, -1) },
-                { stage: "growing", start: b.pots.date, end: span.end },
-              ]
-            : [{ stage: "tray", start: b.sow, end: span.end }],
-          span,
-          track: tracks[b.key] ?? 0,
-          planned: !b.started,
-        };
-      }),
-    };
-  }).sort((a, b) => a.label.localeCompare(b.label));
+/**
+ * The greenhouse timeline: every start on thin bars that share lines, first
+ * sowing at the top, blue in trays and green in pots. The bar says the crop,
+ * the day it is sown and the day it goes out; the rest is behind the tap.
+ */
+function greenhouseLane(batches: GreenhouseBatch[], win: TimelineWindow): TimelineLane {
+  const words = (b: GreenhouseBatch) => `${startLabel(b)} ${slashDate(b.sow)}–${slashDate(b.out)}`;
+  const { starts, count } = packStarts(batches, win, (b) => thinWordsWidth(words(b)) * (win.totalDays / TRACK_MIN_WIDTH));
+  return {
+    key: "starts",
+    label: "All crops",
+    sub: "by sowing date",
+    thin: true,
+    trackCount: count,
+    bars: starts.map(({ batch: b, track, wordsFrom }): TimelineBar => ({
+      id: b.plantingIds[0]!,
+      label: words(b),
+      wordsFrom,
+      title: `${b.label}, sow ${monthDay(b.sow)}${b.pots ? `, pots ${monthDay(b.pots.date)}` : ""}, plant out ${monthDay(b.out)}${b.sowCells !== null && !b.started ? `, ${b.sowCells} seeds` : ""}`,
+      segments: b.pots
+        ? [
+            { stage: "tray", start: b.sow, end: addDaysISO(b.pots.date, -1) },
+            { stage: "growing", start: b.pots.date, end: b.out },
+          ]
+        : [{ stage: "tray", start: b.sow, end: b.out }],
+      span: { start: b.sow, end: b.out },
+      track,
+      planned: !b.started,
+    })),
+  };
 }
 
 /**
@@ -523,15 +524,15 @@ export function PlantingCalendar({
   // The greenhouse: starts are read from the whole calendar, then narrowed to what the filters show.
   const allBatches = useMemo(() => greenhouseBatches(live, greenhouseRules, layout), [live, greenhouseRules, layout]);
   const batches = useMemo(() => allBatches.filter((b) => b.plantingIds.some((id) => shownIds.has(id))), [allBatches, shownIds]);
-  /** One lane per crop, then trays in the greenhouse that have no planting-out date and so no start to show. */
+  /** The starts, then trays in the greenhouse that have no planting-out date and so no start to show. */
   const startLanes = useMemo((): TimelineLane[] => {
     const inStarts = new Set(allBatches.flatMap((b) => [...b.plantingIds, ...b.trayIds]));
     const rest = laneGroups.find((g) => g.key === "greenhouse")?.lanes.flatMap((l) => l.plantingIds) ?? [];
     const list = rest.flatMap((id) => (!inStarts.has(id) && shownIds.has(id) ? (byId.get(id) ?? []) : []));
-    const lanes = greenhouseLanes(batches);
+    const lanes = batches.length > 0 ? [greenhouseLane(batches, win)] : [];
     if (list.length > 0) lanes.push({ key: "trays", label: "Other trays", sub: "no plant-out date", ...laneBars(list, plantingLabel, todayIso, yields) });
     return lanes;
-  }, [allBatches, batches, laneGroups, shownIds, byId, todayIso, yields]);
+  }, [allBatches, batches, laneGroups, shownIds, byId, todayIso, yields, win]);
 
   // ── Timeline lanes ───────────────────────────────────────────────────
   const rowGroups = useMemo((): TimelineGroup[] => {
@@ -661,7 +662,7 @@ export function PlantingCalendar({
   }, [shown, filtering, todayIso, yields]);
 
   const startGroups = useMemo(
-    (): TimelineGroup[] => (startLanes.length > 0 ? [{ key: "greenhouse", label: "Crop", meta: `${batches.length} sowings`, lanes: startLanes }] : []),
+    (): TimelineGroup[] => (startLanes.length > 0 ? [{ key: "greenhouse", label: "Starts", meta: `${batches.length} sowings`, lanes: startLanes }] : []),
     [startLanes, batches],
   );
   const timelineGroups = view === "rows" ? rowGroupsShown : view === "greenhouse" ? startGroups : cropGroups;

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CalendarSheets } from "@/components/meeting/CalendarSheets";
 import { YieldSheets } from "@/components/meeting/YieldSheets";
 import { buildLaneGroups, DEFAULT_FIELD_LAYOUT, parseYieldRules, plantingYields, rowsByQuadrant, YIELD_WARNING, yieldTable, type GreenhouseRule, type PlantingRow } from "@/lib/planting-calendar";
-import { calendarPages, dateTexts, defaultYear, LANES_HEIGHT } from "@/lib/meeting/calendar-sheet";
+import { calendarPages, dateTexts, defaultYear, LANES_HEIGHT, type SheetBar } from "@/lib/meeting/calendar-sheet";
 import { MEETING_DOCS, parseSheetKeys, printHref } from "@/lib/meeting/docs";
 import { farmMap, inGround, overviewLines, summerDay } from "@/lib/meeting/farm-map";
 import { parseLeaveOff, splitLeftOff } from "@/lib/meeting/leave-off";
@@ -174,9 +174,11 @@ describe("planting calendar sheets", () => {
     const rows = [tomato, row, planting({ ...trays, crop_name: "Broccoli", transplant_date: "2026-12-20" }), planting({ ...trays, crop_name: "Loose" })];
     const pages = calendarPages(rows, DEFAULT_FIELD_LAYOUT, 2027, undefined, rules);
     const page = pages.find((p) => p.starts)!;
-    expect(page.lanes.map((l) => l.label)).toEqual(["Broccoli", "Tomatoes"]);
-    expect(page.lanes[0]!.tracks.flat().map((b) => [b.planned, b.dates[0]])).toEqual([[false, "sow Nov 22 ’26 · out Jan 14"]]);
-    expect(page.lanes[1]!.tracks.flat()[0]).toMatchObject({ planned: true, yields: ["sow 68"], dates: ["sow Jan 11 · pots Feb 8 · out Mar 15", "sow Jan 11 · out Mar 15", "Jan 11–Mar 15"] });
+    // Their words would meet, so they take a thin line each.
+    const [[broccoli], [tomatoes]] = page.lanes[0]!.tracks as [SheetBar[], SheetBar[]];
+    expect(page.trackHeight).toBeLessThan(14);
+    expect(broccoli).toMatchObject({ name: "Broccoli", planned: false, dates: ["sow Nov 22 ’26 · out Jan 14", "Nov 22 ’26–Jan 14"] });
+    expect(tomatoes).toMatchObject({ name: "Tomatoes", planned: true, yields: ["sow 68"], dates: ["sow Jan 11 · pots Feb 8 · out Mar 15", "sow Jan 11 · out Mar 15", "Jan 11–Mar 15"] });
     // Trays with no planting-out date are still on paper.
     expect(pages.filter((p) => p.key.startsWith("rest")).flatMap((p) => p.lanes.flatMap((l) => l.tracks.flat().map((b) => b.name)))).toEqual(["Loose"]);
   });
