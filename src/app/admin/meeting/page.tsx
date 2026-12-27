@@ -50,7 +50,7 @@ export default async function MeetingDocumentsPage() {
           <Printer className="h-4 w-4" aria-hidden />
           Print the maps and planting calendar together
         </Link>
-        <p className="text-xs text-farm-muted">The two finance pages print upright and the rest print sideways, so the finance pages print on their own.</p>
+        <p className="text-xs text-farm-muted">The finance pages and crop pictures print upright and the rest print sideways, so those print on their own.</p>
         <details className="card p-4">
           <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-medium text-farm-dark">Crops left off the farm map</summary>
           {leaveOff === null ? (

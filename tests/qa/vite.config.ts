@@ -6,7 +6,7 @@ export default defineConfig({
   resolve:{alias:{
     "@/lib/supabase/client":path.resolve(process.cwd(),"tests/qa/harvest-stubs.ts"),
     "next/navigation":path.resolve(process.cwd(),"tests/qa/harvest-stubs.ts"),
-    "next/image":path.resolve(process.cwd(),"tests/qa/harvest-stubs.ts"),
+    "next/image":path.resolve(process.cwd(),"tests/qa/image.tsx"),
     "next/link":path.resolve(process.cwd(),"tests/qa/link.tsx"),
     "@":path.resolve(process.cwd(),"src"),
   }},
