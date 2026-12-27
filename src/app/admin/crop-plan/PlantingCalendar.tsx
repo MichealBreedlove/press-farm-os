@@ -11,8 +11,6 @@ import {
   buildLaneGroups,
   cornFieldRowOf,
   comingUp,
-  estimateYield,
-  expectedYield,
   feetText,
   fieldSpan,
   findRowOverflows,
@@ -28,8 +26,7 @@ import {
   packTracks,
   placeOptions,
   quadrantFill,
-  roughNumber,
-  rowShare,
+  plantingYields,
   rowUseOn,
   rowsByQuadrant,
   rowsWithRoom,
@@ -62,7 +59,6 @@ import type {
   YieldRule,
 } from "@/lib/planting-calendar";
 import type { TaskPerson } from "@/lib/tasks/people";
-import { UNIT_TYPES } from "@/lib/constants";
 import { addDaysISO, cn } from "@/lib/utils";
 import { CalendarLegend } from "./CalendarLegend";
 import { ComingUp } from "./ComingUp";
@@ -460,16 +456,8 @@ export function PlantingCalendar({
 
   /** About what each planting should bring in; the crop's own yield per foot wins where one is entered. */
   const yields = useMemo(() => {
-    const crops = new Map(items.map((i) => [i.id, i]));
-    const out = new Map<string, string>();
-    for (const p of rows) {
-      const crop = p.item_id ? crops.get(p.item_id) : undefined;
-      const entered = crop ? expectedYield(p, crop, layout) : null;
-      const guess = entered ? null : estimateYield(p, yieldRules, layout, rowShare(p, rows));
-      if (entered) out.set(p.id, `≈ ${roughNumber(entered.total)} ${UNIT_TYPES.find((u) => u.value === entered.unit)?.label ?? entered.unit}`);
-      else if (guess) out.set(p.id, yieldText(guess));
-    }
-    return out;
+    const numbers = { rules: yieldRules, crops: new Map(items.map((i) => [i.id, i])), layout, all: rows };
+    return new Map(Array.from(plantingYields(rows, numbers), ([id, texts]) => [id, texts[0]!]));
   }, [rows, items, layout, yieldRules]);
 
   // ── Timeline lanes ───────────────────────────────────────────────────

@@ -24,7 +24,7 @@ export const MEETING_DOCS: MeetingDoc[] = [
   { key: "income", title: "Income statement (P&L)", description: "The latest quarter: revenue, expenses, farmer pay and net income", href: "/admin/reports/income", paper: "portrait" },
   { key: "farm-map", title: "Farm map", description: "Overview and one page per quadrant, with what is in each row now", href: sheetHref("farm-map"), paper: "landscape" },
   { key: "planter-boxes", title: "Planter box maps", description: "PRESS back garden and Under-Study, with what is in each box now", href: sheetHref("planter-boxes"), paper: "landscape" },
-  { key: "planting-calendar", title: "Planting calendar", description: "Every row from January to December, one page per quadrant, then a table of each crop’s estimated yield by month and week", href: sheetHref("planting-calendar"), paper: "landscape" },
+  { key: "planting-calendar", title: "Planting calendar", description: "Every row from January to December, one page per quadrant, with each planting’s estimated yield, then a table of each crop’s estimated yield by month and week", href: sheetHref("planting-calendar"), paper: "landscape" },
 ];
 
 /** Adds ?print=1, which opens the print window once the page has loaded. */

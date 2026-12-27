@@ -249,9 +249,16 @@ export function roughNumber(n: number): string {
  * because the calendar draws it once in each of them.
  */
 export function yieldText(e: YieldEstimate): string {
+  return yieldTexts(e)[0]!;
+}
+
+/** The same words, longest first: all of it, then only the first amount for a place with little room. */
+export function yieldTexts(e: YieldEstimate): string[] {
   const each = Math.max(1, e.rows);
   const or = e.or ? ` or ${roughNumber(e.or.total / each)} ${e.or.what}` : "";
   const also = e.also ? ` + ${roughNumber(e.also.total / each)} ${e.also.what}` : "";
   const from = e.showPlants && e.plants ? ` from ${roughNumber(e.plants / each)} plants` : "";
-  return `≈ ${roughNumber(e.total / each)} ${e.what}${or}${also}${from}${e.yearly ? " a year" : ""}${each > 1 ? ` a row × ${each} rows` : ""}`;
+  const main = `≈ ${roughNumber(e.total / each)} ${e.what}`;
+  const a = `${e.yearly ? " a year" : ""}${each > 1 ? " a row" : ""}`;
+  return Array.from(new Set([`${main}${or}${also}${from}${a}${each > 1 ? ` × ${each} rows` : ""}`, `${main}${or}${also}${a}`, `${main}${a}`]));
 }

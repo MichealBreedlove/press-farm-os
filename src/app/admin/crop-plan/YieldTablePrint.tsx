@@ -1,4 +1,4 @@
-import { yieldCell, yieldTableNotes, type YieldTable } from "@/lib/planting-calendar";
+import { YIELD_WARNING, yieldCell, yieldTableNotes, type YieldTable } from "@/lib/planting-calendar";
 import { cn } from "@/lib/utils";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -13,6 +13,7 @@ export function YieldTablePrint({ table, year, filtered }: { table: YieldTable; 
         Estimated yield {year}
         {filtered ? " (filtered)" : ""}
       </h2>
+      <p className="pb-2 text-[10px] font-semibold">{YIELD_WARNING}</p>
       <table className="w-full border-collapse">
         <thead>
           <tr className="border-b border-farm-dark">

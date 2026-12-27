@@ -4,6 +4,7 @@
  */
 import {
   buildLaneGroups,
+  cornFieldRowOf,
   hasKnownEnd,
   hasTrayStage,
   packTracks,
@@ -16,6 +17,7 @@ import {
   type PlantingRow,
   type StageKey,
 } from "@/lib/planting-calendar";
+import { CORN_FIELD } from "@/lib/tasks/location";
 import { mapCropName } from "./farm-map";
 
 export interface SheetBar {
@@ -32,6 +34,8 @@ export interface SheetBar {
   crop: string;
   /** The dates in words, longest form first. */
   dates: string[];
+  /** About what it should give in this row, longest form first; empty when it is not known. */
+  yields: string[];
 }
 
 export interface SheetLane {
@@ -89,7 +93,7 @@ export function dateTexts(p: PlantingRow, year: number): string[] {
 /** True when a planting has something to draw. */
 export const isDated = (p: PlantingRow) => plantingSpan(p) !== null;
 
-export function calendarPages(plantings: PlantingRow[], layout: FieldLayout, year: number): CalendarPage[] {
+export function calendarPages(plantings: PlantingRow[], layout: FieldLayout, year: number, yields: Map<string, string[]> = new Map()): CalendarPage[] {
   const win = timelineWindow(year, 1, 12);
   const live = plantings.filter((p) => p.status !== "cancelled");
   const byId = new Map(live.map((p) => [p.id, p]));
@@ -117,13 +121,16 @@ export function calendarPages(plantings: PlantingRow[], layout: FieldLayout, yea
         name: mapCropName(p),
         crop: p.crop_name,
         dates: dateTexts(p, year),
+        yields: yields.get(p.id) ?? [],
       });
     }
     for (const track of tracks) {
       track.sort((a, b) => a.left - b.left);
       track.forEach((bar, i) => (bar.room = track[i + 1]?.left ?? 1));
     }
-    return { key: l.key, label: l.label, tracks };
+    // "Corn Field 4": the full label is wider than the column, and would lose its row number.
+    const corn = cornFieldRowOf(l.key);
+    return { key: l.key, label: corn ? `${CORN_FIELD.name} ${corn}` : l.label, tracks };
   };
 
   const groups = buildLaneGroups(live, rowsByQuadrant(layout)).map((g) => ({

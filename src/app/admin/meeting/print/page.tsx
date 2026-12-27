@@ -13,7 +13,7 @@ import { parseSheetKeys, sheetHref } from "@/lib/meeting/docs";
 import { farmMap } from "@/lib/meeting/farm-map";
 import { planterMap } from "@/lib/meeting/planter-map";
 import { loadBoxesForPrint, loadPlantingsForPrint, loadYieldNumbers } from "@/lib/meeting/server";
-import { plantingLabel, plantingWhereShort, yieldTable, type PlantingRow } from "@/lib/planting-calendar";
+import { plantingLabel, plantingWhereShort, plantingYields, yieldTable, type PlantingRow } from "@/lib/planting-calendar";
 import { createClient } from "@/lib/supabase/server";
 import { todayPacific } from "@/lib/utils";
 
@@ -64,6 +64,8 @@ export default async function MeetingPrintPage({
     );
   }
   const [field, boxes, numbers] = loaded;
+  const all = field ? [...field.shown, ...field.leftOff] : [];
+  const yields = field && numbers ? plantingYields(field.shown, { ...numbers, layout: field.layout, all }) : undefined;
   const undated = docs.includes("planting-calendar") ? (field?.shown.filter((p) => !isDated(p)) ?? []) : [];
 
   return (
@@ -104,10 +106,10 @@ export default async function MeetingPrintPage({
         </div>
         {docs.includes("farm-map") && field && <FarmMapSheets map={farmMap(field.shown, field.leftOff, field.layout)} asOf={asOf} />}
         {docs.includes("planter-boxes") && boxes && <PlanterSheets map={planterMap(boxes)} asOf={asOf} />}
-        {docs.includes("planting-calendar") && field && <CalendarSheets pages={calendarPages(field.shown, field.layout, year)} year={year} asOf={asOf} />}
+        {docs.includes("planting-calendar") && field && <CalendarSheets pages={calendarPages(field.shown, field.layout, year, yields)} year={year} asOf={asOf} />}
         {field && numbers && (
           <YieldSheets
-            table={yieldTable(field.shown, { ...numbers, layout: field.layout, year, all: [...field.shown, ...field.leftOff] })}
+            table={yieldTable(field.shown, { ...numbers, layout: field.layout, year, all })}
             year={year}
             asOf={asOf}
           />

@@ -1,6 +1,10 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_FIELD_LAYOUT, type PlantingRow } from "@/lib/planting-calendar";
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CalendarSheets } from "@/components/meeting/CalendarSheets";
+import { YieldSheets } from "@/components/meeting/YieldSheets";
+import { DEFAULT_FIELD_LAYOUT, parseYieldRules, plantingYields, YIELD_WARNING, yieldTable, type PlantingRow } from "@/lib/planting-calendar";
 import { calendarPages, dateTexts, defaultYear, LANES_HEIGHT } from "@/lib/meeting/calendar-sheet";
 import { MEETING_DOCS, parseSheetKeys, printHref } from "@/lib/meeting/docs";
 import { farmMap, inGround, overviewLines } from "@/lib/meeting/farm-map";
@@ -121,6 +125,12 @@ describe("planting calendar sheets", () => {
     expect(pages.map((p) => p.lanes.length)).toEqual([12, 12, 13, 18]);
     expect(pages[0]!.lanes[0]!.tracks.flat().map((b) => b.name)).toEqual(["Peas"]);
   });
+  it("gives every Corn Field row its own numbered line", () => {
+    const pages = calendarPages([planting({ location_quadrant: 3, location_rows: "Corn Field 1-3" })], DEFAULT_FIELD_LAYOUT, 2027);
+    const corn = pages.flatMap((p) => p.lanes).filter((l) => l.label.startsWith("Corn Field"));
+    expect(corn.map((l) => [l.label, l.tracks.flat().length])).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((r) => [`Corn Field ${r}`, r <= 3 ? 1 : 0]));
+  });
+
   it("splits a crowded page without losing a planting or running off the paper", () => {
     const many = Array.from({ length: 80 }, (_, i) => planting({ crop_name: `C${i}`, location_quadrant: null, location_rows: null, location_place: "greenhouse" }));
     const pages = calendarPages(many, DEFAULT_FIELD_LAYOUT, 2027).filter((p) => p.key.startsWith("rest"));
@@ -133,6 +143,33 @@ describe("planting calendar sheets", () => {
     const [first, second] = pages[0]!.lanes[0]!.tracks[0]!;
     expect(first!.room).toBe(second!.left);
     expect(second!.room).toBe(1);
+  });
+});
+
+describe("yields on the printed calendar", () => {
+  const rules = parseYieldRules(JSON.stringify([
+    { crop: ["pea"], what: "pods", gives: "once", per: "foot", rate: [10, 5, 20], also: { what: "tendrils", gives: "once", per: "foot", rate: [2, 1, 4] } },
+  ]));
+
+  it("carries the calendar's own words, with a shorter form for a small bar", () => {
+    const peas = planting({ crop_name: "Peas", location_rows: "1-2" });
+    const other = planting({ crop_name: "Mystery", location_rows: "3" });
+    const yields = plantingYields([peas, other], { rules, crops: new Map(), layout: DEFAULT_FIELD_LAYOUT, all: [peas, other] });
+    const bars = calendarPages([peas, other], DEFAULT_FIELD_LAYOUT, 2027, yields).flatMap((p) => p.lanes.flatMap((l) => l.tracks.flat()));
+    expect(bars.map((b) => [b.name, b.yields[0], b.yields.at(-1)])).toEqual([
+      ["Peas", "≈ 250 pods + 50 tendrils a row × 2 rows", "≈ 250 pods a row"],
+      ["Peas", "≈ 250 pods + 50 tendrils a row × 2 rows", "≈ 250 pods a row"],
+      ["Mystery", undefined, undefined],
+    ]);
+  });
+
+  it("prints the warning on every calendar and yield page", () => {
+    const peas = planting({ crop_name: "Peas", harvest_start: "2027-04-01", harvest_end: "2027-04-30" });
+    const numbers = { rules, crops: new Map(), layout: DEFAULT_FIELD_LAYOUT, all: [peas] };
+    const pages = calendarPages([peas], DEFAULT_FIELD_LAYOUT, 2027, plantingYields([peas], numbers));
+    const count = (el: ReactElement) => renderToStaticMarkup(el).split(YIELD_WARNING).length - 1;
+    expect(count(createElement("div", null, CalendarSheets({ pages, year: 2027, asOf: "" })))).toBe(pages.length);
+    expect(count(createElement("div", null, YieldSheets({ table: yieldTable([peas], { ...numbers, year: 2027 }), year: 2027, asOf: "" })))).toBe(1);
   });
 });
 

@@ -1,5 +1,5 @@
 import { fitText, wrapText } from "@/lib/meeting/text";
-import { yieldCell, yieldTableNotes, type YieldTable } from "@/lib/planting-calendar";
+import { YIELD_WARNING, yieldCell, yieldTableNotes, type YieldTable } from "@/lib/planting-calendar";
 import { INK, PAGE_W, Sheet, T } from "./Sheet";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -10,10 +10,10 @@ const WHAT_X = 172;
 const YEAR_X = 290;
 const MONTH_W = 34;
 const monthX = (i: number) => YEAR_X + 8 + (i + 1) * MONTH_W;
-const HEAD_Y = 80;
-const TOP = 87;
+const HEAD_Y = 94;
+const TOP = 101;
 const LINE_H = 15;
-const LINES_PER_PAGE = 30;
+const LINES_PER_PAGE = 29;
 
 type Crop = YieldTable["crops"][number];
 
@@ -79,6 +79,7 @@ export function YieldSheets({ table, year, asOf }: { table: YieldTable; year: nu
         page={`${i + 1} of ${pages.length}`}
         footer={`Press Farm · Estimated yield ${year} · as of ${asOf}`}
       >
+        <T x={LEFT + 4} y={75} size={10.5} bold>{YIELD_WARNING}</T>
         <T x={LEFT + 4} y={HEAD_Y} size={9} bold>Crop</T>
         <T x={WHAT_X} y={HEAD_Y} size={9} bold>Counted in</T>
         <T x={YEAR_X} y={HEAD_Y} size={9} bold anchor="end">Year</T>

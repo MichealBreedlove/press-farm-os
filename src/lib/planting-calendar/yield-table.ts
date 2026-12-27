@@ -17,7 +17,7 @@ import type { GrowingDefaults } from "./growing";
 import { isBackup, type FieldLayout } from "./layout";
 import { expectedYield } from "./supply";
 import type { DateSpan, PlantingRow } from "./types";
-import { estimateYield, pickingDays, rowShare, yieldRuleFor, type YieldAmount, type YieldRule } from "./yield-estimate";
+import { estimateYield, pickingDays, roughNumber, rowShare, yieldRuleFor, yieldTexts, type YieldAmount, type YieldRule } from "./yield-estimate";
 
 export type CropYieldNumbers = Pick<GrowingDefaults, "yield_per_row_ft" | "yield_unit" | "harvest_window_days">;
 
@@ -29,6 +29,29 @@ export interface YieldTableNumbers {
   /** Every planting, printed or not: who shares a row does not depend on what is printed. */
   all: PlantingRow[];
   year: number;
+}
+
+/** Printed with every yield (Micheal, 2026-12-27). */
+export const YIELD_WARNING = "All yields are only estimates. It is nearly impossible for anyone to estimate them precisely.";
+
+/**
+ * About what each planting should give, in words, longest first, by planting
+ * id. The calendar on screen and the printed one both read it from here. The
+ * crop's own yield per foot wins where one is entered.
+ */
+export function plantingYields(plantings: PlantingRow[], { rules, crops, layout, all }: Omit<YieldTableNumbers, "year">): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const p of plantings) {
+    const crop = p.item_id ? crops.get(p.item_id) : undefined;
+    const entered = crop ? expectedYield(p, crop, layout) : null;
+    if (entered) {
+      out.set(p.id, [`≈ ${roughNumber(entered.total)} ${UNIT_TYPES.find((u) => u.value === entered.unit)?.label ?? entered.unit}`]);
+      continue;
+    }
+    const guess = estimateYield(p, rules, layout, rowShare(p, all));
+    if (guess) out.set(p.id, yieldTexts(guess));
+  }
+  return out;
 }
 
 export interface YieldLine {
@@ -164,7 +187,7 @@ export function yieldCell(n: number): string {
 /** The lines under the table that say how to read it. */
 export function yieldTableNotes(table: YieldTable): string[] {
   return [
-    "All amounts are estimates, rounded, so the months may not add up exactly to the year. Every row of a crop is added together, and each harvest is spread evenly over the days it is picked.",
+    "Amounts are rounded, so the months may not add up exactly to the year. Every row of a crop is added together, and each harvest is spread evenly over the days it is picked.",
     "“A week” is an average over the weeks the crop is being picked. “or” is picked instead of the line above; “and” comes off the same plants as well. LG = large to-go.",
     ...(table.uncounted.length > 0
       ? [`Some or all rows not counted, because the first-pick date or a yield rate is missing: ${table.uncounted.join(", ")}.`]

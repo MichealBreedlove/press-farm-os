@@ -1,4 +1,4 @@
-import { STAGE_META, STAGE_ORDER, timelineWindow, type StageKey } from "@/lib/planting-calendar";
+import { STAGE_META, STAGE_ORDER, timelineWindow, YIELD_WARNING, type StageKey } from "@/lib/planting-calendar";
 import type { CalendarPage, SheetBar } from "@/lib/meeting/calendar-sheet";
 import { fitText, textWidth } from "@/lib/meeting/text";
 import { INK, PAGE_W, Sheet, T } from "./Sheet";
@@ -6,28 +6,63 @@ import { INK, PAGE_W, Sheet, T } from "./Sheet";
 const FILL: Record<StageKey, string> = { tray: "#A9C6E3", growing: "#BFDDB4", harvest: "#F3C04B", holding: "#D6D6D6" };
 const X0 = 96;
 const WIDTH = PAGE_W - 30 - X0;
-const TOP = 104;
+const TOP = 116;
+
+/** What is written on a bar, line by line: the crop with its yield, then the dates. */
+function barWords(bar: SheetBar, room: number, h: number): { size: number; lines: { text: string; bold: boolean; size: number; after?: string }[] } {
+  const two = h >= 20;
+  const size = Math.min(8.5, two ? h * 0.42 : h * 0.62);
+  const small = Math.min(6.8, size);
+  const fits = (text: string, s = small, bold = false) => textWidth(text, s, bold) <= room;
+  const plain = fits(bar.name, 6, true) ? bar.name : bar.crop;
+  if (!two) {
+    const texts = [...bar.yields.flatMap((y) => bar.dates.map((d) => `${bar.name} · ${y} · ${d}`)), ...bar.yields.map((y) => `${bar.name} · ${y}`), ...bar.dates.map((d) => `${bar.name} · ${d}`)];
+    const name = fitText(texts.find((t) => fits(t, size, true)) ?? plain, room, size, 5, true);
+    return { size, lines: [{ ...name, bold: true }] };
+  }
+
+  const name = fitText(plain, room, size, 5, true);
+  const nameWidth = textWidth(name.text, name.size, true);
+  const dates = bar.dates.find((d) => fits(d));
+  const second = dates ? [{ text: dates, bold: false, size: small }] : [];
+  const beside = bar.yields.find((y) => nameWidth + 6 + textWidth(y, small, true) <= room);
+  if (beside) return { size, lines: [{ ...name, bold: true, after: beside }, ...second] };
+  const joined = bar.yields.flatMap((y) => bar.dates.map((d) => `${y} · ${d}`)).find((t) => fits(t));
+  if (joined) return { size, lines: [{ ...name, bold: true }, { text: joined, bold: false, size: small }] };
+
+  // A short bar: the crop, its yield and its dates each on a line, in smaller type.
+  const tiny = Math.min(6.2, (h - 3) / 3.1);
+  const own = bar.yields.find((y) => fits(y, tiny, true));
+  if (!own) return { size, lines: [{ ...name, bold: true }, ...second] };
+  const shortDates = bar.dates.find((d) => fits(d, tiny));
+  return {
+    size,
+    lines: [
+      { ...fitText(plain, room, tiny + 0.4, 5, true), bold: true },
+      { text: own, bold: true, size: tiny },
+      ...(shortDates ? [{ text: shortDates, bold: false, size: tiny }] : []),
+    ],
+  };
+}
 
 function Bar({ bar, y, h }: { bar: SheetBar; y: number; h: number }) {
   const left = X0 + bar.left * WIDTH;
   // The words may run past a short bar, up to the next one on the line.
   const room = (bar.room - bar.left) * WIDTH - 6;
-  const two = h >= 20;
-  const size = Math.min(8.5, two ? h * 0.42 : h * 0.62);
-  const small = Math.min(6.8, size);
-  const dates = bar.dates.find((d) => textWidth(d, small) <= room);
-  const oneLine = bar.dates.map((d) => `${bar.name} · ${d}`).find((t) => textWidth(t, size, true) <= room);
-  const plain = textWidth(bar.name, 6, true) <= room ? bar.name : bar.crop;
-  const name = fitText(two ? plain : (oneLine ?? plain), room, size, 5, true);
-  const twoLines = two && dates !== undefined;
+  const { size, lines } = barWords(bar, room, h);
+  const at = lines.length === 3 ? [0.33, 0.61, 0.88] : lines.length === 2 ? [0.44, 0.8] : [0.5 + (size * 0.35) / h];
   return (
     <g>
       {bar.segments.map((s) => (
         <rect key={s.stage} x={X0 + s.left * WIDTH} y={y + 1.5} width={s.width * WIDTH} height={h - 3} fill={FILL[s.stage]} fillOpacity={bar.planned ? 0.55 : 1} />
       ))}
       <rect x={left} y={y + 1.5} width={(bar.right - bar.left) * WIDTH} height={h - 3} fill="none" stroke={INK.green} strokeWidth={0.6} strokeDasharray={bar.planned ? "3 2" : undefined} />
-      <T x={left + 3} y={y + (twoLines ? h * 0.44 : h / 2 + size * 0.35)} size={name.size} bold>{name.text}</T>
-      {twoLines && <T x={left + 3} y={y + h * 0.8} size={small}>{dates}</T>}
+      {lines.map((line, i) => (
+        <text key={i} x={left + 3} y={y + h * at[i]!} fontSize={line.size} fontWeight={line.bold ? 700 : 400}>
+          {line.text}
+          {line.after && <tspan dx={6} fontSize={Math.min(6.8, size)} fill={INK.green}>{line.after}</tspan>}
+        </text>
+      ))}
     </g>
   );
 }
@@ -98,6 +133,7 @@ function Legend() {
       <rect x={columns[2]} y={62} width={18} height={9} fill="#fff" stroke={INK.green} strokeWidth={0.6} strokeDasharray="3 2" />
       <KeyText x={columns[2]! + 23} y={70} label="Pale, dashed outline" meaning="planned, not sown yet" />
       <KeyText x={columns[2]! + 23} y={82} label="est." meaning="estimated dates" />
+      <KeyText x={30} y={96} label="≈ means the yield expected from that row." meaning={YIELD_WARNING} />
     </g>
   );
 }
