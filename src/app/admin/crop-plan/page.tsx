@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
-import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, parseYieldRules, toPlantingRow } from "@/lib/planting-calendar";
+import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, parseGreenhouseRoom, parseGreenhouseRules, parseYieldRules, toPlantingRow } from "@/lib/planting-calendar";
 import { parseLeaveOff } from "@/lib/meeting/leave-off";
 import { loadLeaveOff } from "@/lib/meeting/server";
 import { loadHarvestRecords, loadOrderedLines, loadPlantingSeedLogs, loadPlantingTaskInfo, loadSeedLots } from "@/lib/planting-calendar/server";
@@ -72,7 +72,7 @@ export default async function PlantingCalendarPage() {
     // the calendar leaves the quadrant / rows fields out of what it saves.
     admin.from("plantings").select("location_place").limit(1),
     // First / last frost for the band on the timelines; defaults apply until they are saved.
-    admin.from("farm_settings").select("key, value").in("key", ["frost_first", "frost_last", "field_layout", "yield_estimates"]),
+    admin.from("farm_settings").select("key, value").in("key", ["frost_first", "frost_last", "field_layout", "yield_estimates", "greenhouse_rules", "greenhouse_room"]),
     // The tasks plantings put on the task list, and the people they can go to.
     loadPlantingTaskInfo(admin),
     listTaskPeople(admin),
@@ -180,6 +180,8 @@ export default async function PlantingCalendarPage() {
         frost={frostFromSettings(frostRes.data)}
         layout={parseFieldLayout(frostRes.data?.find((r) => r.key === "field_layout")?.value)}
         yieldRules={parseYieldRules(frostRes.data?.find((r) => r.key === "yield_estimates")?.value)}
+        greenhouseRules={parseGreenhouseRules(frostRes.data?.find((r) => r.key === "greenhouse_rules")?.value)}
+        greenhouseRoom={parseGreenhouseRoom(frostRes.data?.find((r) => r.key === "greenhouse_room")?.value)}
         locationReady={locationReady}
         leaveOff={leaveOff}
       />

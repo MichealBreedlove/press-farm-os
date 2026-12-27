@@ -142,7 +142,7 @@ export function yieldRuleFor(p: Pick<PlantingRow, "crop_name" | "variety">, rule
 }
 
 /** Feet of row, with the Corn Field's numbered rows taken as long as the rest of its quadrant's. */
-function rowFeetOf(p: PlantingRow, layout: FieldLayout): number | null {
+export function rowFeetOf(p: PlantingRow, layout: FieldLayout): number | null {
   const corn = cornFieldRows(p.location_rows);
   if (!corn || !p.location_quadrant) return plantingRowFeet(p, layout);
   const each = feetPerRow(p) ?? layout.quadrants[p.location_quadrant]?.rowFeet ?? null;

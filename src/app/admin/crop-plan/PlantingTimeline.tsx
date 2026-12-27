@@ -288,7 +288,7 @@ export function PlantingTimeline({
                                   const g = spanGeometry(seg, win)!;
                                   return (
                                     <span
-                                      key={seg.stage}
+                                      key={`${seg.stage}-${seg.start}`}
                                       aria-hidden="true"
                                       className={cn(
                                         "absolute",
