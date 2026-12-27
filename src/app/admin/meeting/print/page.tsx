@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { CalendarSheets } from "@/components/meeting/CalendarSheets";
 import { FarmMapSheets } from "@/components/meeting/FarmMapSheets";
 import { PlanterSheets } from "@/components/meeting/PlanterSheets";
+import { YieldSheets } from "@/components/meeting/YieldSheets";
 import { SheetPrintStyle } from "@/components/meeting/Sheet";
 import { AutoPrint } from "@/components/shared/AutoPrint";
 import { PrintButton } from "@/components/shared/PrintButton";
@@ -11,8 +12,8 @@ import { calendarPages, defaultYear, isDated } from "@/lib/meeting/calendar-shee
 import { parseSheetKeys, sheetHref } from "@/lib/meeting/docs";
 import { farmMap } from "@/lib/meeting/farm-map";
 import { planterMap } from "@/lib/meeting/planter-map";
-import { loadBoxesForPrint, loadPlantingsForPrint } from "@/lib/meeting/server";
-import { plantingLabel, plantingWhereShort, type PlantingRow } from "@/lib/planting-calendar";
+import { loadBoxesForPrint, loadPlantingsForPrint, loadYieldNumbers } from "@/lib/meeting/server";
+import { plantingLabel, plantingWhereShort, yieldTable, type PlantingRow } from "@/lib/planting-calendar";
 import { createClient } from "@/lib/supabase/server";
 import { todayPacific } from "@/lib/utils";
 
@@ -48,6 +49,7 @@ export default async function MeetingPrintPage({
   const loaded = await Promise.all([
     showsPlantings ? loadPlantingsForPrint() : null,
     docs.includes("planter-boxes") ? loadBoxesForPrint() : null,
+    docs.includes("planting-calendar") ? loadYieldNumbers() : null,
   ]).catch((err) => {
     console.error("[meeting/print]", err);
     return null;
@@ -61,7 +63,7 @@ export default async function MeetingPrintPage({
       </main>
     );
   }
-  const [field, boxes] = loaded;
+  const [field, boxes, numbers] = loaded;
   const undated = docs.includes("planting-calendar") ? (field?.shown.filter((p) => !isDated(p)) ?? []) : [];
 
   return (
@@ -103,6 +105,13 @@ export default async function MeetingPrintPage({
         {docs.includes("farm-map") && field && <FarmMapSheets map={farmMap(field.shown, field.leftOff, field.layout)} asOf={asOf} />}
         {docs.includes("planter-boxes") && boxes && <PlanterSheets map={planterMap(boxes)} asOf={asOf} />}
         {docs.includes("planting-calendar") && field && <CalendarSheets pages={calendarPages(field.shown, field.layout, year)} year={year} asOf={asOf} />}
+        {field && numbers && (
+          <YieldSheets
+            table={yieldTable(field.shown, { ...numbers, layout: field.layout, year, all: [...field.shown, ...field.leftOff] })}
+            year={year}
+            asOf={asOf}
+          />
+        )}
       </div>
       {/* This page has its own way back, so the one AutoPrint offers is not shown. */}
       <div className="hidden"><AutoPrint /></div>

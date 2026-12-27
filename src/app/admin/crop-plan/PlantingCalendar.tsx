@@ -736,7 +736,7 @@ export function PlantingCalendar({
       )}
 
       {view === "crops" && asTable && (
-        <PlantingList plantings={shown} todayIso={todayIso} yields={yields} filtered={filtering} leaveOff={leaveOff} onOpen={openEdit} onMoved={upsert} />
+        <PlantingList plantings={shown} todayIso={todayIso} yields={yields} filtered={filtering} leaveOff={leaveOff} onOpen={openEdit} onMoved={upsert} yieldNumbers={{ rules: yieldRules, crops: new Map(items.map((i) => [i.id, i])), layout, all: rows }} />
       )}
 
       {(view === "rows" || (view === "crops" && !asTable)) && (

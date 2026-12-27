@@ -55,6 +55,8 @@ export interface YieldRule extends YieldRate {
   or?: YieldRate;
   /** Something else picked off the same plants. */
   also?: YieldRate;
+  /** How a yearly crop's year falls over the months, "1" to "12" to a weight; months left out give nothing. */
+  months?: Record<string, number>;
   /** Where the rate comes from, in plain words. */
   basis?: string;
 }
@@ -99,6 +101,11 @@ function isRate(v: unknown): v is YieldRate {
   );
 }
 
+function isMonths(v: unknown): v is Record<string, number> {
+  const list = v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v) : [];
+  return list.length > 0 && list.every(([m, n]) => /^([1-9]|1[0-2])$/.test(m) && isNumber(n) && n > 0);
+}
+
 /** The saved rules; a rule that does not read is dropped, and nothing saved means no estimates. */
 export function parseYieldRules(value: string | null | undefined): YieldRule[] {
   if (!value) return [];
@@ -113,6 +120,7 @@ export function parseYieldRules(value: string | null | undefined): YieldRule[] {
         (rule.variety === undefined || isWords(rule.variety)) &&
         (rule.or === undefined || isRate(rule.or)) &&
         (rule.also === undefined || isRate(rule.also)) &&
+        (rule.months === undefined || isMonths(rule.months)) &&
         [rule.plantsPerFoot, rule.maxWeeks, rule.firstPickDays].every((n) => n === undefined || (isNumber(n) && n > 0))
       );
     });
@@ -141,7 +149,7 @@ function rowFeetOf(p: PlantingRow, layout: FieldLayout): number | null {
 }
 
 /** The days it is picked: its own dates, or a first pick worked out from when it went in the ground. */
-function pickingDays(p: PlantingRow, rule: YieldRule): DateSpan | null {
+export function pickingDays(p: PlantingRow, rule: YieldRule): DateSpan | null {
   const known = harvestWindow(p);
   if (known) return known;
   const start = fieldSpan(p)?.start;

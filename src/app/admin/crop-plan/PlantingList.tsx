@@ -13,18 +13,23 @@ import {
   plantingsCsv,
   shiftPlanting,
   sortPlantings,
+  yieldTable,
 } from "@/lib/planting-calendar";
-import type { PlantingRow, PlantingSort, PlantingStatus, PlantingTaskInfo } from "@/lib/planting-calendar";
+import type { PlantingRow, PlantingSort, PlantingStatus, PlantingTaskInfo, YieldTableNumbers } from "@/lib/planting-calendar";
+import { defaultYear } from "@/lib/meeting/calendar-sheet";
 import { isLeftOff } from "@/lib/meeting/leave-off";
 import { cn } from "@/lib/utils";
 import { plantingDateLine, relativeDays, shortDate } from "./format";
 import type { SaveResult } from "./types";
+import { YieldTablePrint } from "./YieldTablePrint";
 
 interface Props {
   plantings: PlantingRow[];
   todayIso: string;
   /** About what each planting should bring in, by planting id. */
   yields: Map<string, string>;
+  /** What the yield table printed after the list is worked out from. */
+  yieldNumbers: Omit<YieldTableNumbers, "year">;
   /** True when a search or filter is narrowing the list. */
   filtered: boolean;
   /** Words of crops kept off printouts, as on Meeting Documents; null when unreadable, and then nothing prints. */
@@ -47,7 +52,7 @@ function statusOf(p: PlantingRow): PlantingStatus {
  * take it away as CSV or on paper. Reads the same filtered plantings as the
  * other views.
  */
-export function PlantingList({ plantings, todayIso, yields, filtered, leaveOff, onOpen, onMoved }: Props) {
+export function PlantingList({ plantings, todayIso, yields, yieldNumbers, filtered, leaveOff, onOpen, onMoved }: Props) {
   const [sort, setSort] = useState<PlantingSort>("sow");
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -63,6 +68,8 @@ export function PlantingList({ plantings, todayIso, yields, filtered, leaveOff, 
     [sorted, leaveOff],
   );
   const printed = sorted.length - offPaper.size;
+  const year = defaultYear(todayIso);
+  const table = yieldTable(sorted.filter((p) => !offPaper.has(p.id)), { ...yieldNumbers, year });
   // A ticked planting that a filter has since hidden stays out of the move.
   const ticked = useMemo(() => sorted.filter((p) => selected.has(p.id)), [sorted, selected]);
 
@@ -287,6 +294,7 @@ export function PlantingList({ plantings, todayIso, yields, filtered, leaveOff, 
           })}
         </ul>
       )}
+      <YieldTablePrint table={table} year={year} filtered={filtered} />
     </section>
   );
 }

@@ -11,6 +11,7 @@ export * from "./copy";
 export * from "./growing";
 export * from "./supply";
 export * from "./yield-estimate";
+export * from "./yield-table";
 export * from "./rotation";
 export * from "./seed-order";
 export * from "./harvest-record";

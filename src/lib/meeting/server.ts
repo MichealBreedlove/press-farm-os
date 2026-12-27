@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { parseFieldLayout, toPlantingRow, type FieldLayout, type PlantingRow } from "@/lib/planting-calendar";
+import { parseFieldLayout, parseYieldRules, toPlantingRow, type CropYieldNumbers, type FieldLayout, type PlantingRow, type YieldRule } from "@/lib/planting-calendar";
 import { parseLeaveOff, splitLeftOff } from "./leave-off";
 import type { BoxRecord } from "./planter-map";
 
@@ -37,4 +37,19 @@ export async function loadBoxesForPrint(): Promise<BoxRecord[]> {
     ...box,
     plantings: planter_box_plantings.filter((p) => p.status === "active"),
   }));
+}
+
+/** What the yield table is worked out from: the saved rates, and the yield per foot of any crop that has its own. */
+export async function loadYieldNumbers(): Promise<{ rules: YieldRule[]; crops: Map<string, CropYieldNumbers> }> {
+  const admin = createAdminClient();
+  const [rules, items] = await Promise.all([
+    admin.from("farm_settings").select("value").eq("key", "yield_estimates").maybeSingle(),
+    admin.from("items").select("id, yield_per_row_ft, yield_unit, harvest_window_days").not("yield_per_row_ft", "is", null).limit(1000),
+  ]);
+  if (rules.error) throw new Error(`Could not read the yield estimates: ${rules.error.message}`);
+  if (items.error) throw new Error(`Could not read the crops' own yields: ${items.error.message}`);
+  return {
+    rules: parseYieldRules(rules.data?.value),
+    crops: new Map(items.data.map((i) => [i.id, { ...i, yield_per_row_ft: Number(i.yield_per_row_ft) }])),
+  };
 }
