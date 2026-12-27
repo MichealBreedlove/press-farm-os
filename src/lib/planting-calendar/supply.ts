@@ -22,7 +22,7 @@
 import { addDaysISO } from "@/lib/utils";
 import { diffDays, harvestWindow, parseRows } from "./compute";
 import type { GrowingDefaults } from "./growing";
-import { feetPerRow, type FieldLayout } from "./layout";
+import { feetPerRow, type FieldLayout, isBackup } from "./layout";
 import type { DateSpan, PlantingRow } from "./types";
 
 const positive = (n: number | null | undefined): number | null => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null);
@@ -177,7 +177,7 @@ export function weeklySupply(
   const byCrop = new Map<string, CropSupply>();
   const unknown: SupplyPlan["unknown"] = [];
   for (const p of plantings) {
-    if (p.status === "cancelled") continue;
+    if (p.status === "cancelled" || isBackup(p)) continue;
     const window = harvestWindow(p);
     if (!window || window.end < range.start || window.start > range.end) continue;
     const label = p.variety ? `${p.crop_name} · ${p.variety}` : p.crop_name;

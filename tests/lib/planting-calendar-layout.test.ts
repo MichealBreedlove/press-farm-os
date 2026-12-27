@@ -107,6 +107,16 @@ describe("feetPerRow", () => {
   });
 });
 
+describe("backup crops", () => {
+  it("share the row of the crop they stand in for without filling it twice", () => {
+    const list = [planting({ id: "basil", crop_name: "Thai Basil (maybe)" }), planting({ id: "shiso", crop_name: "Shiso (backup if no Thai Basil)" })];
+    const groups = groupsFor(list);
+    expect(groups.find((g) => g.key === "q1")!.lanes[3]!.plantingIds).toEqual(["basil", "shiso"]);
+    expect(findRowOverflows(list, groups, LAYOUT)).toEqual([]);
+    expect(rowUseOn(list, groups, LAYOUT, "2026-12-01")["q1:r4"]).toEqual({ used: 25, rowFeet: 25 });
+  });
+});
+
 describe("rowUseOn", () => {
   it("adds up the feet in a row on a day", () => {
     const a = planting({ id: "a", bed_feet: 5 });

@@ -105,6 +105,11 @@ export function feetPerRow(p: Pick<PlantingRow, "bed_feet" | "quantity" | "quant
   return null;
 }
 
+/** "Shiso (backup if no Siam Queen)": a stand-in for the crop above it. Only one of the two gets planted, so it takes no room of its own. */
+export function isBackup(p: Pick<PlantingRow, "crop_name">): boolean {
+  return /\(backup\b/i.test(p.crop_name);
+}
+
 /**
  * Feet of one row in use on one day. A planting with no feet entered takes
  * the whole row — but several sowings of the SAME crop with no feet count
@@ -116,6 +121,7 @@ function usedOn(list: PlantingRow[], date: string, rowFeet: number | null): numb
   let used = 0;
   const wholeRowCrops = new Set<string>();
   for (const p of list) {
+    if (isBackup(p)) continue;
     const span = fieldSpan(p);
     if (!span || span.start > date || date > span.end) continue;
     const ft = rowFeet === null ? null : feetPerRow(p);
