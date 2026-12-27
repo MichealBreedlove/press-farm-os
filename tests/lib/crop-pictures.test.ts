@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanCropPicks, cropPages, HEADING_ROOM, PAGE_ROOM, parseCropPicks, parseCropPictures, SHEET_SIZES, type CropPicture } from "@/lib/meeting/crop-pictures";
+import { cleanCropPicks, cropPages, HEADING_ROOM, isLinkedPhoto, isSheetPhoto, PAGE_ROOM, parseCropPicks, parseCropPictures, SHEET_SIZES, type CropPicture } from "@/lib/meeting/crop-pictures";
 
 const PHOTO = "/assets/pressfarm/items/a.jpg";
 const crop = (id: string, over: Partial<CropPicture> = {}): CropPicture => ({ id, name: id, part: "Flowers", group: "Flowers", photo: PHOTO, ...over });
@@ -13,6 +13,13 @@ describe("parseCropPictures", () => {
     expect(list.map((c) => c.id)).toEqual(["a", "c", "d"]);
     expect(list[1].photo).toBeNull();
     expect(list[2]).toMatchObject({ ask: true, close: "Not this variety" });
+  });
+  it("keeps a linked photo, which the page itself can't add", () => {
+    const linked = "https://blogger.googleusercontent.com/img/b/x/s1000/a.JPG";
+    expect(parseCropPictures(JSON.stringify([crop("a", { photo: linked })]))[0].photo).toBe(linked);
+    expect(isLinkedPhoto(PHOTO)).toBe(false);
+    expect(isLinkedPhoto("https://i0.wp.com/evil.example/a.jpg")).toBe(false);
+    expect(isSheetPhoto(linked)).toBe(false);
   });
   it("throws on a damaged list instead of showing an empty one", () => {
     expect(() => parseCropPictures("{oops")).toThrow();

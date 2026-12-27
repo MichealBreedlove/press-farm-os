@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { Camera, Check, Loader2, Printer } from "lucide-react";
-import { cropPages, groupCrops, SHEET_SIZES, type CropPicks, type CropPicture, type SheetSize } from "@/lib/meeting/crop-pictures";
+import { cropPages, groupCrops, isLinkedPhoto, SHEET_SIZES, type CropPicks, type CropPicture, type SheetSize } from "@/lib/meeting/crop-pictures";
 import { uploadNotePhoto } from "@/lib/photo-upload";
 
 async function post(body: unknown, keepalive = false): Promise<void> {
@@ -215,7 +215,7 @@ function CropCard({ crop, ticked, onTick, onNo, onPhoto }: { crop: CropPicture; 
         <input type="checkbox" className="sr-only" checked={ticked} onChange={(e) => onTick(e.target.checked)} />
         <span className="relative block aspect-[4/3] bg-farm-cream">
           {crop.photo ? (
-            <Image src={crop.photo} alt="" fill sizes="(max-width: 640px) 50vw, 256px" className={`object-cover ${ticked ? "" : "opacity-60"}`} />
+            <Image src={crop.photo} alt="" unoptimized={isLinkedPhoto(crop.photo)} referrerPolicy="no-referrer" fill sizes="(max-width: 640px) 50vw, 256px" className={`object-cover ${ticked ? "" : "opacity-60"}`} />
           ) : (
             <span className="flex h-full items-center justify-center text-sm text-farm-muted">No picture yet</span>
           )}
@@ -272,7 +272,7 @@ function CropPaper({ innerRef, pages, size }: { innerRef: React.RefObject<HTMLDi
                   <div key={c.id} className="overflow-hidden" style={{ paddingTop: "0.08in" }}>
                     <div className="relative overflow-hidden border border-black/30" style={{ height: `${photo}in` }}>
                       {c.photo
-                        ? <Image src={c.photo} alt="" width={640} height={480} loading="eager" className="h-full w-full object-cover" />
+                        ? <Image src={c.photo} alt="" unoptimized={isLinkedPhoto(c.photo)} referrerPolicy="no-referrer" width={640} height={480} loading="eager" className="h-full w-full object-cover" />
                         : <div className="flex h-full items-center justify-center" style={{ fontSize: "9pt" }}>No picture yet</div>}
                     </div>
                     <div className="truncate font-bold" style={{ fontSize: "10.5pt", lineHeight: 1.25 }}>{c.name}</div>

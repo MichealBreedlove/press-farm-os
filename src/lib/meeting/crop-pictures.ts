@@ -39,6 +39,17 @@ export function isSheetPhoto(url: unknown): url is string {
   return typeof url === "string" && !url.includes("..") && PHOTO_PREFIXES.some((p) => url.startsWith(p));
 }
 
+/**
+ * Photos shown from the site that owns them, for in-house printing only: this
+ * site keeps no copy, so none can sit at a public address here. They are put
+ * on the list by hand, never through the page, and must skip next/image's
+ * optimizer, which would serve a copy to anyone.
+ */
+const LINKED_PREFIXES = ["https://i0.wp.com/marylandgrows.umd.edu/", "https://blogger.googleusercontent.com/img/"];
+export function isLinkedPhoto(url: unknown): url is string {
+  return typeof url === "string" && !url.includes("..") && LINKED_PREFIXES.some((p) => url.startsWith(p));
+}
+
 /** Throws on a value that is not a list, so a damaged list is never shown as an empty one. */
 export function parseCropPictures(value: string | null | undefined): CropPicture[] {
   if (!value) return [];
@@ -55,7 +66,7 @@ export function parseCropPictures(value: string | null | undefined): CropPicture
       name,
       part: text(r.part, 80),
       group: text(r.group, 60) || "Other",
-      photo: isSheetPhoto(r.photo) ? r.photo : null,
+      photo: isSheetPhoto(r.photo) || isLinkedPhoto(r.photo) ? r.photo : null,
       ...(text(r.credit, 160) ? { credit: text(r.credit, 160) } : {}),
       ...(text(r.close, 120) ? { close: text(r.close, 120) } : {}),
       ...(r.ask === true ? { ask: true } : {}),
