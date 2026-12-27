@@ -86,7 +86,7 @@ function Overview({ map }: { map: MapQuadrant[] }) {
   );
 }
 
-function QuadrantTable({ q }: { q: MapQuadrant }) {
+function QuadrantTable({ q, heading }: { q: MapQuadrant; heading: string }) {
   const x = 130;
   const w = PAGE_W - 2 * x;
   const top = 80;
@@ -112,20 +112,20 @@ function QuadrantTable({ q }: { q: MapQuadrant }) {
       <T x={x} y={top - 6} size={8} fill={INK.grey}>{front ? "▲ toward Quadrants 3 / 4 (back)" : "▲ back of the farm"}</T>
       <rect x={x} y={top} width={w} height={h} fill={INK.green} />
       <T x={x + 8} y={text(0)} size={size} bold fill="#fff">Row</T>
-      <T x={x + 68} y={text(0)} size={size} bold fill="#fff">What’s in the ground now</T>
+      <T x={x + 68} y={text(0)} size={size} bold fill="#fff">{heading}</T>
       {rows}
       <T x={x} y={y(q.lines.length + 1) + 12} size={8} fill={INK.grey}>{front ? "▼ toward the entrance" : "▼ toward Quadrants 1 / 2 and the entrance"}</T>
     </>
   );
 }
 
-/** The farm map: an overview, then one page per quadrant. */
-export function FarmMapSheets({ map, asOf }: { map: MapQuadrant[]; asOf: string }) {
+/** The farm map: an overview, then one page per quadrant. `planFor` is the day a map of the plan shows ("Jul 20, 2027"). */
+export function FarmMapSheets({ map, asOf, planFor }: { map: MapQuadrant[]; asOf: string; planFor?: string }) {
   const pages = map.length + 1;
   const footer = `Press Farm · 22 Tallent Lane, Yountville · Farm map · as of ${asOf}`;
   return (
     <>
-      <Sheet title="Farm map — overview" subtitle="How to find your way around the four quadrants" page={`1 of ${pages}`} footer={footer}>
+      <Sheet title={planFor ? `Farm map — plan for ${planFor}` : "Farm map — overview"} subtitle="How to find your way around the four quadrants" page={`1 of ${pages}`} footer={footer}>
         <Overview map={map} />
       </Sheet>
       {map.map((q, i) => {
@@ -134,12 +134,12 @@ export function FarmMapSheets({ map, asOf }: { map: MapQuadrant[]; asOf: string 
         return (
           <Sheet
             key={q.quadrant}
-            title={`Quadrant ${q.quadrant}${at ? ` — ${at.where.split(" · ")[0]}` : ""}`}
+            title={`Quadrant ${q.quadrant}${at ? ` — ${at.where.split(" · ")[0]}` : ""}${planFor ? ` · ${planFor}` : ""}`}
             subtitle={facts.filter(Boolean).join(" · ")}
             page={`${i + 2} of ${pages}`}
             footer={footer}
           >
-            <QuadrantTable q={q} />
+            <QuadrantTable q={q} heading={planFor ? `Planned to be in the ground on ${planFor}` : "What’s in the ground now"} />
           </Sheet>
         );
       })}

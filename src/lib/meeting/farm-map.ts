@@ -1,8 +1,8 @@
 /**
- * The printed farm map: what is in each row today, with the permanent
+ * The printed farm map: what is in each row today, or on a day ahead by the plan, with the permanent
  * landmarks between rows. Pure; tested in tests/lib/meeting-docs.test.ts.
  */
-import { buildLaneGroups, cornFieldRowOf, parseRowLaneKey, rowsByQuadrant, type FieldLayout, type PlantingRow } from "@/lib/planting-calendar";
+import { buildLaneGroups, cornFieldRowOf, fieldSpan, parseRowLaneKey, rowsByQuadrant, type FieldLayout, type PlantingRow } from "@/lib/planting-calendar";
 
 /** Trees and trellises that sit between two rows; `above` = on the far side of that row from the entrance. */
 interface Landmark {
@@ -43,6 +43,18 @@ export function inGround(p: PlantingRow): boolean {
   return p.status === "planted" && !p.transplant_date;
 }
 
+/** In the ground on a day, going by the dates on the calendar, planned plantings included. */
+export function inGroundOn(p: PlantingRow, day: string): boolean {
+  const span = fieldSpan(p);
+  return !!span && span.start <= day && day <= span.end;
+}
+
+/** The day the summer map shows: July 20, this year until it has passed. */
+export function summerDay(today: string): string {
+  const year = Number(today.slice(0, 4));
+  return today <= `${year}-07-20` ? `${year}-07-20` : `${year + 1}-07-20`;
+}
+
 /** "Romanetto Cauliflower", "Lettuce". */
 export function mapCropName(p: Pick<PlantingRow, "crop_name" | "variety">): string {
   const variety = p.variety?.trim();
@@ -51,11 +63,12 @@ export function mapCropName(p: Pick<PlantingRow, "crop_name" | "variety">): stri
 
 /**
  * `leftOff` are plantings kept off printouts: a row that holds one reads "Not
- * listed" instead of a false "Empty".
+ * listed" instead of a false "Empty". With `day`, the map is the plan for that
+ * day instead of what is recorded as in the ground now.
  */
-export function farmMap(plantings: PlantingRow[], leftOff: PlantingRow[], layout: FieldLayout): MapQuadrant[] {
+export function farmMap(plantings: PlantingRow[], leftOff: PlantingRow[], layout: FieldLayout, day?: string): MapQuadrant[] {
   const hidden = new Set(leftOff.map((p) => p.id));
-  const ground = [...plantings, ...leftOff].filter(inGround);
+  const ground = [...plantings, ...leftOff].filter((p) => (day ? inGroundOn(p, day) : inGround(p)));
   const byId = new Map(ground.map((p) => [p.id, p]));
   const contents = (ids: string[], empty: string) => {
     const names = ids.flatMap((id) => (hidden.has(id) ? "Not listed" : mapCropName(byId.get(id)!)));

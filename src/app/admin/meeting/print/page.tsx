@@ -10,7 +10,7 @@ import { PrintButton } from "@/components/shared/PrintButton";
 import { requireAdmin } from "@/lib/api-auth";
 import { calendarPages, defaultYear, isDated } from "@/lib/meeting/calendar-sheet";
 import { parseSheetKeys, sheetHref } from "@/lib/meeting/docs";
-import { farmMap } from "@/lib/meeting/farm-map";
+import { farmMap, summerDay } from "@/lib/meeting/farm-map";
 import { planterMap } from "@/lib/meeting/planter-map";
 import { loadBoxesForPrint, loadPlantingsForPrint, loadYieldNumbers } from "@/lib/meeting/server";
 import { plantingLabel, plantingWhereShort, plantingYields, yieldTable, type PlantingRow } from "@/lib/planting-calendar";
@@ -30,7 +30,7 @@ const nameList = (list: PlantingRow[]) =>
 export default async function MeetingPrintPage({
   searchParams,
 }: {
-  searchParams: Promise<{ doc?: string | string[]; year?: string }>;
+  searchParams: Promise<{ doc?: string | string[]; year?: string; map?: string }>;
 }) {
   const auth = await requireAdmin(await createClient());
   if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
@@ -40,7 +40,9 @@ export default async function MeetingPrintPage({
   if (docs.length === 0) redirect("/admin/meeting");
 
   const today = todayPacific();
-  const asOf = new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  const dayText = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  const asOf = dayText(today);
+  const mapDay = params.map === "summer" ? summerDay(today) : undefined;
   const thisYear = Number(today.slice(0, 4));
   const asked = Number(params.year);
   const year = Number.isInteger(asked) && asked >= 2024 && asked <= thisYear + 3 ? asked : defaultYear(today);
@@ -105,7 +107,7 @@ export default async function MeetingPrintPage({
             </p>
           )}
         </div>
-        {docs.includes("farm-map") && field && <FarmMapSheets map={farmMap(field.shown, field.leftOff, field.layout)} asOf={asOf} />}
+        {docs.includes("farm-map") && field && <FarmMapSheets map={farmMap(field.shown, field.leftOff, field.layout, mapDay)} asOf={asOf} planFor={mapDay && dayText(mapDay)} />}
         {docs.includes("planter-boxes") && boxes && <PlanterSheets map={planterMap(boxes)} asOf={asOf} />}
         {docs.includes("planting-calendar") && field && <CalendarSheets pages={calendarPages(all, field.layout, year, yields)} year={year} asOf={asOf} />}
         {field && numbers && (

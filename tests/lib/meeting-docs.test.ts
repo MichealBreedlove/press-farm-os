@@ -7,7 +7,7 @@ import { YieldSheets } from "@/components/meeting/YieldSheets";
 import { buildLaneGroups, DEFAULT_FIELD_LAYOUT, parseYieldRules, plantingYields, rowsByQuadrant, YIELD_WARNING, yieldTable, type PlantingRow } from "@/lib/planting-calendar";
 import { calendarPages, dateTexts, defaultYear, LANES_HEIGHT } from "@/lib/meeting/calendar-sheet";
 import { MEETING_DOCS, parseSheetKeys, printHref } from "@/lib/meeting/docs";
-import { farmMap, inGround, overviewLines } from "@/lib/meeting/farm-map";
+import { farmMap, inGround, overviewLines, summerDay } from "@/lib/meeting/farm-map";
 import { parseLeaveOff, splitLeftOff } from "@/lib/meeting/leave-off";
 import { boxFeet, planterMap } from "@/lib/meeting/planter-map";
 import { fitText, textWidth, wrapText } from "@/lib/meeting/text";
@@ -73,6 +73,19 @@ describe("farm map", () => {
     expect(short).toContainEqual({ rows: "10–11", text: "Bean trellis (dormant)" });
     expect(short.filter((l) => l.rows === null)).toHaveLength(4);
     expect(map[2]!.lines[0]).toMatchObject({ kind: "landmark", short: "Corn Field: Fava" });
+  });
+  it("draws the plan for a day ahead, with planned plantings named", () => {
+    const planned = { status: "planned" as const, location_rows: "4" };
+    const rows = [
+      planting({ crop_name: "Kale", location_rows: "4", termination_date: "2027-05-31" }),
+      planting({ ...planned, crop_name: "Tomato", variety: "Sun Gold", sow_date: "2027-05-10", transplant_date: "2027-06-01", termination_date: "2027-10-31" }),
+      planting({ ...planned, crop_name: "Beet", sow_date: "2027-07-11", transplant_date: "2027-08-01", termination_date: "2027-10-31" }),
+    ];
+    const row4 = (day?: string) => farmMap(rows, [], DEFAULT_FIELD_LAYOUT, day)[0]!.lines.find((l) => l.kind === "row" && l.row === 4);
+    expect(row4()).toMatchObject({ text: "Kale" });
+    expect(row4("2027-07-20")).toMatchObject({ text: "Sun Gold Tomato" });
+    expect(summerDay("2026-12-27")).toBe("2027-07-20");
+    expect(summerDay("2027-07-20")).toBe("2027-07-20");
   });
   it("prints the Corn Field's rows on one line", () => {
     const fava = planting({ crop_name: "Fava", location_quadrant: 3, location_rows: "Corn Field 1-3" });
