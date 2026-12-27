@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   applyMilestone,
   buildLaneGroups,
+  cornFieldRowOf,
   comingUp,
   dayFraction,
   deriveDates,
@@ -268,6 +269,17 @@ describe("rows and lanes", () => {
     ]);
     const q2 = groups.find((g) => g.key === "q2")!;
     expect(q2.lanes.slice(0, 7).map((l) => l.plantingIds.length)).toEqual([1, 1, 1, 1, 1, 1, 0]);
+  });
+
+  it("gives the Corn Field its own 8 rows once it is planned by row, apart from the quadrant's rows", () => {
+    const fava = planting({ id: "fava", location_place: "farm", location_quadrant: 3, location_rows: "Corn Field 1-3" });
+    const q3 = buildLaneGroups([fava, planting({ id: "kale", location_quadrant: 3, location_rows: "1" })]).find((g) => g.key === "q3")!;
+    const corn = q3.lanes.filter((l) => !l.isRow);
+    expect(corn.map((l) => l.label)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => `Corn Field · Row ${n}`));
+    expect(corn.map((l) => l.plantingIds)).toEqual([["fava"], ["fava"], ["fava"], [], [], [], [], []]);
+    expect(corn.map((l) => cornFieldRowOf(l.key))).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(q3.lanes[0]!.plantingIds).toEqual(["kale"]);
+    expect(plantingWhereShort(fava)).toBe("Q3 Corn Field R1-3");
   });
 
   it("buildLaneGroups adds lanes for named spots, the greenhouse and unplaced plantings", () => {

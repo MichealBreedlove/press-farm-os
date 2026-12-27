@@ -31,6 +31,14 @@ export function sanitizeLocation(raw: unknown): TaskLocation {
   return { location_place: place, location_quadrant: quadrant, location_rows: rows };
 }
 
+/** The Corn Field: ground inside Quadrant 3 with its own rows, counted from the front (8 of them; Micheal, 2026-12-27). */
+export const CORN_FIELD = { quadrant: 3, name: "Corn Field", rows: 8 } as const;
+
+/** "Corn Field 1-3" → "1-3". Null when the text is not numbered rows of the Corn Field. */
+export function cornFieldRows(text: string | null | undefined): string | null {
+  return /^\s*corn field\s*[·,]?\s*(?:rows?\s*)?(\d[\d\s,–—-]*)$/i.exec(text ?? "")?.[1]?.trim() ?? null;
+}
+
 export function hasLocation(l: Partial<TaskLocation>): boolean {
   return !!(l.location_place || l.location_quadrant || l.location_rows);
 }
@@ -38,7 +46,8 @@ export function hasLocation(l: Partial<TaskLocation>): boolean {
 /**
  * "Farm · Quadrant 3 · Rows 5-6" / "Granja · Cuadrante 3 · Hileras 5-6". Null
  * when empty. The rows box also takes a named spot with no row numbers ("Corn
- * Field") — that is shown as written, not as "Rows Corn Field".
+ * Field") — that is shown as written, not as "Rows Corn Field". The Corn
+ * Field's own rows ("Corn Field 1-3") read "Corn Field · Rows 1-3".
  */
 export function formatLocation(l: Partial<TaskLocation>, lang: "en" | "es" = "en"): string | null {
   const parts: string[] = [];
@@ -48,12 +57,11 @@ export function formatLocation(l: Partial<TaskLocation>, lang: "en" | "es" = "en
     if (!/\d/.test(l.location_rows)) {
       parts.push(l.location_rows);
     } else {
-      const single = /^\d+$/.test(l.location_rows);
-      parts.push(
-        lang === "es"
-          ? `${single ? "Hilera" : "Hileras"} ${l.location_rows}`
-          : `${single ? "Row" : "Rows"} ${l.location_rows}`,
-      );
+      const corn = cornFieldRows(l.location_rows);
+      if (corn) parts.push(CORN_FIELD.name);
+      const rows = corn ?? l.location_rows;
+      const single = /^\d+$/.test(rows);
+      parts.push(lang === "es" ? `${single ? "Hilera" : "Hileras"} ${rows}` : `${single ? "Row" : "Rows"} ${rows}`);
     }
   }
   return parts.length ? parts.join(" · ") : null;

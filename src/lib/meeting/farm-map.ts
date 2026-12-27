@@ -2,7 +2,7 @@
  * The printed farm map: what is in each row today, with the permanent
  * landmarks between rows. Pure; tested in tests/lib/meeting-docs.test.ts.
  */
-import { buildLaneGroups, parseRowLaneKey, rowsByQuadrant, type FieldLayout, type PlantingRow } from "@/lib/planting-calendar";
+import { buildLaneGroups, cornFieldRowOf, parseRowLaneKey, rowsByQuadrant, type FieldLayout, type PlantingRow } from "@/lib/planting-calendar";
 
 /** Trees and trellises that sit between two rows; `above` = on the far side of that row from the entrance. */
 interface Landmark {
@@ -71,7 +71,22 @@ export function farmMap(plantings: PlantingRow[], leftOff: PlantingRow[], layout
       return row ? [{ row, text: contents(l.plantingIds, EMPTY_ROW[l.key] ?? "Empty") }] : [];
     });
     const named = new Map((NAMED_GROUND[quadrant] ?? []).map((n) => [n.toLowerCase(), { name: n, text: "empty" }]));
-    for (const l of group.lanes.filter((x) => !x.isRow)) {
+    // The Corn Field's rows share one line: "Fava (rows 1–3) + empty (rows 4–8)".
+    const cornRows = group.lanes.flatMap((l) => {
+      const row = cornFieldRowOf(l.key);
+      return row ? [{ row, text: contents(l.plantingIds, "empty") }] : [];
+    });
+    if (cornRows.length > 0) {
+      const runs: { text: string; from: number; to: number }[] = [];
+      for (const { row, text } of cornRows) {
+        const last = runs[runs.length - 1];
+        if (last && last.text === text) last.to = row;
+        else runs.push({ text, from: row, to: row });
+      }
+      const text = runs.map((r) => `${r.text} (${r.from === r.to ? `row ${r.from}` : `rows ${r.from}–${r.to}`})`).join(" + ");
+      named.set("corn field", { name: "Corn Field", text });
+    }
+    for (const l of group.lanes.filter((x) => !x.isRow && !cornFieldRowOf(x.key))) {
       const hiddenPlace = l.plantingIds.every((id) => hidden.has(id));
       const name = hiddenPlace ? (named.get(l.label.toLowerCase())?.name ?? "Other ground") : l.label;
       named.set(l.label.toLowerCase(), { name, text: contents(l.plantingIds, "empty") });

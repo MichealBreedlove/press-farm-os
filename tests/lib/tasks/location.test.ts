@@ -31,6 +31,11 @@ describe("formatLocation", () => {
     expect(formatLocation(l)).toBe("Farm · Quadrant 3 · Corn Field");
     expect(formatLocation(l, "es")).toBe("Granja · Cuadrante 3 · Corn Field");
   });
+  it("reads the Corn Field's own rows", () => {
+    const l = { location_place: "farm" as const, location_quadrant: 3, location_rows: "Corn Field 1-3" };
+    expect(formatLocation(l)).toBe("Farm · Quadrant 3 · Corn Field · Rows 1-3");
+    expect(formatLocation({ ...l, location_rows: "Corn Field 4" }, "es")).toBe("Granja · Cuadrante 3 · Corn Field · Hilera 4");
+  });
 });
 
 import { parseLocationFromText } from "@/lib/tasks/location";

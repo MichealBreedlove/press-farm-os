@@ -9,6 +9,7 @@ import {
   activeFilterCount,
   applyMilestone,
   buildLaneGroups,
+  cornFieldRowOf,
   comingUp,
   feetText,
   fieldSpan,
@@ -439,6 +440,7 @@ export function PlantingCalendar({
         const list = lane.plantingIds.flatMap((id) => (shownIds.has(id) ? (byId.get(id) ?? []) : []));
         const { bars, trackCount } = laneBars(list, plantingLabel, todayIso, (p) => shared.has(`${lane.key}|${p.id}`));
         const rowNumber = lane.isRow ? Number(lane.key.split(":r")[1]) : null;
+        const cornRow = cornFieldRowOf(lane.key);
         const use = useToday[lane.key];
         return {
           key: lane.key,
@@ -455,8 +457,15 @@ export function PlantingCalendar({
           onLabelClick:
             quadrant && rowNumber
               ? () => openNew({ location_quadrant: quadrant, location_rows: String(rowNumber) })
-              : undefined,
-          labelHint: quadrant && rowNumber ? `Add a planting in quadrant ${quadrant}, row ${rowNumber}` : undefined,
+              : quadrant && cornRow
+                ? () => openNew({ location_quadrant: quadrant, location_rows: `Corn Field ${cornRow}` })
+                : undefined,
+          labelHint:
+            quadrant && rowNumber
+              ? `Add a planting in quadrant ${quadrant}, row ${rowNumber}`
+              : cornRow
+                ? `Add a planting in the Corn Field, row ${cornRow}`
+                : undefined,
         };
       });
       const rowCount = group.lanes.filter((l) => l.isRow).length;

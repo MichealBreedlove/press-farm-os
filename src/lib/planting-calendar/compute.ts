@@ -10,7 +10,7 @@
  */
 
 import { addDaysISO } from "@/lib/utils";
-import { formatLocation, type TaskPlace, TASK_PLACES } from "@/lib/tasks/location";
+import { CORN_FIELD, cornFieldRows, formatLocation, type TaskPlace, TASK_PLACES } from "@/lib/tasks/location";
 import type {
   DateSpan,
   Lane,
@@ -265,6 +265,8 @@ export function plantingWhereShort(
   const rows = p.location_rows?.trim();
   if (p.location_quadrant) {
     if (!rows) return `Q${p.location_quadrant}`;
+    const corn = cornFieldRows(rows);
+    if (corn) return `Q${p.location_quadrant} ${CORN_FIELD.name} R${corn.replace(/\s+/g, "")}`;
     return /\d/.test(rows) ? `Q${p.location_quadrant} R${rows.replace(/\s+/g, "")}` : `Q${p.location_quadrant} ${rows}`;
   }
   if (p.location?.trim()) return p.location.trim();
@@ -297,6 +299,13 @@ export function parseRows(text: string | null | undefined): number[] {
   return Array.from(found).sort((a, b) => a - b);
 }
 
+const CORN_ROW_KEY = `q${CORN_FIELD.quadrant}:x:${CORN_FIELD.name.toLowerCase()}:r`;
+
+/** "q3:x:corn field:r4" → 4; any other lane → null. */
+export function cornFieldRowOf(laneKey: string): number | null {
+  return laneKey.startsWith(CORN_ROW_KEY) ? Number(laneKey.slice(CORN_ROW_KEY.length)) : null;
+}
+
 /** The lanes of the row map a planting sits in. */
 export function laneKeysFor(p: PlantingRow): string[] {
   const place = placeOf(p);
@@ -304,6 +313,8 @@ export function laneKeysFor(p: PlantingRow): string[] {
   const area = p.location?.trim().toLowerCase() ?? "";
   if (p.location_quadrant) {
     if (rows.length > 0) return rows.map((r) => `q${p.location_quadrant}:r${r}`);
+    const corn = p.location_quadrant === CORN_FIELD.quadrant ? parseRows(cornFieldRows(p.location_rows)) : [];
+    if (corn.length > 0) return corn.map((r) => `${CORN_ROW_KEY}${r}`);
     return [`q${p.location_quadrant}:x:${(p.location_rows?.trim() || p.location?.trim() || "").toLowerCase()}`];
   }
   if (place === "greenhouse") return ["greenhouse"];
@@ -320,6 +331,8 @@ function laneLabelFor(key: string, p: PlantingRow): string {
   if (key === "none") return "No location yet";
   if (key === "area:") return "Farm, no row yet";
   if (key.startsWith("area:")) return p.location?.trim() || "Farm";
+  const corn = cornFieldRowOf(key);
+  if (corn) return `${CORN_FIELD.name} · Row ${corn}`;
   return p.location_rows?.trim() || p.location?.trim() || "Whole quadrant";
 }
 
@@ -337,6 +350,14 @@ export function buildLaneGroups(plantings: PlantingRow[], layout: Record<number,
       const lane = byLane.get(key) ?? { label: laneLabelFor(key, p), ids: [] };
       lane.ids.push(p.id);
       byLane.set(key, lane);
+    }
+  }
+
+  // Once the Corn Field is planned by row, all of its rows show, empty ones too.
+  if (Array.from(byLane.keys()).some((key) => cornFieldRowOf(key))) {
+    for (let r = 1; r <= CORN_FIELD.rows; r++) {
+      const key = `${CORN_ROW_KEY}${r}`;
+      if (!byLane.has(key)) byLane.set(key, { label: `${CORN_FIELD.name} · Row ${r}`, ids: [] });
     }
   }
 
@@ -358,7 +379,7 @@ export function buildLaneGroups(plantings: PlantingRow[], layout: Record<number,
     const extras = Array.from(byLane.entries())
       .filter(([key]) => key.startsWith(`q${q}:x:`))
       .map(([key, lane]) => ({ key, label: lane.label, plantingIds: lane.ids, isRow: false }))
-      .sort((a, b) => a.label.localeCompare(b.label));
+      .sort((a, b) => a.label.localeCompare(b.label, "en", { numeric: true }));
     groups.push({ key: `q${q}`, label: `Quadrant ${q}`, lanes: [...lanes, ...extras] });
   }
 

@@ -70,6 +70,13 @@ describe("farm map", () => {
     expect(short.filter((l) => l.rows === null)).toHaveLength(4);
     expect(map[2]!.lines[0]).toMatchObject({ kind: "landmark", short: "Corn Field: Fava" });
   });
+  it("prints the Corn Field's rows on one line", () => {
+    const fava = planting({ crop_name: "Fava", location_quadrant: 3, location_rows: "Corn Field 1-3" });
+    expect(farmMap([fava], [], DEFAULT_FIELD_LAYOUT)[2]!.lines[0]).toMatchObject({
+      kind: "landmark",
+      short: "Corn Field: Fava (rows 1–3) + empty (rows 4–8)",
+    });
+  });
   it("never prints the place name of a hidden planting", () => {
     const map = farmMap([], [planting({ crop_name: "Secret", location_rows: "Secret patch" })], DEFAULT_FIELD_LAYOUT);
     expect(JSON.stringify(map)).not.toMatch(/secret/i);
