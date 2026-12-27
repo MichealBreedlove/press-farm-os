@@ -64,9 +64,10 @@ export default async function MeetingPrintPage({
     );
   }
   const [field, boxes, numbers] = loaded;
+  // The calendar shows every planting, the same as the one on screen; the leave-off list is for the farm map.
   const all = field ? [...field.shown, ...field.leftOff] : [];
-  const yields = field && numbers ? plantingYields(field.shown, { ...numbers, layout: field.layout, all }) : undefined;
-  const undated = docs.includes("planting-calendar") ? (field?.shown.filter((p) => !isDated(p)) ?? []) : [];
+  const yields = field && numbers ? plantingYields(all, { ...numbers, layout: field.layout, all }) : undefined;
+  const undated = docs.includes("planting-calendar") ? all.filter((p) => !isDated(p)) : [];
 
   return (
     <main className="min-h-screen">
@@ -81,7 +82,7 @@ export default async function MeetingPrintPage({
           {docs.includes("planting-calendar") && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-farm-muted">Year</span>
-              {[thisYear, thisYear + 1].map((y) => (
+              {[thisYear, thisYear + 1, thisYear + 2].map((y) => (
                 <Link
                   key={y}
                   href={`${sheetHref(...docs)}&year=${y}`}
@@ -93,9 +94,9 @@ export default async function MeetingPrintPage({
               ))}
             </div>
           )}
-          {field && field.leftOff.length > 0 && (
+          {docs.includes("farm-map") && field && field.leftOff.length > 0 && (
             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              Left off this printout: {nameList(field.leftOff)}. Change this on the Meeting documents page.
+              Not named on the farm map: {nameList(field.leftOff)}. Change this on the Meeting documents page.
             </p>
           )}
           {undated.length > 0 && (
@@ -106,10 +107,10 @@ export default async function MeetingPrintPage({
         </div>
         {docs.includes("farm-map") && field && <FarmMapSheets map={farmMap(field.shown, field.leftOff, field.layout)} asOf={asOf} />}
         {docs.includes("planter-boxes") && boxes && <PlanterSheets map={planterMap(boxes)} asOf={asOf} />}
-        {docs.includes("planting-calendar") && field && <CalendarSheets pages={calendarPages(field.shown, field.layout, year, yields)} year={year} asOf={asOf} />}
+        {docs.includes("planting-calendar") && field && <CalendarSheets pages={calendarPages(all, field.layout, year, yields)} year={year} asOf={asOf} />}
         {field && numbers && (
           <YieldSheets
-            table={yieldTable(field.shown, { ...numbers, layout: field.layout, year, all })}
+            table={yieldTable(all, { ...numbers, layout: field.layout, year, all })}
             year={year}
             asOf={asOf}
           />

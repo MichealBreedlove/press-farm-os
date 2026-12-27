@@ -52,9 +52,9 @@ export default async function MeetingDocumentsPage() {
         </Link>
         <p className="text-xs text-farm-muted">The two finance pages print upright and the rest print sideways, so the finance pages print on their own.</p>
         <details className="card p-4">
-          <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-medium text-farm-dark">Crops left off the printouts</summary>
+          <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-medium text-farm-dark">Crops left off the farm map</summary>
           {leaveOff === null ? (
-            <p role="alert" className="text-sm text-red-700">This list could not be read. Refresh to try again. The maps and calendar will not print until it can be.</p>
+            <p role="alert" className="text-sm text-red-700">This list could not be read. Refresh to try again. The farm map and calendar will not print until it can be.</p>
           ) : (
             <LeaveOffWords initial={leaveOff} />
           )}

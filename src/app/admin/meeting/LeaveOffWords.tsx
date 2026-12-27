@@ -38,7 +38,7 @@ export function LeaveOffWords({ initial }: { initial: string }) {
       <label className="form-label" htmlFor="leave-off">Leave these crops off</label>
       <textarea id="leave-off" rows={2} value={value} onChange={(e) => setValue(e.target.value)} className="input-field" />
       <p className="text-xs text-farm-muted">
-        Separate words with commas. A minus keeps one in: “tomato, -cherry” leaves off every tomato but cherry. A planting whose crop or variety has one of them is not on the printed planting calendar, and its row reads “Not listed” on the farm map. The site itself still shows everything to you.
+        Separate words with commas. A minus keeps one in: “tomato, -cherry” leaves off every tomato but cherry. A planting whose crop or variety has one of them reads “Not listed” on the farm map, and is not in the table printed from the Planting Calendar page. The planting calendar here always shows everything. The site itself still shows everything to you.
       </p>
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
       <button type="button" onClick={save} disabled={busy || value === saved} className="btn-primary inline-flex items-center gap-2 disabled:opacity-50">

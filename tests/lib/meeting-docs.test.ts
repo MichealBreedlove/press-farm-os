@@ -4,7 +4,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CalendarSheets } from "@/components/meeting/CalendarSheets";
 import { YieldSheets } from "@/components/meeting/YieldSheets";
-import { DEFAULT_FIELD_LAYOUT, parseYieldRules, plantingYields, YIELD_WARNING, yieldTable, type PlantingRow } from "@/lib/planting-calendar";
+import { buildLaneGroups, DEFAULT_FIELD_LAYOUT, parseYieldRules, plantingYields, rowsByQuadrant, YIELD_WARNING, yieldTable, type PlantingRow } from "@/lib/planting-calendar";
 import { calendarPages, dateTexts, defaultYear, LANES_HEIGHT } from "@/lib/meeting/calendar-sheet";
 import { MEETING_DOCS, parseSheetKeys, printHref } from "@/lib/meeting/docs";
 import { farmMap, inGround, overviewLines } from "@/lib/meeting/farm-map";
@@ -129,6 +129,21 @@ describe("planting calendar sheets", () => {
     const pages = calendarPages([planting({ location_quadrant: 3, location_rows: "Corn Field 1-3" })], DEFAULT_FIELD_LAYOUT, 2027);
     const corn = pages.flatMap((p) => p.lanes).filter((l) => l.label.startsWith("Corn Field"));
     expect(corn.map((l) => [l.label, l.tracks.flat().length])).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((r) => [`Corn Field ${r}`, r <= 3 ? 1 : 0]));
+  });
+
+  it("draws the same plantings in the same rows as the calendar on screen", () => {
+    const rows = [
+      planting({ location_rows: "1-2", termination_date: "2027-05-31" }),
+      planting({ location_rows: "2", sow_date: "2027-06-01", termination_date: "2027-10-31" }),
+      planting({ location_quadrant: 3, location_rows: "Corn Field 4-8" }),
+      planting({ location_quadrant: 4, location_rows: "18", sow_date: "2026-10-01", termination_date: "2027-01-05" }),
+      planting({ location_place: "greenhouse", location_quadrant: null, location_rows: null }),
+      planting({ location_quadrant: null, location_rows: null, location: "Garlic field" }),
+    ];
+    const placed = (list: { key: string; ids: string[] }[]) => list.flatMap((l) => l.ids.map((id) => `${l.key} ${id}`)).sort();
+    const screen = buildLaneGroups(rows, rowsByQuadrant(DEFAULT_FIELD_LAYOUT)).flatMap((g) => g.lanes.map((l) => ({ key: l.key, ids: l.plantingIds })));
+    const paper = calendarPages(rows, DEFAULT_FIELD_LAYOUT, 2027).flatMap((p) => p.lanes.map((l) => ({ key: l.key, ids: l.tracks.flat().map((b) => b.id) })));
+    expect(placed(paper)).toEqual(placed(screen));
   });
 
   it("splits a crowded page without losing a planting or running off the paper", () => {
