@@ -42,7 +42,9 @@ export interface WeekTick {
 
 /**
  * The Mondays in a window. With `every` 2 only odd-numbered weeks are kept
- * (1, 3, 5 …), which is what fits under twelve months on a phone.
+ * (1, 3, 5 …), which is what fits under twelve months on a phone; with 4,
+ * every fourth (1, 5, 9 …), for eighteen. A week 53 is then left out: it would
+ * sit on top of week 1.
  */
 export function weekTicks(win: TimelineWindow, every = 1): WeekTick[] {
   const out: WeekTick[] = [];
@@ -51,6 +53,7 @@ export function weekTicks(win: TimelineWindow, every = 1): WeekTick[] {
   for (; d <= win.end; d = addDaysISO(d, 7)) {
     const week = isoWeek(d);
     if (every > 1 && week % every !== 1) continue;
+    if (every > 2 && week === 53) continue;
     out.push({ date: d, week, at: diffDays(win.start, d) / win.totalDays });
   }
   return out;

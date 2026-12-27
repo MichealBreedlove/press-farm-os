@@ -213,6 +213,12 @@ describe("week numbers", () => {
     const ticks = weekTicks(timelineWindow(2027, 1, 2), 2);
     expect(ticks.map((t) => t.week)).toEqual([1, 3, 5, 7]);
   });
+
+  it("keeps every fourth week under eighteen months, without a week 53 crowding week 1", () => {
+    const ticks = weekTicks(timelineWindow(2026, 11, 18), 4);
+    expect(ticks.slice(0, 5).map((t) => t.week)).toEqual([45, 49, 1, 5, 9]);
+    expect(ticks[ticks.length - 1]!.date <= "2028-04-30").toBe(true);
+  });
 });
 
 describe("barDateLabels", () => {

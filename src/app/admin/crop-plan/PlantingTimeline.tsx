@@ -116,8 +116,8 @@ export function PlantingTimeline({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const { drag, scrollRef, bubbleRef, press, takeClick } = useBarDrag({ window: win, labelWidth, onMove: onBarMove });
   const today = dayFraction(todayIso, win);
-  // Every week fits under six months; under twelve, every other one.
-  const weeks = useMemo(() => weekTicks(win, win.months.length > 6 ? 2 : 1), [win]);
+  // Every week fits under six months; under twelve, every other one; under eighteen, every fourth.
+  const weeks = useMemo(() => weekTicks(win, win.months.length > 12 ? 4 : win.months.length > 6 ? 2 : 1), [win]);
   const frostBands = useMemo(
     () => frostSpans(win, frost).flatMap((span) => spanGeometry(span, win) ?? []),
     [win, frost],

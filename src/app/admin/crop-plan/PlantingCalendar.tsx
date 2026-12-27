@@ -97,6 +97,11 @@ const VIEWS: { key: View; label: string }[] = [
 /** Views that no longer exist, as a phone may still remember them. */
 const OLD_VIEWS: Record<string, View> = { month: "rows", list: "crops" };
 const VIEW_STORAGE_KEY = "pf-planting-calendar-view";
+/** How many months the timelines can show at once, and how far the arrows turn each. */
+const MONTH_CHOICES = [6, 12, 18] as const;
+type MonthChoice = (typeof MONTH_CHOICES)[number];
+const MONTH_STEP: Record<MonthChoice, number> = { 6: 1, 12: 3, 18: 6 };
+const MONTHS_STORAGE_KEY = "pf-planting-calendar-months";
 const HORIZON_DAYS = 14;
 
 type SheetState =
@@ -255,7 +260,9 @@ export function PlantingCalendar({
   const todayYear = Number(todayIso.slice(0, 4));
   const todayMonth = Number(todayIso.slice(5, 7));
   const [winStart, setWinStart] = useState(() => shiftMonth(todayYear, todayMonth, -1));
-  const [winMonths, setWinMonths] = useState<6 | 12>(12);
+  const savedMonths = useBrowserPreference(MONTHS_STORAGE_KEY);
+  const [chosenMonths, setWinMonths] = useState<MonthChoice | null>(null);
+  const winMonths = chosenMonths ?? MONTH_CHOICES.find((n) => String(n) === savedMonths) ?? 12;
   const [everyRow, setEveryRow] = useState(false);
   const [sheet, setSheet] = useState<SheetState | null>(null);
   /** The last bar dragged, kept on screen so it can be fine-tuned or undone. */
@@ -267,6 +274,15 @@ export function PlantingCalendar({
     setView(next);
     try {
       window.localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+  };
+
+  const chooseMonths = (next: MonthChoice) => {
+    setWinMonths(next);
+    try {
+      window.localStorage.setItem(MONTHS_STORAGE_KEY, String(next));
     } catch {
       // ignore
     }
@@ -578,7 +594,7 @@ export function PlantingCalendar({
   }, [shown, filtering, todayIso, yields]);
 
   const windowLabel = `${win.months[0]!.label} ${win.months[0]!.year} – ${win.months[win.months.length - 1]!.label} ${win.months[win.months.length - 1]!.year}`;
-  const step = winMonths === 12 ? 3 : 1;
+  const step = MONTH_STEP[winMonths];
   const movedRow = moved ? byId.get(moved.id) : undefined;
   const movedPlanting = movedRow && plantingSpan(movedRow) ? movedRow : null;
 
@@ -746,12 +762,12 @@ export function PlantingCalendar({
           </div>
           <div className="flex items-center justify-between gap-3 px-3 py-1.5 border-b border-farm-dark/5">
             <div className="inline-flex rounded-lg border border-farm-dark/10 p-0.5" role="group" aria-label="Months shown">
-              {([6, 12] as const).map((n) => (
+              {MONTH_CHOICES.map((n) => (
                 <button
                   key={n}
                   type="button"
                   aria-pressed={winMonths === n}
-                  onClick={() => setWinMonths(n)}
+                  onClick={() => chooseMonths(n)}
                   className={cn(
                     "min-h-[32px] px-3 rounded-md text-xs font-medium",
                     winMonths === n ? "bg-farm-cream text-farm-dark" : "text-farm-muted",
