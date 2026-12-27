@@ -23,7 +23,7 @@ import { addDaysISO } from "@/lib/utils";
 import { cornFieldRows } from "@/lib/tasks/location";
 import { diffDays, fieldSpan, harvestWindow, parseRows, plantingSpan } from "./compute";
 import type { FieldLayout } from "./layout";
-import { feetPerRow, isBackup } from "./layout";
+import { feetPerRow, isBackup, lineFactor } from "./layout";
 import { plantingRowFeet } from "./supply";
 import type { DateSpan, PlantingRow } from "./types";
 
@@ -79,6 +79,8 @@ export interface YieldEstimate extends YieldAmount {
   /** Numbered rows the amount is spread over; the calendar draws the planting in each. */
   rows: number;
   feet: number | null;
+  /** Above 1 when a row is extra wide and holds more planting lines than a normal one. */
+  lineFactor: number;
   plants: number | null;
   showPlants: boolean;
   basis: string | null;
@@ -191,15 +193,17 @@ export function estimateYield(p: PlantingRow, rules: YieldRule[], layout: FieldL
 
   const wholeFeet = rowFeetOf(p, layout);
   const feet = wholeFeet === null ? null : wholeFeet / Math.max(1, share);
+  const wide = lineFactor(p);
+  const lineFeet = feet === null ? null : feet * wide;
   const counted = p.quantity_unit === "plants" && isNumber(p.quantity) && p.quantity > 0 ? p.quantity : null;
-  const plants = counted ?? (feet && rule.plantsPerFoot ? feet * rule.plantsPerFoot : null);
+  const plants = counted ?? (lineFeet && rule.plantsPerFoot ? lineFeet * rule.plantsPerFoot : null);
 
   const days = pickingDays(p, rule);
   const span = days ? (diffDays(days.start, days.end) + 1) / 7 : null;
   const weeks = span === null ? null : Math.min(span, rule.maxWeeks ?? span);
 
   const amount = (r: YieldRate): YieldAmount | null => {
-    const size = r.per === "plant" ? plants : feet;
+    const size = r.per === "plant" ? plants : lineFeet;
     const times = r.gives === "weekly" ? weeks : 1;
     if (!size || !times) return null;
     const [mid, low, high] = r.rate;
@@ -222,6 +226,7 @@ export function estimateYield(p: PlantingRow, rules: YieldRule[], layout: FieldL
     yearly: rule.gives === "yearly",
     rows: parseRows(cornFieldRows(p.location_rows) ?? p.location_rows).length,
     feet,
+    lineFactor: wide,
     plants: plants === null ? null : Math.round(plants),
     showPlants: rule.showPlants === true,
     basis: rule.basis ?? null,

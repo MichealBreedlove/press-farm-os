@@ -6,7 +6,7 @@
  */
 
 import { addDaysISO } from "@/lib/utils";
-import { fieldSpan } from "./compute";
+import { fieldSpan, parseRows } from "./compute";
 import type { DateSpan, LaneGroup, PlantingRow, TimelineWindow } from "./types";
 
 export interface QuadrantLayout {
@@ -34,6 +34,21 @@ export const DEFAULT_FIELD_LAYOUT: FieldLayout = {
     4: { rows: 18, rowFeet: 28 },
   },
 };
+
+/**
+ * Rows wider than the usual 30 inches, by lane key, and how many times a normal
+ * row's planting lines they hold. Quadrant 4 row 5 has 4 water lines where every
+ * other row has 2 (Micheal, 2026-12-27); that it holds twice the planting lines
+ * is an assumption.
+ */
+export const WIDE_ROWS: Record<string, number> = { "q4:r5": 2 };
+
+/** How many normal rows' worth of planting lines a planting's rows hold, on average: 1 unless one is a wide row. */
+export function lineFactor(p: Pick<PlantingRow, "location_quadrant" | "location_rows">): number {
+  const rows = p.location_quadrant ? parseRows(p.location_rows) : [];
+  if (rows.length === 0) return 1;
+  return rows.reduce((sum, r) => sum + (WIDE_ROWS[`q${p.location_quadrant}:r${r}`] ?? 1), 0) / rows.length;
+}
 
 const MAX_QUADRANT = 20;
 const MAX_ROWS = 60;

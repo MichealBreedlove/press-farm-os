@@ -30,6 +30,13 @@ describe("estimateYield", () => {
     expect(est({ bed_feet: 15 })?.total).toBe(300);
   });
 
+  it("gives an extra-wide row twice a normal row's planting, unless the plants are counted", () => {
+    const normal = est({ location_quadrant: 4, location_rows: "4" })!;
+    const wide = { location_quadrant: 4, location_rows: "5" };
+    expect(est(wide)).toMatchObject({ total: normal.total * 2, feet: 28, lineFactor: 2 });
+    expect(est({ ...wide, crop_name: "Cherry tomato", quantity: 10, quantity_unit: "plants" })?.total).toBe(80);
+  });
+
   it("follows the picking dates for a crop picked over and over", () => {
     const two = est({ crop_name: "Radish Flowers" });
     expect(two).toMatchObject({ total: 500, perWeek: 250, weeks: 2 });

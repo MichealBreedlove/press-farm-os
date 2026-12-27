@@ -25,7 +25,9 @@ export function YieldCard({ estimate: e }: { estimate: YieldEstimate }) {
       <p className="text-xs text-farm-muted mt-1 leading-snug">
         Estimate, not a count. {e.rows > 1 ? "All rows together could be" : "Could be"} {range(e)}
         {e.or ? `, or ${range(e.or)}` : ""}
-        {e.also ? `, and ${range(e.also)}` : ""}. Worked out from {size}.{e.basis ? ` ${e.basis}` : ""}
+        {e.also ? `, and ${range(e.also)}` : ""}. Worked out from {size}.
+        {e.lineFactor > 1 ? ` The extra-wide row is assumed to hold ${roughNumber(e.lineFactor)} times the planting lines of a normal one.` : ""}
+        {e.basis ? ` ${e.basis}` : ""}
       </p>
     </section>
   );

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { overviewLines, type MapQuadrant } from "@/lib/meeting/farm-map";
+import { WIDE_ROWS } from "@/lib/planting-calendar";
 import { fitText } from "@/lib/meeting/text";
 import { INK, PAGE_W, Sheet, T } from "./Sheet";
 
@@ -23,6 +24,12 @@ const WALKWAYS = [
   [58, 291, 562, 20],
   [58, 454, 562, 22],
 ] as const;
+
+/** ", row 5 wider" for a quadrant with an extra-wide row. */
+function wideRowText(quadrant: number): string {
+  const rows = Object.keys(WIDE_ROWS).flatMap((key) => (key.startsWith(`q${quadrant}:r`) ? [key.split(":r")[1]] : []));
+  return rows.length > 0 ? `, row ${rows.join(" and ")} wider` : "";
+}
 
 function OverviewBox({ q }: { q: MapQuadrant }) {
   const at = PLACE[q.quadrant]!;
@@ -123,7 +130,7 @@ export function FarmMapSheets({ map, asOf }: { map: MapQuadrant[]; asOf: string 
       </Sheet>
       {map.map((q, i) => {
         const at = PLACE[q.quadrant];
-        const facts = [`${q.rows} rows`, q.rowFeet && `${q.rowFeet} ft long, 30 in wide`, at?.shade, `row 1 is nearest ${q.quadrant <= 2 ? "the entrance" : `Quadrant ${q.quadrant - 2}`}`];
+        const facts = [`${q.rows} rows`, q.rowFeet && `${q.rowFeet} ft long, 30 in wide${wideRowText(q.quadrant)}`, at?.shade, `row 1 is nearest ${q.quadrant <= 2 ? "the entrance" : `Quadrant ${q.quadrant - 2}`}`];
         return (
           <Sheet
             key={q.quadrant}
