@@ -4,7 +4,7 @@ import { useCallback, useMemo } from "react";
 import { DecisionSheets, MONTHS } from "@/components/meeting/DecisionSheets";
 import { SheetPrintStyle } from "@/components/meeting/Sheet";
 import { PrintButton } from "@/components/shared/PrintButton";
-import type { Answer, Answers, DecisionCrop, DecisionGroup } from "@/lib/meeting/crop-decisions";
+import { CONTAINER_SIZES, type Answer, type Answers, type DecisionCrop, type DecisionGroup } from "@/lib/meeting/crop-decisions";
 import { YIELD_WARNING, yieldCell } from "@/lib/planting-calendar";
 import { postJson, useSavedValue } from "../useSavedValue";
 
@@ -27,6 +27,7 @@ export function CropDecisions({ groups, startAnswers, notes, year, asOf }: { gro
       <div className="print-hide mx-auto max-w-3xl px-4">
         <p className="text-sm text-farm-muted">Tap Yes or No for each crop in each season. Your answers print in the boxes; crops with no answer print with empty boxes. Nothing on the planting calendar changes.</p>
         <p className="mt-2 text-sm font-semibold text-farm-dark">{YIELD_WARNING}</p>
+        <p className="mt-1 text-sm text-farm-dark">{CONTAINER_SIZES}</p>
         <div className="sticky top-0 z-10 -mx-4 mt-2 flex flex-wrap items-center gap-3 border-b border-farm-dark/10 bg-farm-cream px-4 py-2">
           <PrintButton />
           <span className="text-sm text-farm-muted">{decided} of {ids.length} decided</span>
@@ -75,7 +76,7 @@ function CropRow({ crop, months, answer, onAnswer }: { crop: DecisionCrop; month
           ))}
         </div>
       </div>
-      {crop.lines.length === 0 && <p className="text-sm text-farm-muted">Yield not known yet</p>}
+      {crop.lines.length === 0 && <p className="text-sm text-farm-muted">No yield estimate</p>}
       {crop.lines.map((l) => (
         <div key={l.what} className="mt-1 text-sm">
           <span className="text-farm-dark">{l.what}: </span>

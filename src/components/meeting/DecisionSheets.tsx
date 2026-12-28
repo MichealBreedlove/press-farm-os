@@ -1,4 +1,4 @@
-import type { Answer, Answers, DecisionCrop, DecisionGroup } from "@/lib/meeting/crop-decisions";
+import { CONTAINER_SIZES, type Answer, type Answers, type DecisionCrop, type DecisionGroup } from "@/lib/meeting/crop-decisions";
 import { fitText, wrapText } from "@/lib/meeting/text";
 import { YIELD_WARNING, yieldCell } from "@/lib/planting-calendar";
 import { INK, PAGE_W, Sheet, T } from "./Sheet";
@@ -61,7 +61,7 @@ function Lines({ b, y, months, answer }: { b: Block; y: number; months: number; 
   return (
     <g>
       {b.name.map((n, i) => <T key={i} x={LEFT + 4} y={base(i)} size={fitText(n, NAME_W, NAME_SIZE, 6, true).size} bold>{n}</T>)}
-      {b.crop?.lines.length === 0 && <T x={WHAT_X} y={base(0)} size={9} fill={INK.grey}>not known yet</T>}
+      {b.crop?.lines.length === 0 && <T x={WHAT_X} y={base(0)} size={9} fill={INK.grey}>no estimate</T>}
       {b.crop?.lines.map((line, i) => {
         const what = fitText(line.what, WEEK_X - 46 - WHAT_X, 9, 6.5);
         return (
@@ -104,7 +104,7 @@ export function DecisionSheets({ groups, answers, notes, year, asOf }: { groups:
       <Sheet
         key={p}
         title={`Crop decisions ${year}: ${group.label}${first ? "" : ", continued"}`}
-        subtitle={span ? `Do we want it? About what each crop gives in ${span}, all its rows together` : "Do we want it? These are in the ground, but their yield cannot be estimated yet"}
+        subtitle={span ? `Do we want it? About what each crop gives in ${span}, all its rows together` : "Do we want it? These are on the planting calendar, but have no yield estimate for now"}
         page={`${p + 1} of ${pages.length}`}
         footer={`Press Farm · Crop decisions ${year} · as of ${asOf}`}
       >
@@ -120,7 +120,8 @@ export function DecisionSheets({ groups, answers, notes, year, asOf }: { groups:
         {rows}
         <line x1={LEFT} x2={RIGHT} y1={TOP} y2={TOP} stroke={INK.green} />
         <line x1={LEFT} x2={RIGHT} y1={y} y2={y} stroke={INK.green} />
-        {small.map((line, n) => <T key={n} x={LEFT} y={y + 13 + n * 10} size={8} fill={INK.grey}>{line}</T>)}
+        <T x={LEFT} y={y + 14} size={9} bold>{CONTAINER_SIZES}</T>
+        {small.map((line, n) => <T key={n} x={LEFT} y={y + 25 + n * 10} size={8} fill={INK.grey}>{line}</T>)}
       </Sheet>
     );
   });

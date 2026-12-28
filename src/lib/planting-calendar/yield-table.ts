@@ -74,6 +74,8 @@ export interface YieldTable {
   crops: { crop: string; lines: YieldLine[] }[];
   /** Crops in the rows that could not be counted, because a rate, the feet or a first-pick date is missing. */
   uncounted: string[];
+  /** Crops in the rows whose rate is switched off for now. */
+  leftOut: string[];
 }
 
 interface Sum {
@@ -113,6 +115,7 @@ export function yieldTable(plantings: PlantingRow[], numbers: YieldTableNumbers)
   const { rules, crops, layout, all, year, nameOf, withBackups } = numbers;
   const byCrop = new Map<string, { crop: string; sums: Map<string, Sum> }>();
   const uncounted = new Set<string>();
+  const leftOut = new Set<string>();
 
   for (const p of plantings) {
     if (p.status === "cancelled" || (isBackup(p) && !withBackups)) continue;
@@ -140,7 +143,10 @@ export function yieldTable(plantings: PlantingRow[], numbers: YieldTableNumbers)
     }
 
     // Left out on purpose, so it is not named as missing either.
-    if (rule?.off && !entered) continue;
+    if (rule?.off && !entered) {
+      if (p.location_rows) leftOut.add(name);
+      continue;
+    }
 
     const guess = entered || !rule ? null : estimateYield(p, rules, layout, rowShare(p, all));
     if (!guess || !rule || (!guess.yearly && !days)) {
@@ -190,6 +196,7 @@ export function yieldTable(plantings: PlantingRow[], numbers: YieldTableNumbers)
       .filter((c) => c.lines.length > 0)
       .sort((a, b) => a.crop.localeCompare(b.crop)),
     uncounted: Array.from(uncounted).sort((a, b) => a.localeCompare(b)),
+    leftOut: Array.from(leftOut).sort((a, b) => a.localeCompare(b)),
   };
 }
 

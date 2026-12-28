@@ -50,7 +50,7 @@ describe("decisionGroups", () => {
       const only = (n: number) => Array.from({ length: 12 }, (_, m) => (m === month ? n : 0));
       return { what, year: 30, months: only(30), days: only(30), week: 7 };
     };
-    const groups = decisionGroups({ crops: [{ crop: "Herb", lines: [line("quarts", 3), line("and flower heads", 6)] }], uncounted: [] });
+    const groups = decisionGroups({ crops: [{ crop: "Herb", lines: [line("quarts", 3), line("and flower heads", 6)] }], uncounted: [], leftOut: [] });
     expect(groups.map((g) => g.crops[0]!.lines.map((l) => l.what))).toEqual([["quarts"], ["flower heads"]]);
   });
 
@@ -61,6 +61,13 @@ describe("decisionGroups", () => {
     expect(last.crops.map((c) => [c.crop, c.lines.length])).toEqual([["Lavender", 1], ["Mystery", 0]]);
     expect(decisionNotes(t).at(-1)).toContain(": Radish.");
   });
+});
+
+it("still asks about a crop whose estimate is switched off", () => {
+  const rows = [row()];
+  const t = yieldTable(rows, { rules: [{ ...RULES[0]!, off: true }], crops: new Map(), layout: DEFAULT_FIELD_LAYOUT, all: rows, year: 2027 });
+  expect(t.uncounted).toEqual([]);
+  expect(decisionGroups(t).map((g) => [g.key, g.crops.map((c) => c.crop)])).toEqual([["unknown", ["Radish"]]]);
 });
 
 describe("answers", () => {

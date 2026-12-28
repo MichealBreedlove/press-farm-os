@@ -102,19 +102,23 @@ export function decisionGroups(table: YieldTable): DecisionGroup[] {
   }
 
   const counted = new Set(table.crops.map((c) => c.crop.toLowerCase()));
-  for (const crop of table.uncounted) {
+  // Still a decision, even with its estimate switched off.
+  for (const crop of [...table.uncounted, ...table.leftOut]) {
     if (!counted.has(crop.toLowerCase())) unknown.push({ id: idOf("unknown", crop), crop, lines: [] });
   }
-  if (unknown.length > 0) groups.push({ key: "unknown", label: "Yield not known yet", months: [], crops: unknown });
+  if (unknown.length > 0) groups.push({ key: "unknown", label: "No yield estimate", months: [], crops: unknown });
   return groups.filter((g) => g.crops.length > 0);
 }
+
+/** The to-go containers, by volume (Micheal, 2026-12-27). */
+export const CONTAINER_SIZES = "LG = large to-go, 32 oz by volume. SM = small to-go, 8 oz by volume.";
 
 export function decisionNotes(table: YieldTable): string[] {
   const counted = new Set(table.crops.map((c) => c.crop.toLowerCase()));
   const partly = table.uncounted.filter((c) => counted.has(c.toLowerCase()));
   return [
     `“A week” is an average over the weeks it is picked that season. “Year” is all seasons. Under ${MIN_SEASON_DAYS} days in a season, a crop is listed only in its main one.`,
-    "“or” is picked instead of the line above; “and” comes off the same plants as well. LG = large to-go, SM = small to-go.",
+    "“or” is picked instead of the line above; “and” comes off the same plants as well.",
     ...(partly.length > 0 ? [`Some rows not counted, because the first-pick date or a yield rate is missing: ${partly.join(", ")}.`] : []),
   ];
 }
