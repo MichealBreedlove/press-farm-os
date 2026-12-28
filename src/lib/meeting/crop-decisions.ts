@@ -8,7 +8,7 @@
  * Pure; tested in tests/lib/crop-decisions.test.ts.
  */
 
-import type { PlantingRow, YieldTable } from "@/lib/planting-calendar";
+import { TO_GO_SIZES, type PlantingRow, type YieldTable } from "@/lib/planting-calendar";
 
 /** farm_settings: the answers, by year. */
 export const DECISIONS_KEY = "crop_decisions";
@@ -111,7 +111,7 @@ export function decisionGroups(table: YieldTable): DecisionGroup[] {
 }
 
 /** The to-go containers, by volume (Micheal, 2026-12-27). */
-export const CONTAINER_SIZES = "LG = large to-go, 32 oz by volume. SM = small to-go, 8 oz by volume.";
+export const CONTAINER_SIZES = TO_GO_SIZES;
 
 export function decisionNotes(table: YieldTable): string[] {
   const counted = new Set(table.crops.map((c) => c.crop.toLowerCase()));

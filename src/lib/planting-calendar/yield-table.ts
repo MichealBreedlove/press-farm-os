@@ -35,6 +35,9 @@ export interface YieldTableNumbers {
   withBackups?: boolean;
 }
 
+/** The containers behind the two units, by volume (Micheal, 2026-12-27). */
+export const TO_GO_SIZES = "LG = large to-go, 32 oz by volume. SM = small to-go, 8 oz by volume.";
+
 /** Printed with every yield (Micheal, 2026-12-27). */
 export const YIELD_WARNING = "All yields are only estimates. It is nearly impossible for anyone to estimate them precisely.";
 
@@ -211,7 +214,7 @@ export function yieldCell(n: number): string {
 export function yieldTableNotes(table: YieldTable): string[] {
   return [
     "Amounts are rounded, so the months may not add up exactly to the year. Every row of a crop is added together, and each harvest is spread evenly over the days it is picked.",
-    "“A week” is an average over the weeks the crop is being picked. “or” is picked instead of the line above; “and” comes off the same plants as well. LG = large to-go.",
+    `“A week” is an average over the weeks the crop is being picked. “or” is picked instead of the line above; “and” comes off the same plants as well. ${TO_GO_SIZES}`,
     ...(table.uncounted.length > 0
       ? [`Some or all rows not counted, because the first-pick date or a yield rate is missing: ${table.uncounted.join(", ")}.`]
       : []),
