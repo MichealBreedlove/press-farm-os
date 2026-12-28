@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireTaskWorker } from "@/lib/tasks/auth";
+import { isTaskManager } from "@/lib/tasks/managers";
 import { isMicrogreenTask } from "@/lib/tasks/assign";
 import { afterTaskReopened } from "@/lib/planting-calendar/server";
 
@@ -21,8 +22,8 @@ interface RouteCtx {
  * where it landed. If you reopened because the task was completed by
  * accident, manually edit the item's anchor in /admin/items/[id].
  *
- * Admin + Farm Hand. A farm hand can only undo a COMPLETED task (their
- * "oops, wrong one" button) — cancelled / superseded tasks stay admin-only.
+ * Task managers + Farm Hand. A farm hand can only undo a COMPLETED task (their
+ * "oops, wrong one" button) — cancelled / superseded tasks are for task managers.
  *
  * Planting Calendar: undoing a planting's step puts the planting back as it
  * was, while that step is still the latest one on record. Once a later step
@@ -36,7 +37,7 @@ export async function POST(_req: Request, ctx: RouteCtx) {
 
   const admin = createAdminClient(auth.userId);
   // Microgreen tasks are the farm owner's alone — farm hands can't touch them.
-  if (auth.role !== "admin") {
+  if (!isTaskManager(auth.role)) {
     const { data: existing } = await admin
       .from("farm_tasks")
       .select("source, microgreen_crop_id, microgreen_batch_id")
@@ -60,7 +61,7 @@ export async function POST(_req: Request, ctx: RouteCtx) {
     })
     .eq("farm_id", auth.farmId)
     .eq("id", id);
-  if (auth.role !== "admin") query = query.eq("status", "completed");
+  if (!isTaskManager(auth.role)) query = query.eq("status", "completed");
   const { data, error } = await query.select("*").maybeSingle();
 
   if (error) {

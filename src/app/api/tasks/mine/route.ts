@@ -15,7 +15,7 @@ import { todayPacific } from "@/lib/utils";
 export async function POST(request: Request) {
   const auth = await requireTaskWorker();
   if (!auth.ok) return auth.res;
-  if (auth.role === "harvester") {
+  if (auth.role !== "admin" && auth.role !== "head_farmhand") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

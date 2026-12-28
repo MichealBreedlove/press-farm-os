@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireAdmin } from "@/lib/tasks/auth";
+import { requireTaskManager } from "@/lib/tasks/auth";
 import {
   listTodayTasks,
   listUpcomingTasks,
@@ -19,7 +19,7 @@ import { appendStages } from "@/lib/tasks/stage-server";
  * Default view: today. Returns plain farm_tasks rows.
  */
 export async function GET(request: Request) {
-  const auth = await requireAdmin();
+  const auth = await requireTaskManager();
   if (!auth.ok) return auth.res;
 
   const { searchParams } = new URL(request.url);
@@ -44,7 +44,7 @@ export async function GET(request: Request) {
  * POST /api/tasks/[id]/translate, which the form fires once the task exists.
  */
 export async function POST(request: Request) {
-  const auth = await requireAdmin();
+  const auth = await requireTaskManager();
   if (!auth.ok) return auth.res;
 
   let body: any;

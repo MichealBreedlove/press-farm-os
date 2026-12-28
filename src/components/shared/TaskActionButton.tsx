@@ -6,8 +6,8 @@ import { Check, RotateCcw } from "lucide-react";
 import { needsEarlyConfirmation, taskActionOutcome } from "@/lib/tasks/workday";
 
 /**
- * "Finished" / "Undo" button for a task on the read-only board, for the
- * roles allowed to finish tasks there (Head Farm Hand).
+ * "Finished" / "Undo" button for a task on the board, for the roles
+ * allowed to finish tasks there (Head Farm Hand, Receiver, Farm Liaison).
  */
 export function TaskActionButton({ taskId, action, dueDate, today, bilingual = false }: { taskId: string; action: "complete" | "reopen"; dueDate?: string; today?: string; bilingual?: boolean }) {
   const router = useRouter();

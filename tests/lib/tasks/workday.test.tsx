@@ -74,5 +74,11 @@ describe("employee workday", () => {
     expect(html).not.toContain("<button");
     const lead = renderToStaticMarkup(<TaskBoardView board={{ todo: [base], upcoming: [future], done: [] }} today={today} bilingual canComplete />);
     expect(lead).toContain("Finished / Terminada");
+    expect(lead).not.toContain("Delete");
+    const manager = renderToStaticMarkup(<TaskBoardView board={{ todo: [base], upcoming: [future], done: [] }} today={today} manageBase="/liaison/tasks" />);
+    expect(manager).toContain('href="/liaison/tasks/new"');
+    expect(manager).toContain('href="/liaison/tasks/task/edit"');
+    expect(manager).toContain("Delete");
+    expect(manager).toContain("Finished");
   });
 });

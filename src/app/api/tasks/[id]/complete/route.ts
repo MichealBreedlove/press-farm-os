@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireTaskWorker } from "@/lib/tasks/auth";
+import { isTaskManager } from "@/lib/tasks/managers";
 import { isMicrogreenTask } from "@/lib/tasks/assign";
 import { scheduleNextStage } from "@/lib/tasks/stage-server";
 import { afterTaskCompleted } from "@/lib/planting-calendar/server";
@@ -15,7 +16,7 @@ interface RouteCtx {
  * Marks task completed. If the task is a 'recurring-item' source, the
  * slide_recurring_anchor trigger advances the item's recurring_sow_anchor_date.
  *
- * Admin + Farm Hand (harvester role). A farm hand can only finish a task
+ * Task managers + Farm Hand (harvester role). A farm hand can only finish a task
  * that is still open; `completed_by` records who did it.
  *
  * Multi-step tasks: finishing a step dates the next one when it is
@@ -43,7 +44,7 @@ export async function POST(request: Request, ctx: RouteCtx) {
 
   const admin = createAdminClient(auth.userId);
   // Microgreen tasks are the farm owner's alone — farm hands can't touch them.
-  if (auth.role !== "admin") {
+  if (!isTaskManager(auth.role)) {
     const { data: existing } = await admin
       .from("farm_tasks")
       .select("source, microgreen_crop_id, microgreen_batch_id")
@@ -64,7 +65,7 @@ export async function POST(request: Request, ctx: RouteCtx) {
     })
     .eq("farm_id", auth.farmId)
     .eq("id", id);
-  if (auth.role !== "admin") query = query.eq("status", "open");
+  if (!isTaskManager(auth.role)) query = query.eq("status", "open");
   const { data, error } = await query.select("*").maybeSingle();
 
   if (error) {

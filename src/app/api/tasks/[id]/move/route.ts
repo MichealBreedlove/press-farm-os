@@ -1,15 +1,15 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireAdmin } from "@/lib/tasks/auth";
+import { requireTaskManager } from "@/lib/tasks/auth";
 import { moveStage } from "@/lib/tasks/stage-server";
 
 interface RouteCtx {
   params: Promise<{ id: string }>;
 }
 
-/** POST /api/tasks/[id]/move — { direction: "up" | "down" } within its chain. Admin only. */
+/** POST /api/tasks/[id]/move — { direction: "up" | "down" } within its chain. Task managers only. */
 export async function POST(request: Request, ctx: RouteCtx) {
-  const auth = await requireAdmin();
+  const auth = await requireTaskManager();
   if (!auth.ok) return auth.res;
   const { id } = await ctx.params;
   let body: any;

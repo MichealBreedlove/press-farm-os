@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireAdmin } from "@/lib/tasks/auth";
+import { requireTaskManager } from "@/lib/tasks/auth";
 import { detachAndRenumber } from "@/lib/tasks/stage-server";
 
 interface RouteCtx {
@@ -8,7 +8,7 @@ interface RouteCtx {
 }
 
 export async function POST(_req: Request, ctx: RouteCtx) {
-  const auth = await requireAdmin();
+  const auth = await requireTaskManager();
   if (!auth.ok) return auth.res;
   const { id } = await ctx.params;
 

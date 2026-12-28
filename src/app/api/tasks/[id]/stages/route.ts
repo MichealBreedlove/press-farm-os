@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireAdmin } from "@/lib/tasks/auth";
+import { requireTaskManager } from "@/lib/tasks/auth";
 import { sanitizeStages } from "@/lib/tasks/stages";
 import { appendStages } from "@/lib/tasks/stage-server";
 import { resolveAssignees } from "@/lib/tasks/people";
@@ -12,12 +12,12 @@ interface RouteCtx {
 
 /**
  * POST /api/tasks/[id]/stages — add one or more next steps after this
- * task's chain (a plain task becomes step 1). Admin only.
+ * task's chain (a plain task becomes step 1). Task managers only.
  *
  * Body: { stages: [{ title, description?, offset_days? | due_date? }] }
  */
 export async function POST(request: Request, ctx: RouteCtx) {
-  const auth = await requireAdmin();
+  const auth = await requireTaskManager();
   if (!auth.ok) return auth.res;
   const { id } = await ctx.params;
 

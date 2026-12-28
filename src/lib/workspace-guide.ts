@@ -28,7 +28,7 @@ const en: Record<GuideKind, Guide> = {
     title: "New to receiving? How to check a delivery",
     steps: ["Choose the delivery date and the kitchen you are checking in.", "Compare the physical delivery with the listed quantities and units. Pending means the farm has not logged the drop-off; Short means less than ordered; Extra means additional produce.", "Verify each item only once you have checked its actual quantity. Switch to All items to review or undo.", "Enter your name and choose Close out after the kitchen’s delivery has been checked."],
     warning: "Close out locks the checklist. Resolve unexpected discrepancies with the farm before signing off.",
-    links: [{href:"/receiver/archive",label:"Past deliveries"},{href:"/receiver/tasks",label:"Farm tasks (read only)"}],
+    links: [{href:"/receiver/archive",label:"Past deliveries"},{href:"/receiver/tasks",label:"Farm tasks"}],
   },
   chef: {
     title: "New to ordering? How to order",
@@ -42,8 +42,8 @@ const en: Record<GuideKind, Guide> = {
   },
   liaison: {
     title: "New to the liaison role? Start here",
-    steps: ["Use Order to place orders under Press.", "Use Production to see what the farm has delivered.", "Use Farm Tasks to see the crew’s work and upcoming tasks."],
-    warning: "Check the restaurant and delivery date before placing an order. Use the existing task and production views for coordination.",
+    steps: ["Use Order to place orders under Press.", "Use Production to see what the farm has delivered.", "Use Farm Tasks to see the crew’s work, and to add, change, finish or delete tasks."],
+    warning: "Check the restaurant and delivery date before placing an order. A task you delete disappears from everyone’s list.",
     links: [{href:"/order",label:"Order for Press"},{href:"/liaison/production",label:"Production"},{href:"/liaison/tasks",label:"Farm tasks"}],
   },
 };

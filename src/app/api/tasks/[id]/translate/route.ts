@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireTaskWorker } from "@/lib/tasks/auth";
+import { isTaskManager } from "@/lib/tasks/managers";
 import { isOwnTask } from "@/lib/tasks/own";
 import { translateAndStoreTask } from "@/lib/tasks/translate";
 
@@ -19,14 +20,14 @@ interface RouteCtx {
  * after a create or an English-text edit, so saving stays instant.
  * Best-effort: with no ANTHROPIC_API_KEY the task simply stays English.
  *
- * Admin for any task; the Head Farm Hand only for a task he added for
+ * Task managers for any task; the Head Farm Hand only for a task he added for
  * himself (POST /api/tasks/mine).
  */
 export async function POST(_req: Request, ctx: RouteCtx) {
   const auth = await requireTaskWorker();
   if (!auth.ok) return auth.res;
   const { id } = await ctx.params;
-  if (auth.role !== "admin") {
+  if (!isTaskManager(auth.role)) {
     const { data: task } = await createAdminClient()
       .from("farm_tasks")
       .select("source, assignee_ids")

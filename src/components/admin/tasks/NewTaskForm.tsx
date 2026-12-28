@@ -30,7 +30,7 @@ const TASK_TYPES: FarmTaskType[] = [
   "custom",
 ];
 
-export function NewTaskForm({ items, people }: { items: Item[]; people: TaskPerson[] }) {
+export function NewTaskForm({ items, people, basePath = "/admin/tasks" }: { items: Item[]; people: TaskPerson[]; /** The task list this form goes back to. */ basePath?: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +93,7 @@ export function NewTaskForm({ items, people }: { items: Item[]; people: TaskPers
       for (const id of ids) {
         void fetch(`/api/tasks/${id}/translate`, { method: "POST", keepalive: true }).catch(() => {});
       }
-      router.push("/admin/tasks");
+      router.push(basePath);
       router.refresh();
     });
   }
@@ -244,7 +244,7 @@ export function NewTaskForm({ items, people }: { items: Item[]; people: TaskPers
       <div className="flex justify-end gap-2 pt-2">
         <button
           type="button"
-          onClick={() => router.push("/admin/tasks")}
+          onClick={() => router.push(basePath)}
           className="px-3 py-2 min-h-[44px] text-sm rounded-md border border-pf-master-gold/30 text-farm-dark hover:bg-farm-cream"
         >
           Cancel

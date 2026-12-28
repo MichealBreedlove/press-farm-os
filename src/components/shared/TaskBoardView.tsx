@@ -1,5 +1,6 @@
 import Image from "next/image";
-import { CheckCircle2 } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, Plus } from "lucide-react";
 import type { BoardTask, TaskBoard } from "@/lib/tasks/board";
 import { TASK_TYPE_ICONS, TASK_TYPE_LABELS } from "@/lib/tasks/constants";
 import { localizeTaskDescription, localizeTaskTitle } from "@/lib/tasks/localize";
@@ -8,23 +9,24 @@ import { todayPacific, formatDeliveryDate } from "@/lib/utils";
 import { ANYONE_LABEL, summarizeWorkload } from "@/lib/tasks/assign";
 import { formatLocation } from "@/lib/tasks/location";
 import { TaskActionButton } from "./TaskActionButton";
+import { TaskManageButtons } from "./TaskManageButtons";
 import { CropUnit } from "./CrewToday";
 
 /**
- * Read-only farm task board — what needs doing, what's coming, what was
- * accomplished. Used by the Farm Liaison (/liaison/tasks) and the Receiver
+ * Farm task board — what needs doing, what's coming, what was accomplished. Used by the Farm Liaison (/liaison/tasks) and the Receiver
  * (/receiver/tasks). `bilingual` prints the Spanish the farm hands read
  * under each English line, so the receiver can translate for the crew.
  *
- * Finishing tasks happens on the Farm Hand portal (/harvest) or
- * /admin/tasks — nothing here writes.
+ * Read-only by default. `canComplete` adds Finished / Undo; `manageBase` also
+ * adds New task, Edit and Delete (the roles in src/lib/tasks/managers.ts).
  */
 export function TaskBoardView({
   board,
   today,
   bilingual = false,
   whoHasWhat = false,
-  canComplete = false,
+  canComplete: finishOnly = false,
+  manageBase,
 }: {
   board: TaskBoard;
   today: string;
@@ -33,7 +35,10 @@ export function TaskBoardView({
   whoHasWhat?: boolean;
   /** Shows Finished / Undo buttons (Head Farm Hand). Read-only without it. */
   canComplete?: boolean;
+  /** This list's address, e.g. "/liaison/tasks" — turns on New / Edit / Delete. */
+  manageBase?: string;
 }) {
+  const canComplete = finishOnly || !!manageBase;
   const workload = whoHasWhat ? summarizeWorkload(board.todo, board.upcoming) : [];
   const queues = groupWorkday(board.todo, today);
   const byDate = new Map<string, BoardTask[]>();
@@ -41,6 +46,11 @@ export function TaskBoardView({
 
   return (
     <div className="space-y-6">
+      {manageBase && (
+        <Link href={`${manageBase}/new`} className="w-full min-h-[48px] rounded-xl bg-farm-green text-white text-base font-semibold hover:bg-farm-green/90 inline-flex items-center justify-center gap-2">
+          <Plus className="w-5 h-5" aria-hidden="true" /> New task
+        </Link>
+      )}
       <nav aria-label="Task sections" className="grid grid-cols-3 gap-2 rounded-2xl bg-farm-dark p-2 text-white">
         {[
           { href: "#board-todo", count: board.todo.length, label: "Due now", es: "Pendientes" },
@@ -85,7 +95,7 @@ export function TaskBoardView({
             ].filter((group) => group.rows.length > 0).map((group) => (
               <div key={group.title}>
                 <h3 className="text-sm font-bold text-farm-dark mb-2">{group.title} · {group.rows.length}{bilingual && <span lang="es" className="block font-normal text-farm-muted">{group.es}</span>}</h3>
-                <ul className="space-y-3">{group.rows.map((t) => <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} />)}</ul>
+                <ul className="space-y-3">{group.rows.map((t) => <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} manageBase={manageBase} />)}</ul>
               </div>
             ))}
           </div>
@@ -95,7 +105,7 @@ export function TaskBoardView({
       <section aria-labelledby="board-upcoming">
         <SectionHeading id="board-upcoming" label="Coming up" count={board.upcoming.length} />
         {board.upcoming.length === 0 ? (
-          <p className="card p-4 text-sm text-farm-muted">Nothing scheduled for the next two weeks.</p>
+          <p className="card p-4 text-sm text-farm-muted">Nothing scheduled yet.</p>
         ) : (
           <div className="space-y-4">
             {Array.from(byDate.keys()).sort().map((d) => (
@@ -103,7 +113,7 @@ export function TaskBoardView({
                 <h3 className="text-sm font-semibold text-farm-dark mb-2">{formatDeliveryDate(d)}</h3>
                 <ul className="space-y-3">
                   {byDate.get(d)!.map((t) => (
-                    <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} />
+                    <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} manageBase={manageBase} />
                   ))}
                 </ul>
               </div>
@@ -119,7 +129,7 @@ export function TaskBoardView({
         ) : (
           <ul className="space-y-2">
             {board.done.map((t) => (
-              <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} done />
+              <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} manageBase={manageBase} done />
             ))}
           </ul>
         )}
@@ -142,12 +152,14 @@ function TaskRow({
   today,
   bilingual,
   canComplete,
+  manageBase,
   done = false,
 }: {
   task: BoardTask;
   today: string;
   bilingual: boolean;
   canComplete: boolean;
+  manageBase?: string;
   done?: boolean;
 }) {
   const en = { title: localizeTaskTitle(task, "en"), description: localizeTaskDescription(task, "en") };
@@ -242,6 +254,7 @@ function TaskRow({
             </ul>
           )}
           {canComplete && <TaskActionButton taskId={task.id} action={done ? "reopen" : "complete"} dueDate={task.due_date} today={today} bilingual={bilingual} />}
+          {manageBase && <TaskManageButtons taskId={task.id} title={en.title} editHref={`${manageBase}/${task.id}/edit`} canDelete={!done} bilingual={bilingual} />}
         </div>
       </div>
     </li>

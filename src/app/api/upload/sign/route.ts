@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/api-auth";
+import { requireRole } from "@/lib/api-auth";
+import { TASK_MANAGER_ROLES } from "@/lib/tasks/managers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -37,11 +38,13 @@ const MAX_FILES_PER_REQUEST = 50;
  * Returns: { signed: [{ name, path, token, sourceName }], errors: [...] }
  *
  * The client then calls supabase.storage.uploadToSignedUrl(path, token, file)
- * for each entry. Admin-only.
+ * for each entry. Admin-only, except folder "tasks" (task managers).
  */
 export async function POST(request: Request) {
   const supabase = await createClient();
-  const auth = await requireAdmin(supabase);
+  // Everyone who runs the task list may add task photos; any other folder is
+  // the farm owner's (checked once the folder is known).
+  const auth = await requireRole(supabase, [...TASK_MANAGER_ROLES]);
   if (!auth.ok) return auth.response;
 
   let body: { files: { name: string; type: string; size: number }[]; folder?: string };
@@ -62,6 +65,9 @@ export async function POST(request: Request) {
   }
 
   const folder = body.folder && ALLOWED_FOLDERS.has(body.folder) ? body.folder : FOLDER;
+  if (folder !== "tasks" && auth.role !== "admin") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const admin = createAdminClient();
   const batchTs = Date.now();

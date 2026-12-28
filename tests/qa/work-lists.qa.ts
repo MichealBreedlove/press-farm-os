@@ -96,3 +96,30 @@ test("an unchanged task leaves Anyone when its assignee joins the active roster"
   await page.getByRole("button", {name: "Sam", exact: true}).click();
   await expect(title).toBeVisible();
 });
+
+test("a task manager can add, edit and delete from the board; delete asks first", async ({page}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const deleted: string[] = [];
+  let ok = false;
+  await page.route("**/api/tasks/*", async (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    deleted.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ status: ok ? 200 : 500, json: {} });
+  });
+  await page.goto(fixture + "?manage");
+  await expect(page.getByRole("link", { name: "New task" })).toHaveAttribute("href", "/receiver/tasks/new");
+  await expect(page.getByRole("link", { name: /^Edit / }).first()).toHaveAttribute("href", "/receiver/tasks/row/edit");
+  await expect(page.getByRole("button", { name: /^Delete / })).toHaveCount(1);
+  await page.getByRole("button", { name: /^Delete / }).click();
+  expect(deleted).toEqual([]);
+  await page.getByRole("button", { name: "Keep it" }).click();
+  await page.getByRole("button", { name: /^Delete / }).click();
+  await page.getByRole("button", { name: "Yes, delete" }).click();
+  await expect(page.getByRole("alert")).toContainText("Couldn't delete");
+  ok = true;
+  await page.getByRole("button", { name: "Yes, delete" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(deleted).toEqual(["/api/tasks/row", "/api/tasks/row"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
+});

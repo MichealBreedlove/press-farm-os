@@ -36,6 +36,7 @@ export function EditTaskForm({
   people,
   ownerName,
   chain,
+  basePath = "/admin/tasks",
 }: {
   task: FarmTask;
   items: Item[];
@@ -44,6 +45,8 @@ export function EditTaskForm({
   ownerName: string | null;
   /** Every step of this task's chain (just this task when it has none). */
   chain: ChainStep[];
+  /** The task list this form goes back to. */
+  basePath?: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -145,7 +148,7 @@ export function EditTaskForm({
       if (!spanishEdited && (englishChanged || !task.title_es)) {
         void fetch(`/api/tasks/${task.id}/translate`, { method: "POST", keepalive: true }).catch(() => {});
       }
-      router.push("/admin/tasks");
+      router.push(basePath);
       router.refresh();
     });
   }
@@ -158,7 +161,7 @@ export function EditTaskForm({
         setError("Reopen failed");
         return;
       }
-      router.push("/admin/tasks");
+      router.push(basePath);
       router.refresh();
     });
   }
@@ -168,11 +171,13 @@ export function EditTaskForm({
     setError(null);
     startTransition(async () => {
       await fetch(`/api/tasks/${task.id}`, { method: "DELETE" });
-      router.push("/admin/tasks");
+      router.push(basePath);
       router.refresh();
     });
   }
 
+  // Only the farm owner can open the Planting Calendar.
+  const ownList = basePath === "/admin/tasks";
   const isClosed =
     task.status === "completed" ||
     task.status === "superseded" ||
@@ -198,8 +203,8 @@ export function EditTaskForm({
       {task.planting_id && (
         <div className="rounded-md border border-farm-green/20 bg-farm-green/[0.04] px-3 py-2 text-xs text-farm-dark leading-relaxed">
           {task.planting_step === "care" ? "This task is one of the crop's standard jobs for a planting on the" : "This task is a step of a planting on the"}{" "}
-          <Link href="/admin/crop-plan" className="underline text-farm-green">Planting Calendar</Link>. Its date and place
-          follow the planting — change them there.{" "}
+          {ownList ? <Link href="/admin/crop-plan" className="underline text-farm-green">Planting Calendar</Link> : "Planting Calendar"}. Its date and place
+          follow the planting — {ownList ? "change them there." : "ask Micheal to change them there."}{" "}
           {task.planting_step === "care"
             ? "The job itself is set on the crop's catalog item."
             : "Finishing it records the day on the planting."}{" "}
@@ -391,7 +396,7 @@ export function EditTaskForm({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => router.push("/admin/tasks")}
+            onClick={() => router.push(basePath)}
             className="px-3 py-2 text-sm rounded-md border border-pf-master-gold/30 text-farm-dark hover:bg-farm-cream"
           >
             Back

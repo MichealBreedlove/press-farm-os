@@ -1,46 +1,35 @@
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { TaskBoardView } from "@/components/shared/TaskBoardView";
 import { loadTaskBoard } from "@/lib/tasks/board";
+import { requireReceiverPage } from "@/lib/receiver-page";
 import { todayPacific } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 /**
- * /receiver/tasks — the FARM HANDS' task list, read-only, with each task in
- * English AND the Spanish the farm hands read: the receiver is the crew's
- * translator (Micheal isn't fluent in Spanish). Micheal's own tasks and all
- * microgreen work are left out — only what the farm hands are doing. Finishing tasks stays on the Farm
- * Hand portal and /admin/tasks.
+ * /receiver/tasks — the whole farm task list, each task in English AND the
+ * Spanish the farm hands read (the receiver is the crew's translator). Since
+ * 2026-12-28 the receiver has the same task access as Micheal: every task,
+ * his own and the microgreens included, with create, edit, delete and finish.
  */
 export default async function ReceiverTasksPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const { data: profile } = await (supabase as any)
-    .from("profiles").select("role, is_active").eq("id", user.id).single();
-  if (!profile) redirect("/login");
-  if (profile.role !== "admin" && !(profile.role === "receiver" && profile.is_active !== false)) {
-    redirect("/");
-  }
-
+  await requireReceiverPage();
   const admin = createAdminClient();
   const today = todayPacific();
-  const board = await loadTaskBoard(admin, today, { upcomingDays: 14, doneDays: 7, farmHandsOnly: true, currentStageOnly: true });
+  const board = await loadTaskBoard(admin, today, { upcomingDays: 30, doneDays: 30 });
 
   return (
     <main id="main" className="min-h-screen pb-24 bg-farm-cream">
       <EditorialHero
         eyebrow="Receiving"
         title="Farm Tasks"
-        subtitle="What the farm hands are working on — English and Spanish"
+        subtitle="Everything on the farm task list — English and Spanish"
         flower="green-leaf"
         backHref="/receiver"
       />
       <div className="px-4 py-6 max-w-3xl mx-auto">
-        <TaskBoardView board={board} today={today} bilingual />
+        <TaskBoardView board={board} today={today} bilingual whoHasWhat manageBase="/receiver/tasks" />
       </div>
     </main>
   );

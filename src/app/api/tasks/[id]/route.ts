@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireAdmin } from "@/lib/tasks/auth";
+import { requireTaskManager } from "@/lib/tasks/auth";
 import { sanitizeTaskPhotoUrls } from "@/lib/tasks/photos";
 import { resolveAssignees } from "@/lib/tasks/people";
 import { isMicrogreenTask } from "@/lib/tasks/assign";
@@ -12,7 +12,7 @@ interface RouteCtx {
 }
 
 export async function GET(_req: Request, ctx: RouteCtx) {
-  const auth = await requireAdmin();
+  const auth = await requireTaskManager();
   if (!auth.ok) return auth.res;
   const { id } = await ctx.params;
 
@@ -34,7 +34,7 @@ export async function GET(_req: Request, ctx: RouteCtx) {
  * through (no monkeying with generator_key, source, etc).
  */
 export async function PATCH(request: Request, ctx: RouteCtx) {
-  const auth = await requireAdmin();
+  const auth = await requireTaskManager();
   if (!auth.ok) return auth.res;
   const { id } = await ctx.params;
 
@@ -142,7 +142,7 @@ export async function PATCH(request: Request, ctx: RouteCtx) {
  * a multi-step task leaves its chain and the remaining steps are renumbered.
  */
 export async function DELETE(_req: Request, ctx: RouteCtx) {
-  const auth = await requireAdmin();
+  const auth = await requireTaskManager();
   if (!auth.ok) return auth.res;
   const { id } = await ctx.params;
 
