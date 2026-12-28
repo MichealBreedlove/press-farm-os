@@ -36,7 +36,7 @@ export interface YieldTableNumbers {
 }
 
 /** The containers behind the two units, by volume (Micheal, 2026-12-27). */
-export const TO_GO_SIZES = "LG = large to-go, 32 oz by volume. SM = small to-go, 8 oz by volume.";
+export const TO_GO_SIZES = "LG = large to-go, 38 oz by volume. SM = small to-go, 12 oz by volume.";
 
 /** Printed with every yield (Micheal, 2026-12-27). */
 export const YIELD_WARNING = "All yields are only estimates. It is nearly impossible for anyone to estimate them precisely.";
