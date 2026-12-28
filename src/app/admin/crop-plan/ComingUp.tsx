@@ -77,7 +77,7 @@ export function ComingUp({
             const inDays = diffDays(todayIso, entry.date);
             const when = (
               <span className={cn("block text-[11px] whitespace-nowrap", inDays < 0 ? "text-red-700 font-medium" : "text-farm-muted")}>
-                {shortDate(entry.date)} · {relativeDays(inDays)}
+                {("task" in entry && entry.task.window) || shortDate(entry.date)} · {relativeDays(inDays)}
               </span>
             );
 

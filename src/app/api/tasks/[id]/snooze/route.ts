@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireTaskManager } from "@/lib/tasks/auth";
+import { dueKind, nextWindow } from "@/lib/tasks/due";
 import { addDays, todayIso } from "@/lib/tasks/dates";
 
 interface RouteCtx {
@@ -12,7 +13,8 @@ interface RouteCtx {
  *
  * Body: { days?: number, until_date?: string }
  * Either bumps the due_date by N days from today, or sets it to a specific
- * future date. Status stays 'open' (snooze = move forward, not hide).
+ * future date. A "week of" or "by end of month" task moves to the next week or
+ * month instead, whatever number of days is sent. Status stays 'open' (snooze = move forward, not hide).
  */
 export async function POST(request: Request, ctx: RouteCtx) {
   const auth = await requireTaskManager();
@@ -41,9 +43,22 @@ export async function POST(request: Request, ctx: RouteCtx) {
   }
 
   const admin = createAdminClient(auth.userId);
+  let kind = "day";
+  if (typeof body.until_date !== "string") {
+    const { data: row } = await admin
+      .from("farm_tasks")
+      .select("due_date, due_kind")
+      .eq("farm_id", auth.farmId)
+      .eq("id", id)
+      .maybeSingle();
+    if (row && dueKind(row) !== "day") {
+      kind = dueKind(row);
+      newDate = nextWindow(row, todayIso());
+    }
+  }
   const { data, error } = await admin
     .from("farm_tasks")
-    .update({ due_date: newDate, snoozed_until: newDate })
+    .update({ due_date: newDate, due_kind: kind, snoozed_until: newDate })
     .eq("farm_id", auth.farmId)
     .eq("id", id)
     .select("*")

@@ -52,7 +52,7 @@ export async function getCalendarMonth(year: number, month: number): Promise<Cal
     admin
       .from("farm_tasks")
       .select(
-        "id, title, type, source, priority, status, due_date, due_time, item_id, microgreen_crop_id",
+        "id, title, type, source, priority, status, due_date, due_kind, due_time, item_id, microgreen_crop_id",
       )
       .in("status", ["open", "completed", "snoozed"])
       .gte("due_date", from)

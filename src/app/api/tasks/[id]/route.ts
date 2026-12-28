@@ -5,6 +5,7 @@ import { sanitizeTaskPhotoUrls } from "@/lib/tasks/photos";
 import { resolveAssignees } from "@/lib/tasks/people";
 import { isMicrogreenTask } from "@/lib/tasks/assign";
 import { sanitizeLocation } from "@/lib/tasks/location";
+import { canUseWindow, parseDue } from "@/lib/tasks/due";
 import { detachAndRenumber, dueFromPreviousStep } from "@/lib/tasks/stage-server";
 
 interface RouteCtx {
@@ -50,7 +51,6 @@ export async function PATCH(request: Request, ctx: RouteCtx) {
     "title",
     "description",
     "type",
-    "due_date",
     "due_time",
     "priority",
     "completion_notes",
@@ -66,6 +66,23 @@ export async function PATCH(request: Request, ctx: RouteCtx) {
     Object.assign(updates, sanitizeLocation(body));
   }
   const admin = createAdminClient(auth.userId);
+
+  if ("due_date" in body) {
+    const due = parseDue(body.due_date, body.due_kind);
+    if (!due) return NextResponse.json({ error: "Pick a real date" }, { status: 400 });
+    if (due.due_kind !== "day") {
+      const { data: row } = await admin
+        .from("farm_tasks")
+        .select("source, planting_id")
+        .eq("farm_id", auth.farmId)
+        .eq("id", id)
+        .maybeSingle();
+      if (row && !canUseWindow(row)) {
+        return NextResponse.json({ error: "This task follows a schedule, so it needs a specific day" }, { status: 400 });
+      }
+    }
+    Object.assign(updates, due);
+  }
 
   // A step's timing: "N days after the previous step" (re-dated from the
   // previous step's finish / due date) or a fixed date (offset cleared).
@@ -83,7 +100,10 @@ export async function PATCH(request: Request, ctx: RouteCtx) {
         .eq("farm_id", auth.farmId)
         .eq("id", id)
         .maybeSingle();
-      if (me) updates.due_date = await dueFromPreviousStep(admin, me, Math.round(off));
+      if (me) {
+        updates.due_date = await dueFromPreviousStep(admin, me, Math.round(off));
+        updates.due_kind = "day";
+      }
     }
   } else if ("due_date" in body) {
     // Picking a date by hand makes it a fixed-date step.

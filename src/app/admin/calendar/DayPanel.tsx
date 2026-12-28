@@ -494,6 +494,7 @@ export function DayPanel({ day, ordersUnavailable, todayIso, layers, onClose, on
                       </p>
                       <p className="text-[11px] text-farm-muted mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                         {t.linkedName && <span>{t.linkedName}</span>}
+                        {t.window && <span>{t.window}</span>}
                         {t.dueTime && <span>{t.dueTime.slice(0, 5)}</span>}
                         {t.priority !== 2 && (
                           <span className={cn("text-[10px] px-1.5 py-0.5 rounded", PRIORITY_COLORS[t.priority as 1 | 2 | 3 | 4])}>
@@ -504,22 +505,20 @@ export function DayPanel({ day, ordersUnavailable, todayIso, layers, onClose, on
                         {overdue && <span className="text-red-700 font-semibold">Overdue</span>}
                       </p>
                       <div className="flex gap-1 mt-1">
-                        <button
-                          type="button"
-                          onClick={() => snoozeTask(t.id, 1)}
-                          disabled={pending}
-                          className="text-[11px] text-farm-muted hover:text-farm-dark underline-offset-2 hover:underline min-h-[28px] px-1"
-                        >
-                          +1 day
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => snoozeTask(t.id, 7)}
-                          disabled={pending}
-                          className="text-[11px] text-farm-muted hover:text-farm-dark underline-offset-2 hover:underline min-h-[28px] px-1"
-                        >
-                          +1 week
-                        </button>
+                        {(t.window
+                          ? [{ days: 7, label: t.window.startsWith("Week") ? "Next week" : "Next month" }]
+                          : [{ days: 1, label: "+1 day" }, { days: 7, label: "+1 week" }]
+                        ).map((o) => (
+                          <button
+                            key={o.label}
+                            type="button"
+                            onClick={() => snoozeTask(t.id, o.days)}
+                            disabled={pending}
+                            className="text-[11px] text-farm-muted hover:text-farm-dark underline-offset-2 hover:underline min-h-[28px] px-1"
+                          >
+                            {o.label}
+                          </button>
+                        ))}
                         <Link
                           href={`/admin/tasks/${t.id}/edit`}
                           className="text-[11px] text-farm-muted hover:text-farm-dark underline-offset-2 hover:underline min-h-[28px] px-1 inline-flex items-center"

@@ -6,6 +6,7 @@ import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, p
 import { parseLeaveOff } from "@/lib/meeting/leave-off";
 import { loadLeaveOff } from "@/lib/meeting/server";
 import { loadHarvestRecords, loadOrderedLines, loadPlantingSeedLogs, loadPlantingTaskInfo, loadSeedLots } from "@/lib/planting-calendar/server";
+import { windowLabel } from "@/lib/tasks/due";
 import { listTaskPeople } from "@/lib/tasks/people";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import type { ScheduledSowing } from "./ScheduledSowings";
@@ -55,7 +56,7 @@ export default async function PlantingCalendarPage() {
       .order("name"),
     admin
       .from("farm_tasks")
-      .select("id, title, type, due_date, source, item_id, location_place, location_quadrant, location_rows")
+      .select("id, title, type, due_date, due_kind, source, item_id, location_place, location_quadrant, location_rows")
       .eq("status", "open")
       // No type filter: tasks made on the task form are mostly typed "custom"
       // ("Transplant broccoli when ready"), so isPlantingTask reads the title too.
@@ -142,6 +143,7 @@ export default async function PlantingCalendarPage() {
     title: t.title,
     type: t.type,
     due_date: t.due_date,
+    window: windowLabel(t),
     where: formatLocation({
       location_place: t.location_place as TaskPlace | null,
       location_quadrant: t.location_quadrant,

@@ -550,6 +550,7 @@ export type Database = {
           location_quadrant: number | null
           location_rows: string | null
           assignee_ids: string[]
+          starts_on: string
           stage_group_id: string | null
           stage_index: number | null
           stage_offset_days: number | null
@@ -563,6 +564,7 @@ export type Database = {
           photo_urls: string[]
           title_es: string | null
           due_date: string
+          due_kind: string
           due_time: string | null
           farm_id: string
           generator_key: string | null
@@ -603,6 +605,7 @@ export type Database = {
           photo_urls?: string[]
           title_es?: string | null
           due_date: string
+          due_kind?: string
           due_time?: string | null
           farm_id: string
           generator_key?: string | null
@@ -643,6 +646,7 @@ export type Database = {
           photo_urls?: string[]
           title_es?: string | null
           due_date?: string
+          due_kind?: string
           due_time?: string | null
           farm_id?: string
           generator_key?: string | null
@@ -3060,6 +3064,7 @@ export interface FarmTask {
   source_ref: Record<string, unknown>;
   generator_key: string | null;
   due_date: string;
+  due_kind?: string | null;
   due_time: string | null;
   priority: 1 | 2 | 3 | 4;
   status: FarmTaskStatus;

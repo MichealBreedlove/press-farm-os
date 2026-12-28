@@ -1,5 +1,6 @@
 import type { BoardTask } from "./board";
 import { isForPerson } from "./assign";
+import { dueStart } from "./due";
 import { groupWorkday } from "./workday";
 import { workAlerts } from "@/lib/operations/alerts";
 
@@ -35,10 +36,10 @@ export function packLabel(task: Pick<BoardTask, "type" | "crop">, lang: "en" | "
 /** Inputs are the portal's visible open stages, already filtered by role. */
 export function crewDay(rows: BoardTask[], me: string, today: string) {
   const alerts = workAlerts(rows, me, today);
-  const mine = rows.filter(t => t.due_date <= today && isForPerson(t.assignee_ids, me));
-  const { urgent, overdue, due } = groupWorkday(mine, today);
+  const mine = rows.filter(t => dueStart(t) <= today && isForPerson(t.assignee_ids, me));
+  const { urgent, overdue, due, week, month } = groupWorkday(mine, today);
   // Match the work card order even when a low-priority task is overdue.
-  const ordered = [...urgent, ...overdue, ...due];
+  const ordered = [...urgent, ...overdue, ...due, ...week, ...month];
   const sites = new Map<BoardTask["location_place"], { first: BoardTask; count: number }>();
   for (const task of ordered) {
     const site = sites.get(task.location_place);

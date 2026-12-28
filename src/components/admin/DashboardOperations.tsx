@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatDateShort, addDaysISO } from "@/lib/utils";
+import { windowLabel } from "@/lib/tasks/due";
 import { formatLocation } from "@/lib/tasks/location";
 import type { dashboardDeliveryDays, dashboardWork } from "@/lib/dashboard-operations";
 
@@ -38,6 +39,7 @@ export function DashboardOperations({ today, work, days, harvests }: {
               <li key={t.id}><Link href={`/admin/tasks/${t.id}/edit`} className="py-3 min-h-[52px] block hover:text-farm-green">
                 <div className="flex gap-2 items-start justify-between"><p className="font-semibold text-farm-dark break-words">{t.title}</p>{t.priority === 1 && <span className="badge-red shrink-0">Urgent</span>}</div>
                 <p className="text-sm text-farm-muted mt-1">{t.assignee_names.join(", ") || "Anyone / unassigned"} · {formatLocation(t) ?? "Location not set"}</p>
+                {t.due_date >= today && windowLabel(t) && <p className="text-xs text-farm-muted mt-1">{windowLabel(t)}</p>}
                 {t.due_date < today && <p className="text-xs font-medium text-red-800 mt-1">Overdue · {formatDateShort(t.due_date)}</p>}
               </Link></li>
             ))}

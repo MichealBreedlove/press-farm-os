@@ -1,3 +1,4 @@
+import { parseDue, type DueKind } from "./due";
 import { sanitizeLocation, type TaskLocation } from "./location";
 
 /**
@@ -13,6 +14,8 @@ export interface StageInput {
   offset_days: number | null;
   /** A fixed date instead of an offset. */
   due_date: string | null;
+  /** That date is a day, a week or a month (its last day). Absent = a day. */
+  due_kind?: DueKind;
   /** This step's own people; null = same people as step 1. */
   assignee_ids: string[] | null;
   /** This step's own place; null = same place as step 1. */
@@ -42,7 +45,8 @@ export function sanitizeStages(input: unknown, max = 9): StageInput[] {
     if (!title) continue;
     const description =
       typeof r.description === "string" && r.description.trim() ? r.description.trim().slice(0, 4000) : null;
-    const due = typeof r.due_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.due_date) ? r.due_date : null;
+    const parsed = parseDue(r.due_date, r.due_kind);
+    const due = parsed?.due_date ?? null;
     const off = Number(r.offset_days);
     const offset = !due && Number.isFinite(off) && off >= 0 && off <= 365 ? Math.round(off) : null;
     if (!due && offset === null) continue; // a step needs a "when"
@@ -50,7 +54,7 @@ export function sanitizeStages(input: unknown, max = 9): StageInput[] {
       ? Array.from(new Set(r.assignee_ids.filter((v): v is string => typeof v === "string" && v.length > 0)))
       : null;
     const location = r.location && typeof r.location === "object" ? sanitizeLocation(r.location) : null;
-    out.push({ title, description, offset_days: offset, due_date: due, assignee_ids: assignees, location });
+    out.push({ title, description, offset_days: offset, due_date: due, ...(parsed && parsed.due_kind !== "day" ? { due_kind: parsed.due_kind } : {}), assignee_ids: assignees, location });
     if (out.length >= max) break;
   }
   return out;

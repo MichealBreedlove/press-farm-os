@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { loadTaskBoard, type BoardTask } from "@/lib/tasks/board";
 import { localizeTaskTitle } from "@/lib/tasks/localize";
+import { groupByDue, windowLabel } from "@/lib/tasks/due";
 import { formatLocation } from "@/lib/tasks/location";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 
@@ -38,16 +39,16 @@ export default async function WeekSheetPage() {
     currentStageOnly: true,
   });
 
-  const days = new Map<string, BoardTask[]>();
   const late = board.todo.filter((t) => t.due_date < today);
-  for (const t of [...board.todo.filter((t) => t.due_date >= today), ...board.upcoming]) {
-    days.set(t.due_date, [...(days.get(t.due_date) ?? []), t]);
-  }
+  const groups = groupByDue([...board.todo.filter((t) => t.due_date >= today), ...board.upcoming]);
   const blocks: { key: string; en: string; es: string; tasks: BoardTask[] }[] = [
     ...(late.length > 0 ? [{ key: "late", en: "Still to do from earlier", es: "Pendiente de antes", tasks: late }] : []),
-    ...Array.from(days.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, tasks]) => ({ key: date, en: dayLabel(date, "en-US"), es: dayLabel(date, "es-MX"), tasks })),
+    ...groups.map((g) => ({
+      key: g.key,
+      en: windowLabel(g.due) ?? dayLabel(g.due.due_date, "en-US"),
+      es: windowLabel(g.due, "es") ?? dayLabel(g.due.due_date, "es-MX"),
+      tasks: g.tasks,
+    })),
   ];
   const total = blocks.reduce((n, b) => n + b.tasks.length, 0);
 

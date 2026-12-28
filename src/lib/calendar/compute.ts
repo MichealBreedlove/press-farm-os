@@ -5,6 +5,7 @@
 import { countsAsOrder, orderDayCount } from "@/lib/order-day";
 import { FORAGE_ITEMS } from "@/lib/foraging-calendar-data";
 import { plantingEvents, plantingLabel, plantingWhere } from "@/lib/planting-calendar/compute";
+import { windowLabel } from "@/lib/tasks/due";
 import type { PlantingRow } from "@/lib/planting-calendar/types";
 import type {
   CalendarDay,
@@ -167,6 +168,7 @@ export function buildCalendarMonth(
       priority: t.priority,
       status: t.status,
       dueTime: t.due_time,
+      ...(windowLabel(t) ? { window: windowLabel(t)! } : {}),
       linkedName,
     });
   }

@@ -11,6 +11,7 @@ import { addDaysISO } from "@/lib/utils";
 import { TASK_TYPE_ICONS } from "@/lib/tasks/constants";
 import { localizeTaskDescription, localizeTaskTitle } from "@/lib/tasks/localize";
 import { isForPerson } from "@/lib/tasks/assign";
+import { dueStart, groupByDue, windowLabel } from "@/lib/tasks/due";
 import { formatLocation } from "@/lib/tasks/location";
 import { HARVEST_STRINGS, formatHarvestDate, type HarvestLang } from "@/lib/i18n/harvest";
 import type { BoardTask } from "@/lib/tasks/board";
@@ -109,11 +110,6 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
   const mineCount = todayTasks.filter((x) => !current?.done.has(x.id) && isForPerson(x.assignee_ids, meId)).length;
   const allCount = todayTasks.filter((x) => !current?.done.has(x.id)).length;
 
-  // Upcoming, grouped by day.
-  const byDate = new Map<string, FarmHandTask[]>();
-  for (const task of openUpcoming) {
-    byDate.set(task.due_date, [...(byDate.get(task.due_date) ?? []), task]);
-  }
   const tomorrow = addDaysISO(today, 1);
   const dateHeading = (d: string) =>
     d === tomorrow ? `${t.taskTomorrow} · ${formatHarvestDate(d, lang)}` : formatHarvestDate(d, lang);
@@ -178,6 +174,8 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
               { items: queues.urgent, label: t.taskUrgentFirst },
               { items: queues.overdue, label: t.taskOtherOverdue },
               { items: queues.due, label: t.taskRemainingToday },
+              { items: queues.week, label: t.taskThisWeek },
+              { items: queues.month, label: t.taskThisMonth },
             ].filter((group) => group.items.length > 0).map((group) => (
               <div key={group.label}>
                 <h3 className="text-sm font-bold text-farm-dark mb-2">{group.label} · {group.items.length}</h3>
@@ -201,11 +199,11 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
           <p className="text-sm text-farm-muted">{t.tasksNoneUpcoming}</p>
         ) : (
           <div className="space-y-4">
-            {Array.from(byDate.keys()).sort().map((d) => (
-              <div key={d}>
-                <h3 className="text-sm font-semibold text-farm-dark capitalize mb-2">{dateHeading(d)}</h3>
+            {groupByDue(openUpcoming).map((g) => (
+              <div key={g.key}>
+                <h3 className={cn("text-sm font-semibold text-farm-dark mb-2", !windowLabel(g.due) && "capitalize")}>{windowLabel(g.due, lang) ?? dateHeading(g.due.due_date)}</h3>
                 <ul className="space-y-3">
-                  {byDate.get(d)!.map((task) => (
+                  {g.tasks.map((task) => (
                     <TaskCard key={task.id} task={task} {...cardProps} onAction={() => act(task.id, "complete")} />
                   ))}
                 </ul>
@@ -304,7 +302,7 @@ function TaskCard({
             <div className="mt-2 rounded-lg bg-farm-cream p-2.5 space-y-1 text-sm">
               <p className="flex items-start gap-1.5"><MapPin className="w-4 h-4 shrink-0 mt-0.5 text-farm-green" aria-hidden="true" /><span><strong>{t.taskWhere}:</strong> {place ?? t.taskWhereUnknown}</span></p>
               <p><strong>{t.taskWho}:</strong> {task.assignee_names.length > 0 ? task.assignee_names.join(", ") : t.taskAnyone}</p>
-              <p><strong>{t.taskDue}:</strong> {task.due_date === today ? t.taskToday : formatHarvestDate(task.due_date, lang)}</p>
+              <p><strong>{windowLabel(task) ? t.taskWhen : t.taskDue}:</strong> {windowLabel(task, lang) ?? (task.due_date === today ? t.taskToday : formatHarvestDate(task.due_date, lang))}</p>
               <CropUnit task={task} lang={lang} />
             </div>
           )}
@@ -372,7 +370,7 @@ function TaskCard({
       ) : (
         <button
           type="button"
-          onClick={() => needsEarlyConfirmation("complete", task.due_date, today) ? setConfirmEarly(true) : onAction()}
+          onClick={() => needsEarlyConfirmation("complete", dueStart(task), today) ? setConfirmEarly(true) : onAction()}
           disabled={disabled}
           aria-label={`${t.taskDoneAria}: ${title}`}
           className="mt-3 w-full min-h-[48px] rounded-xl bg-farm-green text-white text-base font-semibold hover:bg-farm-green/90 disabled:opacity-50 inline-flex items-center justify-center gap-2"

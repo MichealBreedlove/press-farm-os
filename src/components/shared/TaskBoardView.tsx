@@ -4,6 +4,7 @@ import { CheckCircle2, Plus } from "lucide-react";
 import type { BoardTask, TaskBoard } from "@/lib/tasks/board";
 import { TASK_TYPE_ICONS, TASK_TYPE_LABELS } from "@/lib/tasks/constants";
 import { localizeTaskDescription, localizeTaskTitle } from "@/lib/tasks/localize";
+import { dueStart, groupByDue, windowLabel } from "@/lib/tasks/due";
 import { groupWorkday } from "@/lib/tasks/workday";
 import { todayPacific, formatDeliveryDate } from "@/lib/utils";
 import { ANYONE_LABEL, summarizeWorkload } from "@/lib/tasks/assign";
@@ -41,8 +42,6 @@ export function TaskBoardView({
   const canComplete = finishOnly || !!manageBase;
   const workload = whoHasWhat ? summarizeWorkload(board.todo, board.upcoming) : [];
   const queues = groupWorkday(board.todo, today);
-  const byDate = new Map<string, BoardTask[]>();
-  for (const t of board.upcoming) byDate.set(t.due_date, [...(byDate.get(t.due_date) ?? []), t]);
 
   return (
     <div className="space-y-6">
@@ -92,6 +91,8 @@ export function TaskBoardView({
               { rows: queues.urgent, title: "Urgent · do first", es: "Urgentes · haga primero" },
               { rows: queues.overdue, title: "Other overdue tasks", es: "Otras tareas atrasadas" },
               { rows: queues.due, title: "Remaining tasks", es: "Tareas restantes" },
+              { rows: queues.week, title: "Any day this week", es: "Cualquier día de esta semana" },
+              { rows: queues.month, title: "By the end of the month", es: "Antes de fin de mes" },
             ].filter((group) => group.rows.length > 0).map((group) => (
               <div key={group.title}>
                 <h3 className="text-sm font-bold text-farm-dark mb-2">{group.title} · {group.rows.length}{bilingual && <span lang="es" className="block font-normal text-farm-muted">{group.es}</span>}</h3>
@@ -108,11 +109,11 @@ export function TaskBoardView({
           <p className="card p-4 text-sm text-farm-muted">Nothing scheduled yet.</p>
         ) : (
           <div className="space-y-4">
-            {Array.from(byDate.keys()).sort().map((d) => (
-              <div key={d}>
-                <h3 className="text-sm font-semibold text-farm-dark mb-2">{formatDeliveryDate(d)}</h3>
+            {groupByDue(board.upcoming).map((g) => (
+              <div key={g.key}>
+                <h3 className="text-sm font-semibold text-farm-dark mb-2">{windowLabel(g.due) ?? formatDeliveryDate(g.due.due_date)}{bilingual && windowLabel(g.due) && <span lang="es" className="block font-normal text-farm-muted">{windowLabel(g.due, "es")}</span>}</h3>
                 <ul className="space-y-3">
-                  {byDate.get(d)!.map((t) => (
+                  {g.tasks.map((t) => (
                     <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} manageBase={manageBase} />
                   ))}
                 </ul>
@@ -203,7 +204,7 @@ function TaskRow({
                 {bilingual && !location && <span lang="es" className="block text-pf-master-blue">Lugar no indicado — pregunte al encargado</span>}
               </p>
               <p><strong>Assigned to{bilingual ? " / Asignada a" : ""}:</strong> {task.assignee_names.length > 0 ? task.assignee_names.join(", ") : bilingual ? "Anyone / Cualquiera" : ANYONE_LABEL}</p>
-              <p><strong>Due{bilingual ? " / Fecha" : ""}:</strong> {formatDeliveryDate(task.due_date)}</p>
+              <p><strong>Due{bilingual ? " / Fecha" : ""}:</strong> {windowLabel(task) ?? formatDeliveryDate(task.due_date)}{bilingual && windowLabel(task) && <span lang="es" className="block text-pf-master-blue">{windowLabel(task, "es")}</span>}</p>
               {canComplete && <CropUnit task={task} lang={bilingual ? "both" : "en"} />}
             </div>
           )}
@@ -253,7 +254,7 @@ function TaskRow({
               ))}
             </ul>
           )}
-          {canComplete && <TaskActionButton taskId={task.id} action={done ? "reopen" : "complete"} dueDate={task.due_date} today={today} bilingual={bilingual} />}
+          {canComplete && <TaskActionButton taskId={task.id} action={done ? "reopen" : "complete"} startsOn={dueStart(task)} today={today} bilingual={bilingual} />}
           {manageBase && <TaskManageButtons taskId={task.id} title={en.title} editHref={`${manageBase}/${task.id}/edit`} canDelete={!done} bilingual={bilingual} />}
         </div>
       </div>

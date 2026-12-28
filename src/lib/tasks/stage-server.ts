@@ -94,6 +94,7 @@ export async function appendStages(
     type: parent.type,
     source: "manual",
     due_date: dates[i],
+    due_kind: s.due_kind ?? "day",
     priority: parent.priority,
     // A step with its own people keeps them; otherwise it inherits step 1's.
     ...(() => {
@@ -134,7 +135,7 @@ export async function scheduleNextStage(
   if (!next || next.stage_offset_days == null || next.status !== "open") return;
   await (admin as any)
     .from("farm_tasks")
-    .update({ due_date: nextStageDueDate(todayPacific(), next.stage_offset_days) })
+    .update({ due_date: nextStageDueDate(todayPacific(), next.stage_offset_days), due_kind: "day" })
     .eq("id", next.id);
 }
 

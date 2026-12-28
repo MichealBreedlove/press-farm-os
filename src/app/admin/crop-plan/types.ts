@@ -31,6 +31,8 @@ export interface FieldTask {
   title: string;
   type: string;
   due_date: string;
+  /** "Week of …" / "By the end of …" when it is not for one day. */
+  window?: string | null;
   where: string | null;
 }
 

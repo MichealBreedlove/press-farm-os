@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, Check, ChevronRight, RotateCcw, Trash2 } from "lucide-react";
 import { AssigneePicker } from "./AssigneePicker";
 import type { TaskPerson } from "@/lib/tasks/people";
+import { DuePicker, type DueValue } from "./DuePicker";
+import { canUseWindow, dueKind, windowLabel } from "@/lib/tasks/due";
 import { LocationPicker } from "./LocationPicker";
 import { formatLocation, NO_LOCATION, type TaskLocation, type TaskPlace } from "@/lib/tasks/location";
 
@@ -14,7 +16,10 @@ export interface ChainStep {
   description: string | null;
   stage_index: number | null;
   status: string;
+  source: string;
+  planting_id: string | null;
   due_date: string;
+  due_kind?: string | null;
   stage_offset_days: number | null;
   assignee_ids: string[];
   assigned_to: string | null;
@@ -72,7 +77,7 @@ export function StepListEditor({
                   {isCurrent && <span className="font-normal text-farm-muted"> · this step</span>}
                 </span>
                 <span className="block text-[11px] text-farm-muted mt-0.5">
-                  {done ? "Done" : s.due_date}
+                  {done ? "Done" : windowLabel(s) ?? s.due_date}
                   {s.stage_offset_days != null && !done ? ` · ${s.stage_offset_days} days after step ${(s.stage_index ?? 2) - 1}` : ""}
                   {formatLocation(s) ? ` · ${formatLocation(s)}` : ""}
                   {" · "}
@@ -120,7 +125,8 @@ function StepEditor({
   const [description, setDescription] = useState(step.description ?? "");
   const [when, setWhen] = useState<"after" | "date">(step.stage_offset_days != null && !isFirst ? "after" : "date");
   const [offsetDays, setOffsetDays] = useState(String(step.stage_offset_days ?? 7));
-  const [dueDate, setDueDate] = useState(step.due_date);
+  const [due, setDue] = useState<DueValue>({ due_date: step.due_date, due_kind: dueKind(step) });
+  const windowsAllowed = canUseWindow(step);
   const [assignees, setAssignees] = useState<string[]>(
     step.assignee_ids?.length ? step.assignee_ids : step.assigned_to ? [step.assigned_to] : [],
   );
@@ -163,7 +169,7 @@ function StepEditor({
       ...location,
     };
     if (when === "after") body.stage_offset_days = Number(offsetDays);
-    else body.due_date = dueDate;
+    else Object.assign(body, due);
     const ok = await call(
       `/api/tasks/${step.id}`,
       { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
@@ -223,7 +229,7 @@ function StepEditor({
                 when === "date" ? "bg-farm-green text-white border-farm-green" : "bg-white border-pf-master-gold/30"
               }`}
             >
-              On a date
+              {windowsAllowed ? "Day, week or month" : "On a date"}
             </button>
           </div>
           {when === "after" ? (
@@ -239,8 +245,10 @@ function StepEditor({
               />
               days after the previous step is finished
             </label>
+          ) : windowsAllowed ? (
+            <DuePicker value={due} onChange={setDue} />
           ) : (
-            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} aria-label="Date" className={field} />
+            <input type="date" value={due.due_date} onChange={(e) => setDue({ due_date: e.target.value, due_kind: "day" })} aria-label="Date" className={field} />
           )}
           <LocationPicker value={location} onChange={(l) => setLocation(l ?? { ...NO_LOCATION })} />
           <AssigneePicker

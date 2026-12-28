@@ -95,7 +95,7 @@ export default function CrewPanel({ data: crew, site, preview, onChange }: Props
         {!group.rows.length && <p>No tasks in this group.</p>}
         {group.rows.map(t => <div key={t.id} className="flex flex-wrap items-center justify-between gap-x-2 border-t border-stone-100 py-2">
           <div><strong>{t.title}</strong>
-            <p>{!t.done && <span className={t.due < today ? "font-semibold text-red-800" : ""}>{t.due < today ? "Overdue · " : ""}{formatDateShort(t.due)} · </span>}{place(t)}</p>
+            <p>{!t.done && <span className={t.due < today ? "font-semibold text-red-800" : ""}>{t.due < today ? "Overdue · " : ""}{t.window ?? formatDateShort(t.due)} · </span>}{place(t)}</p>
             <p>{who(t)}{t.ownerOnly && " · Owner only"}</p>
           </div>
           {!preview && !t.done && <Link href={"/admin/tasks/" + t.id + "/edit"} className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline">

@@ -5,6 +5,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { FarmTask, FarmTaskType } from "@/types/database";
 import { TASK_TYPE_LABELS, PRIORITY_LABELS } from "@/lib/tasks/constants";
+import { canUseWindow, dueKind } from "@/lib/tasks/due";
+import { DuePicker, type DueValue } from "./DuePicker";
 import { TaskPhotoField } from "./TaskPhotoField";
 import { AssigneePicker } from "./AssigneePicker";
 import { LocationPicker } from "./LocationPicker";
@@ -55,7 +57,8 @@ export function EditTaskForm({
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? "");
   const [type, setType] = useState<FarmTaskType>(task.type);
-  const [dueDate, setDueDate] = useState(task.due_date);
+  const [due, setDue] = useState<DueValue>({ due_date: task.due_date, due_kind: dueKind(task) });
+  const windowsAllowed = canUseWindow(task);
   const [dueTime, setDueTime] = useState(task.due_time ?? "");
   const [priority, setPriority] = useState<1 | 2 | 3 | 4>(task.priority);
   const [itemId, setItemId] = useState<string>(task.item_id ?? "");
@@ -127,7 +130,7 @@ export function EditTaskForm({
           title: title.trim(),
           description: description.trim() || null,
           type,
-          due_date: dueDate,
+          ...due,
           due_time: dueTime || null,
           priority,
           item_id: itemId || null,
@@ -308,16 +311,19 @@ export function EditTaskForm({
         </Field>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Due date">
-          <input
-            type="date"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-            required
-            className="w-full text-sm px-3 py-2 border border-pf-master-gold/30 rounded-md focus:outline-none focus:ring-1 focus:ring-pf-master-gold"
-          />
-        </Field>
+      {windowsAllowed && <DuePicker value={due} onChange={setDue} />}
+      <div className={windowsAllowed ? "" : "grid grid-cols-2 gap-3"}>
+        {!windowsAllowed && (
+          <Field label="Due date">
+            <input
+              type="date"
+              value={due.due_date}
+              onChange={(e) => setDue({ due_date: e.target.value, due_kind: "day" })}
+              required
+              className="w-full text-sm px-3 py-2 border border-pf-master-gold/30 rounded-md focus:outline-none focus:ring-1 focus:ring-pf-master-gold"
+            />
+          </Field>
+        )}
         <Field label="Due time (optional)">
           <input
             type="time"

@@ -2,6 +2,7 @@ import { addDaysISO, todayPacific } from "@/lib/utils";
 import { effectiveAssigneeIds, isMicrogreenTask } from "@/lib/tasks/assign";
 import { sanitizeLocation, type TaskLocation } from "@/lib/tasks/location";
 import type { TaskPerson } from "@/lib/tasks/people";
+import { dueStart, windowLabel } from "@/lib/tasks/due";
 import { currentStagesOnly } from "@/lib/tasks/stages";
 import { plantingEvents, plantingLabel } from "@/lib/planting-calendar/compute";
 import { readStandardTasks } from "@/lib/planting-calendar/growing";
@@ -10,7 +11,7 @@ import type { PlantingRow } from "@/lib/planting-calendar/types";
 
 export type CrewTask = {
   location_place: string | null; location_quadrant: number | null; location_rows: string | null;
-  id: string; title: string; type: string; due_date: string; status: string; source: string;
+  id: string; title: string; type: string; due_date: string; due_kind?: string | null; status: string; source: string;
   assigned_to: string | null; assignee_ids: string[] | null;
   stage_group_id: string | null; stage_index: number | null;
   item_id: string | null; planting_id: string | null; planting_step: string | null;
@@ -26,7 +27,7 @@ export type CrewSuggestion = TaskLocation & {
   source: "manual" | "planting"; source_ref: Record<string, unknown>;
 };
 export type CrewWork = TaskLocation & {
-  id: string; title: string; due: string; assignees: string[];
+  id: string; title: string; due: string; window?: string; assignees: string[];
   ownerOnly: boolean; done: boolean; completedBy: string | null;
 };
 export type CrewData = { today: string; people: TaskPerson[]; work: CrewWork[]; suggestions: CrewSuggestion[] };
@@ -106,12 +107,12 @@ export function buildCrew(today: string, people: TaskPerson[], tasks: CrewTask[]
   }
   const owner = people.find(p => p.role === "admin")?.id ?? null;
   const horizon = addDaysISO(today, 7);
-  const open = currentStagesOnly(tasks.filter(t => t.status === "open" && t.due_date <= horizon), first);
+  const open = currentStagesOnly(tasks.filter(t => t.status === "open" && dueStart(t) <= horizon), first);
   const done = tasks.filter(t => t.status === "completed" && t.completed_at && todayPacific(new Date(t.completed_at)) === today);
   const work = [...open, ...done].map(t => {
     const ownerOnly = isMicrogreenTask(t);
     return {
-      ...sanitizeLocation(t), id: t.id, title: t.title, due: t.due_date,
+      ...sanitizeLocation(t), id: t.id, title: t.title, due: t.due_date, ...(windowLabel(t) ? { window: windowLabel(t)! } : {}),
       assignees: ownerOnly ? (owner ? [owner] : []) : effectiveAssigneeIds(t, owner),
       ownerOnly, done: t.status === "completed", completedBy: t.completed_by,
     };

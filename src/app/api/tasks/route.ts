@@ -11,6 +11,7 @@ import { resolveAssignees } from "@/lib/tasks/people";
 import { isMicrogreenTask } from "@/lib/tasks/assign";
 import { sanitizeStages } from "@/lib/tasks/stages";
 import { sanitizeLocation } from "@/lib/tasks/location";
+import { parseDue } from "@/lib/tasks/due";
 import { appendStages } from "@/lib/tasks/stage-server";
 
 /**
@@ -59,6 +60,7 @@ export async function POST(request: Request) {
     description = null,
     type = "custom",
     due_date,
+    due_kind,
     due_time = null,
     priority = 2,
     item_id = null,
@@ -71,6 +73,12 @@ export async function POST(request: Request) {
 
   if (!title || !due_date) {
     return NextResponse.json({ error: "title and due_date required" }, { status: 400 });
+  }
+
+  // A day, a week or a month; due_date becomes the last day of it.
+  const due = parseDue(due_date, due_kind);
+  if (!due) {
+    return NextResponse.json({ error: "Pick a real date" }, { status: 400 });
   }
 
   const admin = createAdminClient(auth.userId);
@@ -97,7 +105,7 @@ export async function POST(request: Request) {
       description,
       type,
       source: "manual",
-      due_date,
+      ...due,
       due_time,
       priority,
       item_id,

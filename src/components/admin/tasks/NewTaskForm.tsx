@@ -4,8 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { FarmTaskType } from "@/types/database";
 import { TASK_TYPE_LABELS, PRIORITY_LABELS } from "@/lib/tasks/constants";
-import { addDays } from "@/lib/tasks/dates";
 import { todayPacific } from "@/lib/utils";
+import { DuePicker, type DueValue } from "./DuePicker";
 import { TaskPhotoField } from "./TaskPhotoField";
 import { AssigneePicker } from "./AssigneePicker";
 import { LocationPicker } from "./LocationPicker";
@@ -39,9 +39,7 @@ export function NewTaskForm({ items, people, basePath = "/admin/tasks" }: { item
   const [description, setDescription] = useState("");
   const [type, setType] = useState<FarmTaskType>("custom");
   // Pacific "today" — the UTC date is already tomorrow by late afternoon.
-  const today = todayPacific();
-  const tomorrow = addDays(today, 1);
-  const [dueDate, setDueDate] = useState(today);
+  const [due, setDue] = useState<DueValue>(() => ({ due_date: todayPacific(), due_kind: "day" }));
   const [photoUrls, setPhotoUrls] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
@@ -72,7 +70,7 @@ export function NewTaskForm({ items, people, basePath = "/admin/tasks" }: { item
           title: title.trim(),
           description: description.trim() || null,
           type,
-          due_date: dueDate,
+          ...due,
           due_time: dueTime || null,
           priority,
           item_id: itemId || null,
@@ -127,39 +125,7 @@ export function NewTaskForm({ items, people, basePath = "/admin/tasks" }: { item
         />
       </Field>
 
-      <div>
-        <span className="block text-[10px] tracking-[0.18em] uppercase text-pf-gold-700 font-medium mb-1">
-          When
-        </span>
-        <div className="flex gap-2">
-          {[
-            { label: "Today", value: today },
-            { label: "Tomorrow", value: tomorrow },
-          ].map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              onClick={() => setDueDate(o.value)}
-              aria-pressed={dueDate === o.value}
-              className={`min-h-[44px] px-4 rounded-md border text-sm font-medium transition-colors ${
-                dueDate === o.value
-                  ? "bg-farm-green text-white border-farm-green"
-                  : "bg-white text-farm-dark border-pf-master-gold/30 hover:bg-farm-cream"
-              }`}
-            >
-              {o.label}
-            </button>
-          ))}
-          <input
-            type="date"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-            required
-            aria-label="Due date"
-            className="flex-1 min-w-0 text-sm px-3 py-2 border border-pf-master-gold/30 rounded-md focus:outline-none focus:ring-1 focus:ring-pf-master-gold"
-          />
-        </div>
-      </div>
+      <DuePicker value={due} onChange={setDue} quickDays />
 
       <AssigneePicker people={people} value={assigneeIds} onChange={(ids) => setAssigneeIds(ids ?? [])} autoHint="Anyone" />
 

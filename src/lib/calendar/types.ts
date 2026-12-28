@@ -58,6 +58,8 @@ export interface CalendarTask {
   priority: number;
   status: string;
   dueTime: string | null;
+  /** "Week of …" / "By the end of …"; the task sits on the last day of it. */
+  window?: string;
   linkedName: string | null;
 }
 
@@ -175,6 +177,7 @@ export interface CalendarRawRows {
     priority: number;
     status: string;
     due_date: string;
+    due_kind?: string | null;
     due_time: string | null;
     item_id: string | null;
     microgreen_crop_id: string | null;

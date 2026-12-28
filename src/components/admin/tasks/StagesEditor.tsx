@@ -2,6 +2,8 @@
 
 import { Plus, X } from "lucide-react";
 import { AssigneePicker } from "./AssigneePicker";
+import { DuePicker } from "./DuePicker";
+import type { DueKind } from "@/lib/tasks/due";
 import { LocationPicker } from "./LocationPicker";
 import type { TaskLocation } from "@/lib/tasks/location";
 import type { TaskPerson } from "@/lib/tasks/people";
@@ -13,6 +15,7 @@ export interface StageDraft {
   when: "after" | "date";
   offsetDays: string;
   dueDate: string;
+  dueKind: DueKind;
   /** null = same people as step 1. */
   assigneeIds: string[] | null;
   /** null = same place as step 1. */
@@ -27,6 +30,7 @@ export function newStageDraft(): StageDraft {
     when: "after",
     offsetDays: "21",
     dueDate: "",
+    dueKind: "day",
     assigneeIds: null,
     location: null,
   };
@@ -41,6 +45,7 @@ export function stageDraftsToPayload(drafts: StageDraft[]) {
       description: d.description.trim() || null,
       offset_days: d.when === "after" ? Number(d.offsetDays) : null,
       due_date: d.when === "date" ? d.dueDate || null : null,
+      due_kind: d.when === "date" ? d.dueKind : "day",
       assignee_ids: d.assigneeIds,
       location: d.location,
     }));
@@ -124,7 +129,7 @@ export function StagesEditor({
                 d.when === "date" ? "bg-farm-green text-white border-farm-green" : "bg-white border-pf-master-gold/30"
               }`}
             >
-              On a date
+              Day, week or month
             </button>
           </div>
           {d.when === "after" ? (
@@ -141,12 +146,10 @@ export function StagesEditor({
               days after step {firstStepNumber + i - 1} is finished
             </label>
           ) : (
-            <input
-              type="date"
-              value={d.dueDate}
-              onChange={(e) => update(d.key, { dueDate: e.target.value })}
-              aria-label={`Step ${firstStepNumber + i} date`}
-              className={field}
+            <DuePicker
+              value={{ due_date: d.dueDate, due_kind: d.dueKind }}
+              onChange={(v) => update(d.key, { dueDate: v.due_date, dueKind: v.due_kind })}
+              label={`Step ${firstStepNumber + i} — when`}
             />
           )}
           <LocationPicker

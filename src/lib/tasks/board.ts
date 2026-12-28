@@ -23,6 +23,8 @@ export interface BoardTask {
   description_es: string | null;
   type: FarmTaskType;
   due_date: string;
+  /** 'week' / 'month' = any time up to due_date (see src/lib/tasks/due.ts). */
+  due_kind?: string | null;
   due_time: string | null;
   priority: 1 | 2 | 3 | 4;
   photo_urls: string[];
@@ -48,7 +50,7 @@ export interface BoardTask {
 }
 
 export interface TaskBoard {
-  /** Open and due today or earlier. */
+  /** Open and due today or earlier, or in a week / month that has started. */
   todo: BoardTask[];
   /** Open, due in the coming days. */
   upcoming: BoardTask[];
@@ -66,6 +68,8 @@ export async function loadTaskBoard(
   today: string,
   opts: {
     upcomingDays?: number;
+    /** Week / month tasks beyond upcomingDays too (the task managers' lists). */
+    farWindows?: boolean;
     doneDays?: number;
     hideMicrogreens?: boolean;
     farmHandsOnly?: boolean;
@@ -80,7 +84,7 @@ export async function loadTaskBoard(
   const now = new Date(`${today}T12:00:00Z`);
   const [todo, upcoming, done] = await Promise.all([
     listTodayTasks(admin, farmId, now),
-    listUpcomingTasks(admin, farmId, now, opts.upcomingDays ?? 14),
+    listUpcomingTasks(admin, farmId, now, opts.upcomingDays ?? 14, opts.farWindows ?? false),
     listCompletedTasks(admin, farmId, now, opts.doneDays ?? 7),
   ]);
 
@@ -129,6 +133,7 @@ export async function loadTaskBoard(
     description_es: t.description_es,
     type: t.type,
     due_date: t.due_date,
+    due_kind: t.due_kind,
     due_time: t.due_time,
     priority: t.priority,
     photo_urls: t.photo_urls ?? [],

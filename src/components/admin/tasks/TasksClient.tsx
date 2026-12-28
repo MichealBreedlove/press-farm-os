@@ -21,6 +21,7 @@ import { TaskDraftCard } from "./TaskDraftCard";
 import { todayPacific } from "@/lib/utils";
 import { ANYONE_LABEL, effectiveAssigneeIds, shortPersonName } from "@/lib/tasks/assign";
 import type { TaskPerson } from "@/lib/tasks/people";
+import { dueKind, groupByDue, windowLabel } from "@/lib/tasks/due";
 import { formatLocation } from "@/lib/tasks/location";
 
 type Tab = "today" | "upcoming" | "drafts" | "done";
@@ -362,22 +363,15 @@ function GroupedByDate({
       </div>
     );
   }
-  const grouped = new Map<string, FarmTask[]>();
-  for (const t of tasks) {
-    const arr = grouped.get(t.due_date) ?? [];
-    arr.push(t);
-    grouped.set(t.due_date, arr);
-  }
-  const dates = Array.from(grouped.keys()).sort();
   return (
     <div className="space-y-5">
-      {dates.map((d) => (
-        <div key={d}>
+      {groupByDue(tasks).map((g) => (
+        <div key={g.key}>
           <h3 className="text-[10px] tracking-[0.18em] uppercase text-pf-gold-700 font-medium mb-2">
-            {formatDateHeading(d)}
+            {windowLabel(g.due) ?? formatDateHeading(g.due.due_date)}
           </h3>
           <ul className="space-y-2">
-            {grouped.get(d)!.map((t) => (
+            {g.tasks.map((t) => (
               <TaskRow
                 key={t.id}
                 task={t}
@@ -437,6 +431,7 @@ function TaskRow({
     return parts.join(" · ");
   }, [task, itemNames, cropNames]);
 
+  const dueWindow = windowLabel(task);
   const isOverdue = variant === "open" && task.due_date < todayPacific();
 
   return (
@@ -490,6 +485,9 @@ function TaskRow({
                     <Camera className="w-3 h-3" aria-hidden /> {task.photo_urls.length}
                   </span>
                 )}
+                {variant === "open" && dueWindow && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded badge-gold">{dueWindow}</span>
+                )}
                 {isOverdue && (
                   <span className="text-[10px] px-1.5 py-0.5 rounded badge-red">
                     Overdue
@@ -541,7 +539,7 @@ function TaskRow({
             </p>
           )}
           <div className="text-[10px] text-farm-muted">
-            Due {task.due_date} · {TASK_TYPE_LABELS[task.type]}
+            {dueWindow ?? `Due ${task.due_date}`} · {TASK_TYPE_LABELS[task.type]}
           </div>
           {variant === "open" && (
             <div className="flex flex-wrap gap-2">
@@ -551,24 +549,18 @@ function TaskRow({
               >
                 <Pencil className="w-3 h-3" /> Edit
               </Link>
-              <button
-                onClick={() => onSnooze(task.id, 1)}
-                className="text-xs px-2 py-1 rounded border border-pf-master-gold/30 text-farm-dark hover:bg-farm-cream inline-flex items-center gap-1"
-              >
-                <Clock3 className="w-3 h-3" /> +1d
-              </button>
-              <button
-                onClick={() => onSnooze(task.id, 3)}
-                className="text-xs px-2 py-1 rounded border border-pf-master-gold/30 text-farm-dark hover:bg-farm-cream inline-flex items-center gap-1"
-              >
-                <Clock3 className="w-3 h-3" /> +3d
-              </button>
-              <button
-                onClick={() => onSnooze(task.id, 7)}
-                className="text-xs px-2 py-1 rounded border border-pf-master-gold/30 text-farm-dark hover:bg-farm-cream inline-flex items-center gap-1"
-              >
-                <Clock3 className="w-3 h-3" /> +1w
-              </button>
+              {(dueWindow
+                ? [{ days: 7, label: dueKind(task) === "week" ? "Next week" : "Next month" }]
+                : [{ days: 1, label: "+1d" }, { days: 3, label: "+3d" }, { days: 7, label: "+1w" }]
+              ).map((o) => (
+                <button
+                  key={o.label}
+                  onClick={() => onSnooze(task.id, o.days)}
+                  className="text-xs px-2 py-1 rounded border border-pf-master-gold/30 text-farm-dark hover:bg-farm-cream inline-flex items-center gap-1"
+                >
+                  <Clock3 className="w-3 h-3" /> {o.label}
+                </button>
+              ))}
               <button
                 onClick={() => onCancel(task.id)}
                 className="text-xs px-2 py-1 rounded border border-red-200 text-red-700 hover:bg-red-50 inline-flex items-center gap-1"

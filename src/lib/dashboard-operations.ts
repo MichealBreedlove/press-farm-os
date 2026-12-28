@@ -1,5 +1,6 @@
 import { addDaysISO } from "@/lib/utils";
 import { effectiveAssigneeIds, summarizeWorkload } from "@/lib/tasks/assign";
+import { dueStart } from "@/lib/tasks/due";
 import { currentStagesOnly } from "@/lib/tasks/stages";
 import type { TaskPerson } from "@/lib/tasks/people";
 import type { TaskLocation } from "@/lib/tasks/location";
@@ -9,6 +10,7 @@ export interface DashboardTask extends TaskLocation {
   title: string;
   status: string;
   due_date: string;
+  due_kind?: string | null;
   due_time: string | null;
   priority: number;
   source: string;
@@ -28,15 +30,15 @@ export function dashboardWork(tasks: readonly DashboardTask[], people: TaskPerso
   const horizon = addDaysISO(today, 7);
   const peopleById = new Map(people.map((p) => [p.id, p.name]));
   const owner = people.find((p) => p.role === "admin")?.id ?? null;
-  const actionable = currentStagesOnly(tasks.filter((t) => t.status === "open" && t.due_date <= horizon), lowest)
+  const actionable = currentStagesOnly(tasks.filter((t) => t.status === "open" && dueStart(t) <= horizon), lowest)
     .map((t) => {
       const ids = effectiveAssigneeIds(t, owner).filter((id) => peopleById.has(id));
       return { ...t, assignee_ids: ids, assignee_names: ids.map((id) => peopleById.get(id)!) };
     });
-  const due = actionable.filter((t) => t.due_date <= today).sort((a, b) =>
+  const due = actionable.filter((t) => dueStart(t) <= today).sort((a, b) =>
     a.priority - b.priority || a.due_date.localeCompare(b.due_date) ||
     (a.due_time ?? "99:99").localeCompare(b.due_time ?? "99:99") || a.id.localeCompare(b.id));
-  const upcoming = actionable.filter((t) => t.due_date > today);
+  const upcoming = actionable.filter((t) => dueStart(t) > today);
   const workload = summarizeWorkload(due, upcoming);
   // Show active crew even when nobody has assigned any work to them yet.
   const rows = people.map((p) => workload.find((w) => w.id === p.id) ?? { id: p.id, name: p.name, todo: 0, upcoming: 0 });

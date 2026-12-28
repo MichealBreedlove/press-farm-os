@@ -4,6 +4,7 @@ import { ArrowDown, BookOpen, MapPin } from "lucide-react";
 import { formatHarvestDate, HARVEST_STRINGS } from "@/lib/i18n/harvest";
 import type { BoardTask } from "@/lib/tasks/board";
 import { crewDay, packLabel } from "@/lib/tasks/crew-day";
+import { dueStart, windowLabel } from "@/lib/tasks/due";
 import { localizeTaskTitle } from "@/lib/tasks/localize";
 import { formatLocation, PLACE_LABELS } from "@/lib/tasks/location";
 
@@ -31,7 +32,7 @@ export function CrewToday({ rows, today, me, lang }: {
   const strings = HARVEST_STRINGS[language];
   const say = (en: string, es: string) => label(lang, en, es);
   const photo = first?.photo_urls[0] || first?.crop?.photo;
-  const tomorrowFirst = first?.due_date > today;
+  const tomorrowFirst = !!first && dueStart(first) > today;
   return (
     <section aria-labelledby="my-day-title" className="card p-4 space-y-3 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap justify-between items-start gap-1">
@@ -64,6 +65,7 @@ export function CrewToday({ rows, today, me, lang }: {
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"/>
                 <span>{say(formatLocation(first,"en") ?? HARVEST_STRINGS.en.taskWhereUnknown, formatLocation(first,"es") ?? HARVEST_STRINGS.es.taskWhereUnknown)}</span>
               </p>
+              {windowLabel(first) && <p className="text-sm font-semibold">{say(windowLabel(first,"en")!, windowLabel(first,"es")!)}</p>}
               {first.due_time && <p className="text-sm font-semibold">{say("Due", "Hora límite")} {first.due_time.slice(0,5)}</p>}
               <CropUnit task={first} lang={lang} />
             </div>

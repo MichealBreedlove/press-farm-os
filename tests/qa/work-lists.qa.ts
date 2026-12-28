@@ -123,3 +123,46 @@ test("a task manager can add, edit and delete from the board; delete asks first"
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
 });
+
+test("a new task can be for a day, a week or the end of a month", async ({page}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.clock.setFixedTime(new Date("2026-12-28T20:00:00Z"));
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/tasks", async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ status: 400, json: { error: "Fixture" } });
+  });
+  await page.goto(fixture + "?new");
+  await page.getByPlaceholder(/Weed the bed/).fill("Clean the greenhouse");
+  const save = async () => {
+    const count = sent.length;
+    await page.getByRole("button", { name: /^(Create|Add|Save)/ }).last().click();
+    await expect.poll(() => sent.length).toBe(count + 1);
+    return sent.at(-1);
+  };
+  expect(await save()).toMatchObject({ due_date: "2026-12-28", due_kind: "day" });
+  await page.getByRole("button", { name: "Week of", exact: true }).click();
+  const week = page.getByLabel("Which week");
+  await expect(week.locator("option").first()).toHaveText("This week · Dec 24 – Dec 30");
+  await week.selectOption({ index: 1 });
+  if (process.env.DUE_SHOT) await page.screenshot({ path: `${process.env.DUE_SHOT}/week.png`, fullPage: true });
+  expect(await save()).toMatchObject({ due_date: "2027-01-06", due_kind: "week" });
+  await page.getByRole("button", { name: "By end of month", exact: true }).click();
+  await page.getByLabel("Which month").selectOption({ label: "February 2027" });
+  expect(await save()).toMatchObject({ due_date: "2027-02-28", due_kind: "month" });
+  await page.getByRole("button", { name: "Specific day", exact: true }).click();
+  await page.getByLabel("Due date").fill("2027-01-20");
+  expect(await save()).toMatchObject({ due_date: "2027-01-20", due_kind: "day" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("the board shows week and month tasks, and only a finished week is late", async ({page}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(fixture + "?windows");
+  await expect(page.getByRole("heading", { name: /Any day this week · 1/ })).toBeVisible();
+  await expect(page.locator("#crew-task-wk")).toContainText("Week of Dec 31 – Jan 6");
+  await expect(page.locator("#crew-task-wk")).not.toContainText("Overdue");
+  await expect(page.locator("#crew-task-late")).toContainText("Overdue");
+  await expect(page.getByRole("heading", { name: /By the end of February/ })).toBeVisible();
+  if (process.env.DUE_SHOT) await page.screenshot({ path: `${process.env.DUE_SHOT}/board.png`, fullPage: true });
+});

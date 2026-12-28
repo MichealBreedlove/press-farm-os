@@ -86,6 +86,9 @@ export interface HarvestStrings {
   taskToday: string;
   taskTomorrow: string;
   taskDue: string;
+  taskWhen: string;
+  taskThisWeek: string;
+  taskThisMonth: string;
   taskPhoto: string;
   taskClosePhoto: string;
   taskSaveFailed: string;
@@ -202,6 +205,9 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     taskToday: "Today",
     taskTomorrow: "Tomorrow",
     taskDue: "Due",
+    taskWhen: "When",
+    taskThisWeek: "Any day this week",
+    taskThisMonth: "By the end of the month",
     taskPhoto: "Photo",
     taskClosePhoto: "Close photo",
     taskSaveFailed: "Couldn't save — try again",
@@ -333,6 +339,9 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     taskToday: "Hoy",
     taskTomorrow: "Mañana",
     taskDue: "Para el",
+    taskWhen: "Cuándo",
+    taskThisWeek: "Cualquier día de esta semana",
+    taskThisMonth: "Antes de fin de mes",
     taskPhoto: "Foto",
     taskClosePhoto: "Cerrar foto",
     taskSaveFailed: "No se pudo guardar — intente de nuevo",

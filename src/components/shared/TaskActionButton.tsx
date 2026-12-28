@@ -9,7 +9,7 @@ import { needsEarlyConfirmation, taskActionOutcome } from "@/lib/tasks/workday";
  * "Finished" / "Undo" button for a task on the board, for the roles
  * allowed to finish tasks there (Head Farm Hand, Receiver, Farm Liaison).
  */
-export function TaskActionButton({ taskId, action, dueDate, today, bilingual = false }: { taskId: string; action: "complete" | "reopen"; dueDate?: string; today?: string; bilingual?: boolean }) {
+export function TaskActionButton({ taskId, action, startsOn, today, bilingual = false }: { taskId: string; action: "complete" | "reopen"; startsOn?: string; today?: string; bilingual?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -50,7 +50,7 @@ export function TaskActionButton({ taskId, action, dueDate, today, bilingual = f
       ) : action === "complete" ? (
         <button
           type="button"
-          onClick={() => dueDate && today && needsEarlyConfirmation(action, dueDate, today) ? setConfirmEarly(true) : run()}
+          onClick={() => startsOn && today && needsEarlyConfirmation(action, startsOn, today) ? setConfirmEarly(true) : run()}
           disabled={busy}
           className="w-full min-h-[48px] rounded-xl bg-farm-green text-white text-base font-semibold hover:bg-farm-green/90 disabled:opacity-50 inline-flex items-center justify-center gap-2"
         >

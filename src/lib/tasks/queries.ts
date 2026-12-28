@@ -10,7 +10,7 @@ import type { FarmTask, InboxTaskDraft } from "@/types/database";
 type AdminClient = ReturnType<typeof createAdminClient>;
 
 const TASK_COLUMNS =
-  "id, farm_id, title, description, type, source, source_ref, generator_key, due_date, due_time, priority, status, snoozed_until, completed_at, superseded_at, superseded_reason, completion_notes, completed_by, assigned_to, assignee_ids, location_place, location_quadrant, location_rows, stage_group_id, stage_index, stage_offset_days, photo_urls, title_es, description_es, item_id, microgreen_crop_id, microgreen_batch_id, inbound_message_id, suggestion_id, created_at, updated_at";
+  "id, farm_id, title, description, type, source, source_ref, generator_key, due_date, due_kind, due_time, priority, status, snoozed_until, completed_at, superseded_at, superseded_reason, completion_notes, completed_by, assigned_to, assignee_ids, location_place, location_quadrant, location_rows, stage_group_id, stage_index, stage_offset_days, photo_urls, title_es, description_es, item_id, microgreen_crop_id, microgreen_batch_id, inbound_message_id, suggestion_id, created_at, updated_at";
 
 export async function getOpenTaskCount(
   admin: AdminClient,
@@ -42,7 +42,7 @@ export async function listTodayTasks(
     .select(TASK_COLUMNS)
     .eq("farm_id", farmId)
     .eq("status", "open")
-    .lte("due_date", today)
+    .lte("starts_on", today)
     .order("priority", { ascending: true })
     .order("due_time", { ascending: true, nullsFirst: false })
     .order("created_at", { ascending: true });
@@ -55,16 +55,21 @@ export async function listUpcomingTasks(
   farmId: string,
   now: Date = new Date(),
   horizonDays: number = 30,
+  /** Also list week / month tasks further out, so one set for March can be found today. */
+  farWindows: boolean = true,
 ): Promise<FarmTask[]> {
   const today = todayIso(now);
   const horizon = addDays(today, horizonDays);
-  const { data, error } = await (admin as any)
+  const open = (admin as any)
     .from("farm_tasks")
     .select(TASK_COLUMNS)
     .eq("farm_id", farmId)
     .eq("status", "open")
-    .gt("due_date", today)
-    .lte("due_date", horizon)
+    .gt("starts_on", today);
+  const { data, error } = await (farWindows
+    ? open.or(`starts_on.lte.${horizon},due_kind.neq.day`)
+    : open.lte("starts_on", horizon))
+    .order("starts_on", { ascending: true })
     .order("due_date", { ascending: true })
     .order("priority", { ascending: true });
   if (error) return [];

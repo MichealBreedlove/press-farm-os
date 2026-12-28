@@ -1,5 +1,6 @@
 import { workAlerts } from "@/lib/operations/alerts";
 import type { BoardTask } from "@/lib/tasks/board";
+import { dueStart } from "@/lib/tasks/due";
 import { localizeTaskTitle } from "@/lib/tasks/localize";
 import { formatLocation } from "@/lib/tasks/location";
 
@@ -14,7 +15,7 @@ export function WorkAlerts({ rows, today, me, lang }: {
     {languages.map(code => {
       const es = code === "es";
       const place = formatLocation(first, code);
-      const title = first.due_date > today ? (es ? "Para mañana" : "For tomorrow")
+      const title = dueStart(first) > today ? (es ? "Para mañana" : "For tomorrow")
         : (es ? "Primero" : "Start here");
       return <div key={code} lang={code}>
         <strong>{title} · {localizeTaskTitle(first,code)}{place && " · " + place}</strong>

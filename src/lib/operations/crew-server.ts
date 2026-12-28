@@ -19,7 +19,7 @@ export async function loadCrewRecords(db: Client, farmId: string, today: string)
       .eq("is_active", true).in("role", ["admin", "head_farmhand", "harvester"]).order("id").range(lo,hi)),
     // Include every stage, even beyond this week, and previously cancelled keys.
     fetchAllRows<CrewTask>((lo, hi) => db.from("farm_tasks")
-      .select("id,title,type,due_date,status,source,assigned_to,assignee_ids,stage_group_id,stage_index,item_id,planting_id,planting_step,generator_key,microgreen_crop_id,microgreen_batch_id,completed_at,completed_by,location_place,location_quadrant,location_rows")
+      .select("id,title,type,due_date,due_kind,status,source,assigned_to,assignee_ids,stage_group_id,stage_index,item_id,planting_id,planting_step,generator_key,microgreen_crop_id,microgreen_batch_id,completed_at,completed_by,location_place,location_quadrant,location_rows")
       .eq("farm_id", farmId).order("id").range(lo,hi)),
     fetchAllRows<Omit<PlantingRow,"notes">>((lo,hi) => db.from("plantings")
       .select("id,crop_name,variety,category,item_id,status,planting_stock,sow_date,transplant_date,harvest_start,harvest_end,termination_date,days_to_maturity,quantity,quantity_unit,bed_feet,location,location_place,location_quadrant,location_rows,tasks_on,task_assignee_ids")

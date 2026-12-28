@@ -14,7 +14,7 @@ export async function loadDashboardWork(admin: Admin, today: string) {
     if (farmError || !farm?.id) return null;
     const [tasks, profiles] = await Promise.all([
       fetchAllRows<DashboardTask>((lo, hi) => (admin as any).from("farm_tasks")
-        .select("id,title,status,due_date,due_time,priority,source,assigned_to,assignee_ids,stage_group_id,stage_index,location_place,location_quadrant,location_rows")
+        .select("id,title,status,due_date,due_kind,due_time,priority,source,assigned_to,assignee_ids,stage_group_id,stage_index,location_place,location_quadrant,location_rows")
         .eq("farm_id", farm.id).in("status", ["open", "snoozed"]).order("id").range(lo, hi)),
       fetchAllRows<{ id: string; full_name: string | null; role: TaskPerson["role"]; is_active: boolean | null }>((lo, hi) =>
         (admin as any).from("profiles").select("id,full_name,role,is_active").in("role", ["admin", "harvester", "head_farmhand"])

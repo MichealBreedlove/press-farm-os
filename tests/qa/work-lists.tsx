@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@/app/globals.css";
 import "@/app/pressfarm-tokens.css";
 import { AvailabilityEditor } from "@/components/admin/AvailabilityEditor";
+import { NewTaskForm } from "@/components/admin/tasks/NewTaskForm";
 import { TasksClient } from "@/components/admin/tasks/TasksClient";
 import { TaskBoardView } from "@/components/shared/TaskBoardView";
 import { FarmTasks } from "@/app/harvest/FarmTasks";
@@ -49,7 +50,14 @@ function Roster() {
 }
 
 const query = new URLSearchParams(location.search);
+const windowBoard = {
+  todo: [crewTask("wk", { title: "Weed the beds", due_date: "2027-01-06", due_kind: "week" }), crewTask("late", { title: "Fix the hose", due_date: "2026-12-30", due_kind: "week" })],
+  upcoming: [crewTask("mo", { title: "Order seed", due_date: "2027-02-28", due_kind: "month" })],
+  done: [],
+};
 createRoot(document.getElementById("root")!).render(
+  query.has("new") ? <NewTaskForm items={[]} people={[]} basePath="/receiver/tasks" /> :
+  query.has("windows") ? <TaskBoardView today="2027-01-02" bilingual manageBase="/receiver/tasks" board={windowBoard} /> :
   query.has("manage") ? <TaskBoardView today={demoDay} bilingual whoHasWhat manageBase="/receiver/tasks"
     board={{ todo: [crewTask("row")], upcoming: [], done: [crewTask("old", { completed_at: demoDay + "T19:00:00Z" })] }} /> :
   query.has("crew") ? <Crew /> : query.has("roster") ? <Roster /> :

@@ -18,7 +18,7 @@ export default async function ReceiverTasksPage() {
   await requireReceiverPage();
   const admin = createAdminClient();
   const today = todayPacific();
-  const board = await loadTaskBoard(admin, today, { upcomingDays: 30, doneDays: 30, hideMicrogreens: true });
+  const board = await loadTaskBoard(admin, today, { upcomingDays: 30, doneDays: 30, hideMicrogreens: true, farWindows: true });
 
   return (
     <main id="main" className="min-h-screen pb-24 bg-farm-cream">
