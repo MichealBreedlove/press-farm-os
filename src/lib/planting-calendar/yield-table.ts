@@ -29,6 +29,10 @@ export interface YieldTableNumbers {
   /** Every planting, printed or not: who shares a row does not depend on what is printed. */
   all: PlantingRow[];
   year: number;
+  /** The line a planting is counted on, when that is not its crop name. */
+  nameOf?: (p: PlantingRow) => string;
+  /** Count backup crops too. Left out by default, because only one of the two is planted. */
+  withBackups?: boolean;
 }
 
 /** Printed with every yield (Micheal, 2026-12-27). */
@@ -39,7 +43,7 @@ export const YIELD_WARNING = "All yields are only estimates. It is nearly imposs
  * id. The calendar on screen and the printed one both read it from here. The
  * crop's own yield per foot wins where one is entered.
  */
-export function plantingYields(plantings: PlantingRow[], { rules, crops, layout, all }: Omit<YieldTableNumbers, "year">): Map<string, string[]> {
+export function plantingYields(plantings: PlantingRow[], { rules, crops, layout, all }: Pick<YieldTableNumbers, "rules" | "crops" | "layout" | "all">): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const p of plantings) {
     const crop = p.item_id ? crops.get(p.item_id) : undefined;
@@ -60,6 +64,8 @@ export interface YieldLine {
   year: number;
   /** January to December. Null when the months it is picked are not known. */
   months: number[] | null;
+  /** Days in each month that it is picked. Null with no months. */
+  days: number[] | null;
   /** An average week, counting only the weeks it is picked. Null with no months. */
   week: number | null;
 }
@@ -84,6 +90,12 @@ const clip = (span: DateSpan, year: number): DateSpan | null => {
   return start <= end ? { start, end } : null;
 };
 
+function daysByMonth(days: Set<string>): number[] {
+  const months = Array<number>(12).fill(0);
+  for (const day of Array.from(days)) months[Number(day.slice(5, 7)) - 1]! += 1;
+  return months;
+}
+
 /** Adds `perDay` for every day of the span that is in the year. */
 function addDays(sum: Sum, span: DateSpan, perDay: (month: number) => number, year: number) {
   const inYear = clip(span, year);
@@ -98,16 +110,16 @@ function addDays(sum: Sum, span: DateSpan, perDay: (month: number) => number, ye
 }
 
 export function yieldTable(plantings: PlantingRow[], numbers: YieldTableNumbers): YieldTable {
-  const { rules, crops, layout, all, year } = numbers;
+  const { rules, crops, layout, all, year, nameOf, withBackups } = numbers;
   const byCrop = new Map<string, { crop: string; sums: Map<string, Sum> }>();
   const uncounted = new Set<string>();
 
   for (const p of plantings) {
-    if (p.status === "cancelled" || isBackup(p)) continue;
+    if (p.status === "cancelled" || (isBackup(p) && !withBackups)) continue;
     const span = plantingSpan(p);
     if (!span || !clip(span, year)) continue;
 
-    const name = p.crop_name.trim();
+    const name = (nameOf?.(p) ?? p.crop_name).trim();
     const sumOf = (what: string): Sum => {
       const key = name.toLowerCase();
       const entry = byCrop.get(key) ?? { crop: name, sums: new Map<string, Sum>() };
@@ -168,6 +180,7 @@ export function yieldTable(plantings: PlantingRow[], numbers: YieldTableNumbers)
             what: s.what,
             year: s.year,
             months: s.dated ? s.months : null,
+            days: s.dated ? daysByMonth(s.days) : null,
             week: s.dated ? s.year / Math.max(1, s.days.size / 7) : null,
           })),
       }))

@@ -5,75 +5,16 @@ import Image from "next/image";
 import { Camera, Check, Loader2, Printer } from "lucide-react";
 import { cropPages, groupCrops, isLinkedPhoto, SHEET_SIZES, type CropPicks, type CropPicture, type SheetSize } from "@/lib/meeting/crop-pictures";
 import { uploadNotePhoto } from "@/lib/photo-upload";
+import { postJson, useSavedValue } from "../useSavedValue";
 
-async function post(body: unknown, keepalive = false): Promise<void> {
-  const res = await fetch("/api/meeting/crop-pictures", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    keepalive,
-  });
-  const json = await res.json().catch(() => ({}));
-  // A signed-out session answers 200 with the login page, not JSON.
-  if (!res.ok || !json.success) throw new Error(json.error ?? "That didn't save. Sign in again if this keeps happening.");
-}
-
-/** Saves the ticks a moment after the last one, one save at a time, newest last. */
-function useSavedPicks(start: CropPicks) {
-  const [picks, setPicks] = useState(start);
-  const [status, setStatus] = useState<"saved" | "saving" | "failed">("saved");
-  const waiting = useRef<CropPicks | null>(null);
-  const busy = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  const flush = useCallback(async () => {
-    if (busy.current) return;
-    busy.current = true;
-    while (waiting.current) {
-      const next = waiting.current;
-      waiting.current = null;
-      try {
-        await post({ picks: next });
-        if (!waiting.current) setStatus("saved");
-      } catch {
-        waiting.current ??= next;
-        setStatus("failed");
-        break;
-      }
-    }
-    busy.current = false;
-  }, []);
-
-  const change = useCallback((update: (p: CropPicks) => CropPicks) => {
-    setPicks((old) => {
-      const next = update(old);
-      waiting.current = next;
-      return next;
-    });
-    setStatus("saving");
-    clearTimeout(timer.current);
-    timer.current = setTimeout(flush, 500);
-  }, [flush]);
-
-  useEffect(() => {
-    const leave = () => {
-      if (waiting.current) void post({ picks: waiting.current }, true).catch(() => {});
-    };
-    window.addEventListener("pagehide", leave);
-    return () => {
-      window.removeEventListener("pagehide", leave);
-      leave();
-    };
-  }, []);
-
-  return { picks, change, status, retry: flush };
-}
+const post = (body: unknown, keepalive = false) => postJson("/api/meeting/crop-pictures", body, keepalive);
+const savePicks = (picks: CropPicks, leaving: boolean) => post({ picks }, leaving);
 
 const without = (ids: string[], drop: string[]) => ids.filter((i) => !drop.includes(i));
 
 export function CropPictureSheet({ crops, startPicks }: { crops: CropPicture[]; startPicks: CropPicks }) {
   const [list, setList] = useState(crops);
-  const { picks, change, status, retry } = useSavedPicks(startPicks);
+  const { value: picks, change, status, retry } = useSavedValue(startPicks, savePicks);
   const [size, setSize] = useState<SheetSize>("small");
   const [preparing, setPreparing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
