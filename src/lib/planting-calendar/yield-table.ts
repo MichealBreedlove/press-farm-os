@@ -139,6 +139,9 @@ export function yieldTable(plantings: PlantingRow[], numbers: YieldTableNumbers)
       continue;
     }
 
+    // Left out on purpose, so it is not named as missing either.
+    if (rule?.off && !entered) continue;
+
     const guess = entered || !rule ? null : estimateYield(p, rules, layout, rowShare(p, all));
     if (!guess || !rule || (!guess.yearly && !days)) {
       // Trays are counted once they have a row.

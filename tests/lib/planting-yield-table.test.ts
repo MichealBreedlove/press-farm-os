@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_FIELD_LAYOUT, parseYieldRules, yieldCell, yieldTable, yieldTableNotes } from "@/lib/planting-calendar";
+import { DEFAULT_FIELD_LAYOUT, parseYieldRules, plantingYields, yieldCell, yieldTable, yieldTableNotes } from "@/lib/planting-calendar";
 import type { CropYieldNumbers, PlantingRow, YieldRule } from "@/lib/planting-calendar";
 
 const RULES: YieldRule[] = [
@@ -77,6 +77,16 @@ describe("yieldTable", () => {
     const t = table([row({ crop_name: "Mystery" }), row({ harvest_start: null, crop_name: "Radish" }), row({ crop_name: "Tray crop", location_quadrant: null, location_rows: null })]);
     expect(t.uncounted).toEqual(["Mystery", "Radish"]);
     expect(yieldTableNotes(t).at(-1)).toContain("Mystery, Radish");
+  });
+
+  it("leaves out a crop whose rule is off, without naming it as not counted", () => {
+    const rules = RULES.map((r) => (r.crop[0] === "radish" ? { ...r, off: true } : r));
+    const rows = [row(), row({ crop_name: "Bean" })];
+    const numbers = { rules, crops: new Map<string, CropYieldNumbers>(), layout: DEFAULT_FIELD_LAYOUT, all: rows };
+    const t = yieldTable(rows, { ...numbers, year: 2027 });
+    expect(t.crops.map((c) => c.crop)).toEqual(["Bean"]);
+    expect(t.uncounted).toEqual([]);
+    expect(Array.from(plantingYields(rows, numbers).keys())).toEqual([rows[1]!.id]);
   });
 });
 

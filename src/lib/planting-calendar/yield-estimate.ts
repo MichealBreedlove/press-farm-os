@@ -57,6 +57,8 @@ export interface YieldRule extends YieldRate {
   also?: YieldRate;
   /** How a yearly crop's year falls over the months, "1" to "12" to a weight; months left out give nothing. */
   months?: Record<string, number>;
+  /** Left out of every estimate for now, with the rate kept for when it comes back. */
+  off?: boolean;
   /** Where the rate comes from, in plain words. */
   basis?: string;
 }
@@ -123,6 +125,7 @@ export function parseYieldRules(value: string | null | undefined): YieldRule[] {
         (rule.or === undefined || isRate(rule.or)) &&
         (rule.also === undefined || isRate(rule.also)) &&
         (rule.months === undefined || isMonths(rule.months)) &&
+        (rule.off === undefined || typeof rule.off === "boolean") &&
         [rule.plantsPerFoot, rule.maxWeeks, rule.firstPickDays].every((n) => n === undefined || (isNumber(n) && n > 0))
       );
     });
@@ -183,13 +186,13 @@ export function rowShare(p: PlantingRow, all: PlantingRow[]): number {
 }
 
 /**
- * About what a planting should give; null when no rule covers it, or its rows
+ * About what a planting should give; null when no rule covers it, its rule is off, or its rows
  * or dates are not known yet. `share` = how many plantings split its rows.
  */
 export function estimateYield(p: PlantingRow, rules: YieldRule[], layout: FieldLayout, share = 1): YieldEstimate | null {
   if (p.status === "cancelled") return null;
   const rule = yieldRuleFor(p, rules);
-  if (!rule) return null;
+  if (!rule || rule.off) return null;
 
   const wholeFeet = rowFeetOf(p, layout);
   const feet = wholeFeet === null ? null : wholeFeet / Math.max(1, share);
