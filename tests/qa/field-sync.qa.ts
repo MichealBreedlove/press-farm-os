@@ -24,7 +24,7 @@ async function isolate(page: Page, admin = false, extras?: Sample["extras"]) {
     const url = new URL(req.url());
     if (url.origin === "http://127.0.0.1:4173") {
       if (req.method() === "GET" && !url.pathname.startsWith("/api/")) return route.continue();
-      if (!admin && req.method() === "GET" && url.pathname === "/api/harvest/revision") {
+      if ((!admin || extras) && req.method() === "GET" && url.pathname === "/api/harvest/revision") {
         return route.fulfill({json:{revision:state.version ?? "original"}});
       }
       if (!admin && req.method() === "POST" && url.pathname === "/api/harvest/picked") {
@@ -44,7 +44,7 @@ async function isolate(page: Page, admin = false, extras?: Sample["extras"]) {
     rejected.push(req.method() + " " + url.origin + url.pathname);
     return route.abort();
   });
-  await page.goto(fixture + (admin ? "?admin" : extras ? "?extras" : ""));
+  await page.goto(fixture + (admin ? (extras ? "?admin&extras" : "?admin") : extras ? "?extras" : ""));
   await expect(other(page)).toHaveAttribute("aria-checked","false");
   return { state, requests, rejected };
 }
@@ -122,17 +122,17 @@ test("coming back to the live list refreshes a chef addition without repeating a
   expect(rejected).toEqual([]);
 });
 
-test("manager preview separates harvest, packing, delivery and receipt and resets on reload", async ({page}) => {
+test("manager preview tracks each stage on one crop card and resets on reload", async ({page}) => {
   const { requests, rejected } = await isolate(page,true);
   await expect(page.getByText(/^Preview only/)).toBeVisible();
-  const handoff = page.getByRole("region",{name:"Kitchen handoff"});
-  await handoff.locator("summary").filter({hasText:"PRESS"}).click();
+  await expect(page.getByRole("heading",{name:"Pack and deliver"})).toHaveCount(0);
+  const handoff = page.getByRole("article").getByRole("group",{name:"PRESS",exact:true});
   await expect(page.getByRole("region", {name:"Harvest progress"})).toHaveCount(1);
-  await expect(handoff.getByRole("checkbox")).toHaveCount(0);
+  await expect(handoff.getByRole("checkbox")).toHaveCount(1);
   await expect(page.getByRole("checkbox",{name:/Mark harvested.*Sungold/})).toHaveCount(3);
   const adjustment = handoff.getByRole("button",{name:/Shortage or substitute/});
   await expect(adjustment).toHaveCount(1);
-  await expect(adjustment).toContainText("PRESS note");
+  await expect(handoff).toContainText("PRESS note");
   await adjustment.click();
   await expect(handoff.getByLabel("Picked quantity")).toHaveValue("5");
   await handoff.getByRole("button",{name:"Cancel"}).click();
@@ -146,12 +146,12 @@ test("manager preview separates harvest, packing, delivery and receipt and reset
   await expect(deliver).toBeDisabled();
   await pack.click();
   await expect(pack).toHaveAttribute("aria-pressed","true");
-  await expect(handoff.getByRole("button",{name:/PRESS note/})).toBeDisabled();
+  await expect(adjustment).toHaveCount(0);
   await expect(deliver).toBeEnabled();
   await deliver.click();
   await expect(pack).toBeDisabled();
   await expect(deliver).toHaveAttribute("aria-pressed","true");
-  await expect(handoff.locator("summary").filter({hasText:"PRESS"})).toContainText(/1 packed.*1 delivered.*0 received/);
+  await expect(page.getByRole("region",{name:"Harvest progress"})).toContainText(/1 packed.*1 delivered.*0 received/);
   await expect(other(page)).toHaveAttribute("aria-checked","false");
   expect(await queueLength(page)).toBe(0);
   await page.reload();
@@ -258,3 +258,48 @@ for (const lang of ["en","es"] as const) {
     expect(rejected).toEqual([]);
   });
 }
+
+test("manager sends an extra to the chosen kitchen only and removes it at the saved version", async ({page}) => {
+  const { state, rejected, requests } = await isolate(page,true,[]);
+  const url = "http://127.0.0.1:4173/api/orders/00000000-0000-4000-8000-000000000021/extras";
+  const posts: {request_id:string; item_id:string; quantity:number; unit:string}[] = [];
+  const deletes:string[] = [];
+  await page.route(u => u.origin + u.pathname === url, async route => {
+    const req = route.request();
+    if (req.method() === "DELETE") {
+      deletes.push(req.url());
+      state.extras = [];
+      return route.fulfill({json:{deleted:true}});
+    }
+    if (req.method() !== "POST") return route.fallback();
+    const body = req.postDataJSON();
+    posts.push(body);
+    const line = {id:body.request_id, itemName:"Basil", quantity:body.quantity, unit:body.unit, version:chefVersion};
+    if (!state.extras!.some(x=>x.id===line.id)) state.extras!.push(line);
+    if (posts.length === 1) return route.abort("connectionfailed");
+    return route.fulfill({json:{line}});
+  });
+  await page.getByRole("button",{name:/Add extra/i}).click();
+  const kitchen = page.getByRole("combobox",{name:"Kitchen",exact:true});
+  await kitchen.selectOption({label:"PRESS"});
+  await kitchen.selectOption({label:"Understudy"});
+  await page.getByRole("button",{name:/^Basil/}).click();
+  await page.getByRole("button",{name:"LB",exact:true}).click();
+  await page.getByLabel("Qty").fill("2.5");
+  const submit = page.getByRole("button",{name:"Add to Delivery"});
+  await submit.click();
+  await expect(page.getByText(/Could not confirm this extra/)).toBeVisible();
+  await submit.click();
+  await expect(page.getByText("Added 2.5 LB of Basil for Understudy")).toBeVisible();
+  const extra = page.getByRole("group",{name:"Understudy extra"});
+  await expect(extra).toHaveCount(1);
+  await expect(page.getByRole("group",{name:"PRESS extra"})).toHaveCount(0);
+  expect(posts).toHaveLength(2);
+  expect(posts[0]).toMatchObject({item_id:"00000000-0000-4000-8000-000000000050",quantity:2.5,unit:"lb"});
+  expect(posts[1]).toEqual(posts[0]);
+  await extra.getByRole("button",{name:"Remove Basil"}).click();
+  await expect(extra).toHaveCount(0);
+  expect(deletes).toEqual([url+"?lineId="+posts[0].request_id+"&version="+chefVersion]);
+  expect(requests).toEqual([]);
+  expect(rejected).toEqual([]);
+});

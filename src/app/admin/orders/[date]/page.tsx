@@ -11,8 +11,6 @@ import { EditOrderLink } from "./EditOrderLink";
 import { PickProgressBadge } from "./PickProgressBadge";
 import { DeleteOrderButton } from "./DeleteOrderButton";
 import { InlineShortageRow } from "./InlineShortageRow";
-import { AddExtraRow } from "./AddExtraRow";
-import { ExtrasList } from "./ExtrasList";
 import { AdminHarvestChecklist } from "./AdminHarvestChecklist";
 import { aggregateHarvest } from "@/lib/harvest";
 import { PrintButton } from "./PrintButton";
@@ -81,9 +79,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
       .select("id, name, category, unit_type, default_price, unit_prices")
       .eq("is_archived", false)
       .order("name"),
-    // delivery_items for this date so we can surface "extras" admin has
-    // already added during pick-and-pack. An extra is a delivery_item whose
-    // item_id has no matching order_item on the same restaurant's order.
+    // Explicit bonus lines belong to one kitchen and date, across all events.
     (admin as any)
       .from("deliveries")
       .select(`
@@ -91,7 +87,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         delivery_items (
           received_at, ${preview ? "" : "field_version, packed_at, dropped_at,"}
           id, item_id, quantity, unit, unit_price, is_bonus,
-          items ( id, name, unit_type )
+          items ( id, name, unit_type, category )
         )
       `)
       .eq("delivery_date", date),
@@ -132,29 +128,12 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
     auditByOrder.set(row.order_id, list);
   }
 
-  // Build a map: restaurant_id → list of "extras" (delivery_items not on the order)
-  const extrasByRestaurant: Record<string, Array<{ id: string; itemName: string; quantity: number; unit: string; locked: boolean; version: string | null }>> = {};
+  // Extras go to one kitchen delivery, never to every order for that kitchen.
+  const extraOrders:Record<string,string> = {};
   for (const order of orders) {
-    const orderedItemIds = new Set(
-      (order.order_items ?? []).map((oi: any) => oi.availability_item?.item?.id).filter(Boolean),
-    );
-    const delivery = (deliveriesRaw ?? []).find((d: any) => d.restaurant_id === order.restaurant?.id);
-    // An "extra" is a delivery line flagged is_bonus (the explicit signal set
-    // by "Add Extra Item"). We also keep the legacy heuristic — a delivered
-    // item that isn't on the chef's order — so extras added before is_bonus
-    // was wired still surface. A bonus of an already-ordered item now shows
-    // because is_bonus catches it (the heuristic alone never would).
-    const extras = (delivery?.delivery_items ?? [])
-      .filter((di: any) => di.items && (di.is_bonus || !orderedItemIds.has(di.items.id)))
-      .map((di: any) => ({
-        id: di.id,
-        locked: !!(di.received_at || di.packed_at || di.dropped_at),
-        version: di.field_version ?? null,
-        itemName: di.items.name,
-        quantity: Number(di.quantity ?? 0),
-        unit: String(di.unit ?? "").toUpperCase(),
-      }));
-    extrasByRestaurant[order.id] = extras;
+    const kitchen = order.restaurant?.id;
+    if (!kitchen || order.locked || !["submitted","in_progress"].includes(order.status)) continue;
+    if (!extraOrders[kitchen] || order.id < extraOrders[kitchen]) extraOrders[kitchen] = order.id;
   }
 
   // ── Combined harvest grid + pick progress ──
@@ -279,11 +258,11 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
             interactive per-restaurant workflow below is hidden on print. */}
         {harvestItemCount > 0 && (
           <div className="print:hidden">
-            <h2 className="text-xl font-semibold text-farm-dark">Harvest checklist</h2>
-            <p className="text-sm text-farm-muted">Check a crop for all kitchens or select one kitchen’s share. Open a kitchen below to report a shortage.</p>
+            <h2 className="text-xl font-semibold text-farm-dark">Shared checklist</h2>
+            <p className="text-sm text-farm-muted">Check the crop for all kitchens or just one kitchen’s share. Mark each portion packed, then delivered. Extras go straight to packing.</p>
           </div>
         )}
-          <AdminHarvestChecklist
+          <AdminHarvestChecklist extraOrders={extraOrders} extraItems={catalogItems}
             key={user.id+date}
             date={date} actor={user.id} revision={revision} preview={preview} handoffs={handoffs} edits={edits}
             lineOrders={Object.fromEntries(orders.flatMap((o: any) => (o.order_items ?? []).map((line: any) => [line.id, o.id])))}
@@ -298,8 +277,8 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         <div className="print:hidden space-y-6">
         {orders.length > 0 && (
           <div>
-            <h2 className="text-xl font-semibold text-farm-dark">Order details & extras</h2>
-            <p className="text-sm text-farm-muted">Review chef notes, add extras and manage individual orders.</p>
+            <h2 className="text-xl font-semibold text-farm-dark">Order details</h2>
+            <p className="text-sm text-farm-muted">Review chef notes and manage individual orders.</p>
           </div>
         )}
         {/* Empty-receiver banner — shown only when there are orders to pick
@@ -408,20 +387,6 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
                       canEdit={false} catalogItems={[]} />
                   )}
                 </details>
-              )}
-
-              {/* Extras already added (delivery_items not on the original order).
-                  Always renders if any exist — admin needs visibility on what's
-                  going out beyond the chef's order even after fulfillment. */}
-              <ExtrasList readOnly={preview || order.locked} orderId={order.id} extras={extrasByRestaurant[order.id] ?? []} />
-
-              {/* Add extras during pick-and-pack — only when the order is still
-                  open (not fulfilled or cancelled). Shows up inline below the
-                  items list so admin can throw produce in without leaving the page. */}
-              {!preview && !order.locked && order.status !== "fulfilled" && order.status !== "cancelled" && (
-                <div className="px-4 py-3 border-t border-farm-dark/5">
-                  <AddExtraRow orderId={order.id} allItems={catalogItems} />
-                </div>
               )}
 
               {/* Actions */}

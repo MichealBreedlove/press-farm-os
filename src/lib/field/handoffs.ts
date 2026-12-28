@@ -1,3 +1,5 @@
+import type { HarvestGridRow } from "@/lib/harvest";
+import type { ItemCategory, UnitType } from "@/types";
 import type { Change, FieldLine } from "./change";
 
 type Checked = { id:string; field_version?:string|null; received_at?:string|null; packed_at?:string|null; dropped_at?:string|null };
@@ -5,12 +7,14 @@ type Request = Checked & {
   quantity_requested:number; quantity_fulfilled?:number|null; unit_type?:string|null; size_label?:string|null;
   variety_key?:string|null; color_key?:string|null; is_shorted?:boolean; picked_at?:string|null;
   replacement_label?:string|null; replacement_quantity?:number|null; replacement_unit?:string|null;
-  availability_item?:{ item?:{ name:string; unit_type?:string|null } | null } | null;
+  availability_item?:{ item?:{ id?:string; category?:string; name:string; unit_type?:string|null } | null } | null;
 };
 type Order = { id:string; status:string; event_name?:string|null; restaurant?:{id:string;name:string}; order_items?:Request[] };
 type Delivery = { restaurant_id:string; closed_at?:string|null; closed_by_name?:string|null; status:string;
-  delivery_items?: (Checked & { quantity:number; unit:string; is_bonus:boolean; items?:{name:string}|null })[] };
+  delivery_items?: (Checked & { quantity:number; unit:string; is_bonus:boolean; items?:{id?:string;category?:string;name:string}|null })[] };
+type Crop = Pick<HarvestGridRow,"itemId"|"name"|"unit"|"sizeLabel"|"colorKey"|"varietyKey"> & { category: ItemCategory };
 export type Parcel = FieldLine & {
+  crop?: Crop;
   label:string; amount:string; note:string; picked:boolean; packed:boolean; dropped:boolean; received:boolean; omitted:boolean;
 };
 export type Handoff = { id:string; kitchen:string; locked:boolean; signedBy:string|null; lines:Parcel[] };
@@ -27,7 +31,10 @@ export function buildHandoffs(orders:Order[], deliveries:Delivery[]):Handoff[] {
     if (!groups.has(r.id)) {
       const d = deliveries.find(x => x.restaurant_id===r.id);
       const lines = (d?.delivery_items ?? []).filter(l => l.is_bonus).map(l => ({
-        ...progress(l), label:l.items?.name ?? "Extra", amount:Number(l.quantity)+" "+l.unit,
+        ...progress(l),
+        crop:{itemId:l.items?.id ?? l.id, name:l.items?.name ?? "Extra", category:l.items?.category as ItemCategory,
+          unit:l.unit.trim().toLowerCase() as UnitType},
+        label:l.items?.name ?? "Extra", amount:Number(l.quantity)+" "+l.unit,
         qty:Number(l.quantity), bonus:true, picked:false, omitted:false, note:"Extra",
       }));
       groups.set(r.id,{id:r.id,kitchen:r.name,lines,locked:!!d?.closed_at || d?.status==="finalized" || d?.status==="closed",
@@ -42,6 +49,9 @@ export function buildHandoffs(orders:Order[], deliveries:Delivery[]):Handoff[] {
       const replacement = l.is_shorted && l.replacement_label ?
         [l.replacement_quantity,l.replacement_unit,l.replacement_label].filter(Boolean).join(" ") : "";
       group.lines.push({ ...progress(l),qty,bonus:false,
+        crop:{itemId:item?.id ?? l.id, name:item?.name ?? "Item", category:item?.category as ItemCategory,
+          unit:unit.trim().toLowerCase() as UnitType, sizeLabel:l.size_label?.trim(), colorKey:l.color_key?.trim(),
+          varietyKey:l.variety_key?.trim()},
         label:[item?.name ?? "Item",l.size_label,l.color_key,l.variety_key,order.event_name].filter(Boolean).join(" · "),
         amount:actual+" "+unit+(replacement ? (actual>0 ? " + " : " · ")+replacement : ""),
         note:l.is_shorted ? "Shortage · ordered "+qty+" "+unit : "",
