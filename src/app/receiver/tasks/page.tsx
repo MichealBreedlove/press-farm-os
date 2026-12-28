@@ -10,21 +10,22 @@ export const dynamic = "force-dynamic";
 /**
  * /receiver/tasks — the whole farm task list, each task in English AND the
  * Spanish the farm hands read (the receiver is the crew's translator). Since
- * 2026-12-28 the receiver has the same task access as Micheal: every task,
- * his own and the microgreens included, with create, edit, delete and finish.
+ * 2026-12-28 the receiver has the same task access as Micheal — his own tasks
+ * included, with create, edit, delete and finish. Microgreen tasks are left
+ * out: they crowd the list (farm meeting, 2026-12-28).
  */
 export default async function ReceiverTasksPage() {
   await requireReceiverPage();
   const admin = createAdminClient();
   const today = todayPacific();
-  const board = await loadTaskBoard(admin, today, { upcomingDays: 30, doneDays: 30 });
+  const board = await loadTaskBoard(admin, today, { upcomingDays: 30, doneDays: 30, hideMicrogreens: true });
 
   return (
     <main id="main" className="min-h-screen pb-24 bg-farm-cream">
       <EditorialHero
         eyebrow="Receiving"
         title="Farm Tasks"
-        subtitle="Everything on the farm task list — English and Spanish"
+        subtitle="Everyone's farm tasks — English and Spanish"
         flower="green-leaf"
         backHref="/receiver"
       />

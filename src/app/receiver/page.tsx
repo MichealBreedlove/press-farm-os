@@ -115,7 +115,7 @@ export default async function ReceiverPage({ searchParams }: Props) {
   const lastNotifiedAt = (lastNotifyRaw as { sent_at: string } | null)?.sent_at ?? null;
 
   // Tasks due by today — the count on the "Farm tasks" link.
-  const openTaskCount = (await loadTaskBoard(admin, today)).todo.length;
+  const openTaskCount = (await loadTaskBoard(admin, today, { hideMicrogreens: true })).todo.length;
 
   return (
     <main id="main" className="min-h-screen pb-24 bg-farm-cream">

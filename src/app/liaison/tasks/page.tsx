@@ -7,12 +7,12 @@ import { todayPacific } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
-/** /liaison/tasks — the whole farm task list; the liaison may create, edit, delete and finish tasks. */
+/** /liaison/tasks — the whole farm task list; the liaison may create, edit, delete and finish tasks. Microgreen tasks are left out, as on the receiver's list. */
 export default async function LiaisonTasksPage() {
   await requireLiaisonPage();
   const admin = createAdminClient();
   const today = todayPacific();
-  const board = await loadTaskBoard(admin, today, { upcomingDays: 30, doneDays: 30 });
+  const board = await loadTaskBoard(admin, today, { upcomingDays: 30, doneDays: 30, hideMicrogreens: true });
 
   return (
     <main id="main" className="min-h-screen pb-28 bg-farm-cream">

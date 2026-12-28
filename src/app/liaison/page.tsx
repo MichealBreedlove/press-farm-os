@@ -29,7 +29,7 @@ export default async function LiaisonHome() {
 
   const [production, board, micro, orderable] = await Promise.all([
     loadProductionSummary(admin, today),
-    loadTaskBoard(admin, today, { doneDays: 7 }),
+    loadTaskBoard(admin, today, { doneDays: 7, hideMicrogreens: true }),
     loadMicrogreenStatus(admin),
     loadNextDelivery(admin, today),
   ]);
