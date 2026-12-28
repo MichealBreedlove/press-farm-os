@@ -23,6 +23,7 @@ import {
   type PlantingRow,
   type StageKey,
 } from "@/lib/planting-calendar";
+import { boxBar, boxGroups, type BoxPlanting, type CalendarBox } from "@/lib/planter-beds/calendar";
 import { addDaysISO } from "@/lib/utils";
 import { CORN_FIELD } from "@/lib/tasks/location";
 import { mapCropName } from "./farm-map";
@@ -60,6 +61,8 @@ export interface CalendarPage {
   title: string;
   /** The greenhouse page: its bars are starts in trays and pots, not rows. */
   starts: boolean;
+  /** A planter box page: a line is a box, not a row. */
+  boxes: boolean;
   /** Height of one line, in points. */
   trackHeight: number;
   lanes: SheetLane[];
@@ -166,6 +169,50 @@ export function calendarPages(plantings: PlantingRow[], layout: FieldLayout, yea
   ].flatMap(paginate);
 }
 
+/** The planter boxes, as the calendar on screen shows them: every box a line, empty ones too. */
+export function boxCalendarPages(boxes: CalendarBox[], plantings: BoxPlanting[], year: number, today: string): CalendarPage[] {
+  const win = timelineWindow(year, 1, 12);
+  const lane = (box: CalendarBox): SheetLane => {
+    const drawn = plantings.filter((p) => p.box_id === box.id).flatMap((p) => {
+      const bar = boxBar(p, today, win.end > today ? win.end : today);
+      const at = bar && spanGeometry(bar.span, win);
+      return bar && at ? [{ p, bar, at }] : [];
+    });
+    const packed = packTracks(drawn.map(({ p, bar }) => ({ id: p.id, ...bar.span })));
+    const tracks: SheetBar[][] = Array.from({ length: packed.count }, () => []);
+    for (const { p, bar, at } of drawn) {
+      const steps = [
+        p.sow_date && p.sow_date < p.planted_date ? `sow ${day(p.sow_date, year)}` : null,
+        `plant ${day(p.planted_date, year)}`,
+        p.harvest_start ? `pick ${day(p.harvest_start, year)}${p.harvest_end ? `–${day(p.harvest_end, year)}` : ""}` : null,
+        bar.openEnd || !p.end_date ? null : `out ${day(p.end_date, year)}`,
+      ].filter(Boolean).join(" · ");
+      const short = bar.openEnd ? `from ${day(bar.span.start, year)}` : `${day(bar.span.start, year)}–${day(bar.span.end, year)}`;
+      tracks[packed.tracks[p.id]!]!.push({
+        id: p.id,
+        left: at.left,
+        right: at.left + at.width,
+        room: 1,
+        segments: bar.segments.flatMap((s) => {
+          const g = spanGeometry(s, win);
+          return g ? [{ stage: s.stage, ...g }] : [];
+        }),
+        planned: p.status === "planned",
+        name: p.name,
+        crop: p.name,
+        // A plant that was there before this year needs no dates on its bar.
+        dates: bar.openEnd && bar.span.start < win.start ? [] : [steps, short],
+        yields: [],
+      });
+    }
+    setRoom(tracks);
+    return { key: box.id, label: box.name, tracks };
+  };
+  return boxGroups(boxes)
+    .map((g) => ({ key: g.key, title: `Planter boxes, ${g.label}`, lanes: g.boxes.map(lane) }))
+    .flatMap(paginate);
+}
+
 /** How far each bar's words may run: up to the next bar on its line. */
 function setRoom(tracks: SheetBar[][]) {
   for (const track of tracks) {
@@ -237,6 +284,7 @@ function paginate(group: { key: string; title: string; lanes: SheetLane[] }): Ca
     return {
       key: `${group.key}-${i}`,
       starts,
+      boxes: group.key.startsWith("box-"),
       title: i === 0 ? group.title : `${group.title} (continued)`,
       trackHeight: Math.min(starts ? MAX_START_TRACK : MAX_TRACK, LANES_HEIGHT / Math.max(1, count)),
       lanes,

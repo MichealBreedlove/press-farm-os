@@ -19,7 +19,7 @@ function Entry({ swatch, label, meaning }: { swatch: ReactNode; label: string; m
 const LIST = "grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-5";
 
 /** What the timeline's colours mean, above the bars: the stages always, the other marks one tap away. */
-export function CalendarLegend({ view, frost }: { view: "rows" | "crops"; frost: FrostDates }) {
+export function CalendarLegend({ view, frost }: { view: "rows" | "boxes" | "crops"; frost: FrostDates }) {
   return (
     <section aria-label="Color key" className="border-b border-farm-dark/5 px-3 pt-2.5">
       <ul className={LIST}>
@@ -39,7 +39,7 @@ export function CalendarLegend({ view, frost }: { view: "rows" | "crops"; frost:
             </span>
           }
           label="Pale, dashed outline"
-          meaning="planned, not sown yet"
+          meaning={view === "boxes" ? "planned, not in the box yet" : "planned, not sown yet"}
         />
       </ul>
       <details className="group">
@@ -72,6 +72,12 @@ export function CalendarLegend({ view, frost }: { view: "rows" | "crops"; frost:
                 meaning="how full the quadrant is; darker is fuller"
               />
             </>
+          ) : view === "boxes" ? (
+            <Entry
+              swatch={<span className="h-1.5 w-6 bg-gradient-to-r from-farm-green/15 to-farm-green/90" />}
+              label="Green strip under the months"
+              meaning="how many of the boxes are in use; darker is more"
+            />
           ) : (
             <Entry
               swatch={<span className="h-3.5 w-6 rounded-sm border border-dashed border-red-700/40 bg-red-50" />}

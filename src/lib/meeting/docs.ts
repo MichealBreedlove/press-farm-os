@@ -25,7 +25,7 @@ export const MEETING_DOCS: MeetingDoc[] = [
   { key: "farm-map", title: "Farm map", description: "Overview and one page per quadrant, with what is in each row now", href: sheetHref("farm-map"), paper: "landscape" },
   { key: "farm-map-summer", title: "Farm map, summer plan", description: "The same map with what is planned to be in each row on July 20", href: `${sheetHref("farm-map")}&map=summer`, paper: "landscape" },
   { key: "planter-boxes", title: "Planter box maps", description: "PRESS back garden and Under-Study, with what is in each box now", href: sheetHref("planter-boxes"), paper: "landscape" },
-  { key: "planting-calendar", title: "Planting calendar", description: "Every row from January to December, one page per quadrant, with each planting’s estimated yield, then a table of each crop’s estimated yield by month and week", href: sheetHref("planting-calendar"), paper: "landscape" },
+  { key: "planting-calendar", title: "Planting calendar", description: "Every row from January to December, one page per quadrant, then every planter box, with each row’s estimated yield, then a table of each crop’s estimated yield by month and week", href: sheetHref("planting-calendar"), paper: "landscape" },
   { key: "decisions", title: "Crop decisions", description: "What each crop should give in each season, by week, by month and for the year, with a Yes or No box for each", href: "/admin/meeting/decisions", paper: "landscape" },
   { key: "crop-pictures", title: "Crop pictures", description: "A picture of each item you harvest. Tick the ones to print", href: "/admin/meeting/crop-pictures", paper: "portrait" },
 ];

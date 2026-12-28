@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
 import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, parseGreenhouseRacks, parseGreenhouseRules, parseYieldRules, toPlantingRow } from "@/lib/planting-calendar";
 import { parseLeaveOff } from "@/lib/meeting/leave-off";
+import { loadBoxCalendar } from "@/lib/planter-beds/server";
 import { loadLeaveOff } from "@/lib/meeting/server";
 import { loadHarvestRecords, loadOrderedLines, loadPlantingSeedLogs, loadPlantingTaskInfo, loadSeedLots } from "@/lib/planting-calendar/server";
 import { windowLabel } from "@/lib/tasks/due";
@@ -40,7 +41,7 @@ export default async function PlantingCalendarPage() {
   const admin = createAdminClient();
   const today = todayPacific();
 
-  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people, notesRes, seedLots, seedLogs, harvests, leaveOff, traysRes] = await Promise.all([
+  const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people, notesRes, seedLots, seedLogs, harvests, leaveOff, traysRes, boxCalendar] = await Promise.all([
     admin
       .from("plantings")
       .select("*")
@@ -92,6 +93,11 @@ export default async function PlantingCalendarPage() {
     loadLeaveOff().then(parseLeaveOff, () => null),
     // Microgreens grow on the same racks as the starts; the ready ones are moved to a rack of their own.
     admin.from("microgreen_trays").select("status").in("status", ["soaking", "blackout", "light"]).limit(1000),
+    // The planter boxes, on their own tab. Null = unreadable, and the tab says so.
+    loadBoxCalendar().catch((err) => {
+      console.error("[crop-plan] planter boxes", err);
+      return null;
+    }),
   ]);
 
   // Until they are moved into the light, microgreens stand on the bottom shelves.
@@ -177,6 +183,7 @@ export default async function PlantingCalendarPage() {
         greenhouseRacks={parseGreenhouseRacks(frostRes.data?.find((r) => r.key === "greenhouse_racks")?.value)}
         microgreenTrays={microgreenTrays}
         locationReady={locationReady}
+        boxCalendar={boxCalendar}
         leaveOff={leaveOff}
       />
     </main>

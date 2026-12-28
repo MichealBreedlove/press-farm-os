@@ -104,7 +104,7 @@ export function BoxDetailClient({ boxId, items, plantings, activity }: Props) {
                       : ""}
                   </div>
                   <div className="text-xs text-farm-muted">
-                    planted {p.planted_date}
+                    {p.status === "planned" ? "planned, in the box" : "planted"} {p.planted_date}
                     {p.end_date ? ` · ${p.lifecycle === "annual" ? "ends" : "removed"} ${p.end_date}` : ""}
                     {p.status === "removed" ? " · removed" : ""}
                   </div>

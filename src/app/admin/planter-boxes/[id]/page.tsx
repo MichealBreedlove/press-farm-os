@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 const money = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
 function valueToDate(p: any, today: string): number {
+  if (p.status === "planned") return 0;
   const acc = plantingAccrual({
     lifecycle: p.lifecycle,
     valueAmount: Number(p.value_amount),

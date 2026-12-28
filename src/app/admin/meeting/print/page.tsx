@@ -8,12 +8,13 @@ import { SheetPrintStyle } from "@/components/meeting/Sheet";
 import { AutoPrint } from "@/components/shared/AutoPrint";
 import { PrintButton } from "@/components/shared/PrintButton";
 import { requireAdmin } from "@/lib/api-auth";
-import { calendarPages, defaultYear, isDated } from "@/lib/meeting/calendar-sheet";
+import { boxCalendarPages, calendarPages, defaultYear, isDated } from "@/lib/meeting/calendar-sheet";
 import { parseSheetKeys, sheetHref } from "@/lib/meeting/docs";
 import { farmMap, summerDay } from "@/lib/meeting/farm-map";
 import { planterMap } from "@/lib/meeting/planter-map";
 import { loadBoxesForPrint, loadPlantingsForPrint, loadYieldNumbers } from "@/lib/meeting/server";
 import { plantingLabel, plantingWhereShort, plantingYields, yieldTable, type PlantingRow } from "@/lib/planting-calendar";
+import { loadBoxCalendar } from "@/lib/planter-beds/server";
 import { createClient } from "@/lib/supabase/server";
 import { todayPacific } from "@/lib/utils";
 
@@ -52,6 +53,7 @@ export default async function MeetingPrintPage({
     showsPlantings ? loadPlantingsForPrint() : null,
     docs.includes("planter-boxes") ? loadBoxesForPrint() : null,
     docs.includes("planting-calendar") ? loadYieldNumbers() : null,
+    docs.includes("planting-calendar") ? loadBoxCalendar() : null,
   ]).catch((err) => {
     console.error("[meeting/print]", err);
     return null;
@@ -65,7 +67,7 @@ export default async function MeetingPrintPage({
       </main>
     );
   }
-  const [field, boxes, numbers] = loaded;
+  const [field, boxes, numbers, boxCalendar] = loaded;
   // The calendar shows every planting, the same as the one on screen; the leave-off list is for the farm map.
   const all = field ? [...field.shown, ...field.leftOff] : [];
   const yields = field && numbers ? plantingYields(all, { ...numbers, layout: field.layout, all }) : undefined;
@@ -109,7 +111,7 @@ export default async function MeetingPrintPage({
         </div>
         {docs.includes("farm-map") && field && <FarmMapSheets map={farmMap(field.shown, field.leftOff, field.layout, mapDay)} asOf={asOf} planFor={mapDay && dayText(mapDay)} />}
         {docs.includes("planter-boxes") && boxes && <PlanterSheets map={planterMap(boxes)} asOf={asOf} />}
-        {docs.includes("planting-calendar") && field && <CalendarSheets pages={calendarPages(all, field.layout, year, yields, field.greenhouseRules)} year={year} asOf={asOf} />}
+        {boxCalendar && field && <CalendarSheets pages={[...calendarPages(all, field.layout, year, yields, field.greenhouseRules), ...boxCalendarPages(boxCalendar.boxes, boxCalendar.plantings, year, today)]} year={year} asOf={asOf} />}
         {field && numbers && (
           <YieldSheets
             table={yieldTable(all, { ...numbers, layout: field.layout, year, all })}

@@ -55,7 +55,7 @@ function Bar({ bar, y, h }: { bar: SheetBar; y: number; h: number }) {
   return (
     <g>
       {bar.segments.map((s) => (
-        <rect key={s.stage} x={X0 + s.left * WIDTH} y={y + 1.5} width={s.width * WIDTH} height={h - 3} fill={FILL[s.stage]} fillOpacity={bar.planned ? 0.55 : 1} />
+        <rect key={`${s.stage}-${s.left}`} x={X0 + s.left * WIDTH} y={y + 1.5} width={s.width * WIDTH} height={h - 3} fill={FILL[s.stage]} fillOpacity={bar.planned ? 0.55 : 1} />
       ))}
       <rect x={left} y={y + 1.5} width={(bar.right - bar.left) * WIDTH} height={h - 3} fill="none" stroke={INK.green} strokeWidth={0.6} strokeDasharray={bar.planned ? "3 2" : undefined} />
       {lines.map((line, i) => (
@@ -133,7 +133,7 @@ function StartsLegend() {
 }
 
 /** The colour key at the top of every sheet: two columns of stages, then what a dashed bar and "est." mean. */
-function Legend() {
+function Legend({ boxes }: { boxes: boolean }) {
   const columns = [30, 262, 510];
   return (
     <g>
@@ -148,24 +148,30 @@ function Legend() {
         );
       })}
       <rect x={columns[2]} y={62} width={18} height={9} fill="#fff" stroke={INK.green} strokeWidth={0.6} strokeDasharray="3 2" />
-      <KeyText x={columns[2]! + 23} y={70} label="Pale, dashed outline" meaning="planned, not sown yet" />
-      <KeyText x={columns[2]! + 23} y={82} label="est." meaning="estimated dates" />
-      <KeyText x={30} y={96} label="≈ means the yield expected from that row." meaning={YIELD_WARNING} />
+      <KeyText x={columns[2]! + 23} y={70} label="Pale, dashed outline" meaning={boxes ? "planned, not in the box yet" : "planned, not sown yet"} />
+      {boxes ? (
+        <KeyText x={30} y={96} label="Two crops in a box at once are on two lines." meaning="A perennial is gold in the months it can be picked." />
+      ) : (
+        <>
+          <KeyText x={columns[2]! + 23} y={82} label="est." meaning="estimated dates" />
+          <KeyText x={30} y={96} label="≈ means the yield expected from that row." meaning={YIELD_WARNING} />
+        </>
+      )}
     </g>
   );
 }
 
-/** The planting calendar for one year, one page per quadrant, the greenhouse starts, and one for the rest. */
+/** The planting calendar for one year, one page per quadrant, the greenhouse starts, one for the rest, then the planter boxes. */
 export function CalendarSheets({ pages, year, asOf }: { pages: CalendarPage[]; year: number; asOf: string }) {
   return pages.map((page, i) => (
     <Sheet
       key={page.key}
       title={`Planting calendar ${year} — ${page.title}`}
-      subtitle={page.starts ? "When to start each crop, January to December" : "Every row, January to December"}
+      subtitle={page.starts ? "When to start each crop, January to December" : page.boxes ? "Every planter box, January to December" : "Every row, January to December"}
       page={`${i + 1} of ${pages.length}`}
       footer={`Press Farm · Planting calendar ${year} · as of ${asOf}`}
     >
-      {page.starts ? <StartsLegend /> : <Legend />}
+      {page.starts ? <StartsLegend /> : <Legend boxes={page.boxes} />}
       <CalendarPageDrawing page={page} year={year} />
     </Sheet>
   ));

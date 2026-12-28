@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import { BOX_STATUS_LABELS, boxDatesProblem, type BoxPlantingStatus } from "@/lib/planter-beds/calendar";
 import { todayPacific } from "@/lib/utils";
 import {
   LIFECYCLE_LABELS,
@@ -15,7 +16,10 @@ export type Planting = {
   item_id?: string | null;
   name?: string;
   lifecycle?: PlantingLifecycle;
+  sow_date?: string | null;
   planted_date?: string;
+  harvest_start?: string | null;
+  harvest_end?: string | null;
   end_date?: string | null;
   value_amount?: number;
   seasonal_months?: number[];
@@ -27,16 +31,22 @@ type Props = {
   boxId: string;
   items: Array<{ id: string; name: string }>;
   initial?: Planting;
-  onDone: () => void;
+  /** On the calendar the box can be changed; on a box's own page it is that box. */
+  boxes?: Array<{ id: string; name: string }>;
+  onDone: (saved: Record<string, unknown>) => void;
   onCancel: () => void;
 };
 
-export function PlantingForm({ boxId, items, initial, onDone, onCancel }: Props) {
+export function PlantingForm({ boxId, items, boxes, initial, onDone, onCancel }: Props) {
   const isEdit = !!initial?.id;
   const [isPending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
   const [form, setForm] = useState({
+    box_id: boxId,
+    sow_date: initial?.sow_date ?? "",
+    harvest_start: initial?.harvest_start ?? "",
+    harvest_end: initial?.harvest_end ?? "",
     name: initial?.name ?? "",
     item_id: initial?.item_id ?? "",
     lifecycle: (initial?.lifecycle ?? "annual") as PlantingLifecycle,
@@ -67,10 +77,15 @@ export function PlantingForm({ boxId, items, initial, onDone, onCancel }: Props)
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
+    const problem = boxDatesProblem(form);
+    setError(problem);
+    if (problem) return;
     start(async () => {
       const payload = {
-        box_id: boxId,
+        box_id: form.box_id,
+        sow_date: form.sow_date || null,
+        harvest_start: form.harvest_start || null,
+        harvest_end: form.harvest_end || null,
         item_id: form.item_id || null,
         name: form.name,
         lifecycle: form.lifecycle,
@@ -84,12 +99,18 @@ export function PlantingForm({ boxId, items, initial, onDone, onCancel }: Props)
       const url = isEdit
         ? `/api/planter-boxes/plantings/${initial!.id}`
         : "/api/planter-boxes/plantings";
-      const res = await fetch(url, {
-        method: isEdit ? "PATCH" : "POST",
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) onDone();
-      else setError((await res.json()).error ?? "Save failed");
+      try {
+        const res = await fetch(url, {
+          method: isEdit ? "PATCH" : "POST",
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json().catch(() => ({}));
+        // A signed-out session answers 200 with the login page, not JSON.
+        if (res.ok && json.planting?.id) onDone(json.planting);
+        else setError(json.error ?? "That didn't save. Sign in again if this keeps happening.");
+      } catch {
+        setError("Couldn't reach the server. Check your connection and try again.");
+      }
     });
   }
 
@@ -111,6 +132,23 @@ export function PlantingForm({ boxId, items, initial, onDone, onCancel }: Props)
         </label>
       </div>
 
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {boxes && (
+          <label className="block">
+            <span className="block text-sm">Box</span>
+            <select className="input-field" value={form.box_id} onChange={(e) => update("box_id", e.target.value)}>
+              {boxes.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="block">
+          <span className="block text-sm">Status</span>
+          <select className="input-field" value={form.status} onChange={(e) => update("status", e.target.value)}>
+            {(Object.keys(BOX_STATUS_LABELS) as BoxPlantingStatus[]).map((s) => <option key={s} value={s}>{BOX_STATUS_LABELS[s]}</option>)}
+          </select>
+        </label>
+      </div>
+
       <label className="block">
         <span className="block text-sm">Lifecycle</span>
         <select className="input-field" value={form.lifecycle}
@@ -124,13 +162,28 @@ export function PlantingForm({ boxId, items, initial, onDone, onCancel }: Props)
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className="block">
-          <span className="block text-sm">Planted date</span>
+          <span className="block text-sm">Sown in trays (optional)</span>
+          <input type="date" className="input-field" value={form.sow_date}
+            onChange={(e) => update("sow_date", e.target.value)} />
+        </label>
+        <label className="block">
+          <span className="block text-sm">Goes into the box</span>
           <input type="date" className="input-field" value={form.planted_date} required
             onChange={(e) => update("planted_date", e.target.value)} />
         </label>
         <label className="block">
+          <span className="block text-sm">First pick (optional)</span>
+          <input type="date" className="input-field" value={form.harvest_start}
+            onChange={(e) => update("harvest_start", e.target.value)} />
+        </label>
+        <label className="block">
+          <span className="block text-sm">Last pick (optional)</span>
+          <input type="date" className="input-field" value={form.harvest_end}
+            onChange={(e) => update("harvest_end", e.target.value)} />
+        </label>
+        <label className="block">
           <span className="block text-sm">
-            {isAnnual ? "End date (required)" : "Removed date (optional)"}
+            {isAnnual ? "Out of the box (required)" : "Out of the box (optional)"}
           </span>
           <input type="date" className="input-field" value={form.end_date ?? ""}
             required={isAnnual}

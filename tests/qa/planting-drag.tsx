@@ -3,6 +3,7 @@ import "@/app/globals.css";
 import "@/app/pressfarm-tokens.css";
 import { CalendarHead } from "@/app/admin/crop-plan/CalendarHead";
 import { PlantingCalendar } from "@/app/admin/crop-plan/PlantingCalendar";
+import type { BoxPlanting } from "@/lib/planter-beds/calendar";
 import { DEFAULT_FIELD_LAYOUT, DEFAULT_FROST, type GreenhouseRule, type PlantingRow } from "@/lib/planting-calendar";
 
 function planting(over: Partial<PlantingRow>): PlantingRow {
@@ -32,6 +33,21 @@ const plantings = [
   planting({ id: "pulled", crop_name: "Lettuce", location_rows: "5", status: "terminated", sow_date: "2026-12-01", harvest_start: "2027-01-05", harvest_end: "2027-02-20", termination_date: "2027-02-20" }),
 ];
 
+const boxPlanting = (over: Partial<BoxPlanting>): BoxPlanting => ({
+  id: "b", box_id: "ST14", item_id: null, name: "Crop", lifecycle: "annual", sow_date: null, planted_date: "2027-04-12", harvest_start: null,
+  harvest_end: null, end_date: null, value_amount: 0, seasonal_months: [], status: "planned", notes: null, ...over,
+});
+const boxCalendar = {
+  boxes: ["U1", "U2", "U22", "ST1", "ST14", "ST15", "G1"].map((name, i) => ({ id: name, name, size: name === "U2" ? "Long · 2'6\" × 12'" : "4-ft · 23.5\" × 44\"", sort_order: i })),
+  plantings: [
+    boxPlanting({ id: "cuke", name: "Cucumber", sow_date: "2027-03-22", harvest_start: "2027-05-24", harvest_end: "2027-07-20", end_date: "2027-07-25" }),
+    boxPlanting({ id: "gem", name: "Gem Marigold", planted_date: "2027-04-20", harvest_start: "2027-06-10", harvest_end: "2027-10-20", end_date: "2027-10-25" }),
+    boxPlanting({ id: "winter", name: "Marigold", status: "active", planted_date: "2026-11-20", end_date: "2027-03-31" }),
+    boxPlanting({ id: "mint", box_id: "ST1", name: "Peruvian Black Mint", lifecycle: "perennial_dormant", status: "active", planted_date: "2026-05-01", end_date: "2026-11-22", seasonal_months: [3, 4, 5, 6, 7, 8, 9, 10, 11] }),
+    boxPlanting({ id: "borage", box_id: "U1", name: "Borage", status: "active", planted_date: "2026-01-01", end_date: "2026-11-22" }),
+  ],
+};
+
 createRoot(document.getElementById("root")!).render(
   <>
   <CalendarHead liveCount={1} />
@@ -39,7 +55,7 @@ createRoot(document.getElementById("root")!).render(
     initialPlantings={plantings} items={[]} fieldTasks={[]} plantingTasks={[]} people={[]} rowNotes={[]} orders={[]}
     ordersSpan={{ start: "2026-11-01", end: "2026-12-26" }} seedLots={[]} seedLogs={[]} harvests={[]}
     scheduledSowings={[]} todayIso="2026-12-26" frost={DEFAULT_FROST} layout={DEFAULT_FIELD_LAYOUT} yieldRules={[]}
-    greenhouseRules={greenhouseRules} greenhouseRacks={[4, 5, 3].map((trays) => ({ shelves: 2, dark: 1, trays }))} microgreenTrays={{ lit: 2, dark: 1 }} locationReady leaveOff={[]}
+    greenhouseRules={greenhouseRules} greenhouseRacks={[4, 5, 3].map((trays) => ({ shelves: 2, dark: 1, trays }))} microgreenTrays={{ lit: 2, dark: 1 }} boxCalendar={boxCalendar} locationReady leaveOff={[]}
   />
   </>,
 );

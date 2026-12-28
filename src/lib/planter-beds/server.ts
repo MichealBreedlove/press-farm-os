@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayPacific } from "@/lib/utils";
+import { toBoxPlanting, type BoxPlanting, type CalendarBox } from "./calendar";
 import {
   firstSeriesForRestaurant,
   groupPlanterBeds,
@@ -39,4 +40,25 @@ export async function getPlanterBedsForOrder(
   } catch {
     return [];
   }
+}
+
+export interface BoxCalendarData {
+  boxes: CalendarBox[];
+  plantings: BoxPlanting[];
+}
+
+/** Every box in use and everything planted or planned in it, for the Planting Calendar (admin only). Throws when it cannot be read. */
+export async function loadBoxCalendar(): Promise<BoxCalendarData> {
+  // planter_box_* are not in database.ts.
+  const { data, error } = await (createAdminClient() as any)
+    .from("planter_boxes")
+    .select("id, name, size, sort_order, planter_box_plantings(*)")
+    .eq("is_active", true);
+  if (error) throw new Error(`Could not read planter boxes: ${error.message}`);
+  type Row = CalendarBox & { planter_box_plantings: Record<string, unknown>[] | null };
+  const rows = data as Row[];
+  return {
+    boxes: rows.map(({ id, name, size, sort_order }) => ({ id, name, size, sort_order })),
+    plantings: rows.flatMap((b) => (b.planter_box_plantings ?? []).map(toBoxPlanting)),
+  };
 }

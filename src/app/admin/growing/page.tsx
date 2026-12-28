@@ -58,7 +58,7 @@ export default async function GrowingHubPage() {
       .gte("season", season - 1)
       .order("harvest_start", { ascending: true, nullsFirst: false })
       .limit(400),
-    admin.from("planter_boxes").select("id, name, is_active, planter_box_plantings(id, end_date)").limit(200),
+    admin.from("planter_boxes").select("id, name, is_active, planter_box_plantings(id, end_date, status)").limit(200),
     admin.from("microgreen_trays").select("id, status").limit(1000),
     admin.from("microgreen_crops").select("id", { count: "exact", head: true }).eq("is_active", true),
     SEEDS_ENABLED
@@ -78,7 +78,7 @@ export default async function GrowingHubPage() {
   const boxRows = (boxes ?? []) as any[];
   const activeBoxes = boxRows.filter((b) => b.is_active !== false);
   const livePlantings = boxRows.reduce(
-    (s, b) => s + (b.planter_box_plantings ?? []).filter((p: any) => !p.end_date || p.end_date >= today).length,
+    (s, b) => s + (b.planter_box_plantings ?? []).filter((p: any) => p.status !== "planned" && (!p.end_date || p.end_date >= today)).length,
     0,
   );
 

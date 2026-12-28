@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic"; // production value is relative to today
 const money = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
 function valueToDate(p: any, today: string): number {
+  if (p.status === "planned") return 0;
   const acc = plantingAccrual({
     lifecycle: p.lifecycle,
     valueAmount: Number(p.value_amount),
@@ -36,7 +37,7 @@ export default async function PlanterBoxesPage() {
   const boxes = ((data ?? []) as any[]).sort(comparePlanterBoxes);
 
   const enriched = boxes.map((b) => {
-    const plantings = b.planter_box_plantings ?? [];
+    const plantings = (b.planter_box_plantings ?? []).filter((p: any) => p.status !== "planned");
     const total = plantings.reduce((s: number, p: any) => s + valueToDate(p, today), 0);
     return { ...b, plantingCount: plantings.length, total };
   });
@@ -53,8 +54,11 @@ export default async function PlanterBoxesPage() {
       />
       <GrowingTabs active="planter-boxes" />
       <div className="px-4 pt-6 max-w-3xl mx-auto">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mb-4">
           <Link href="/admin/planter-boxes/new" className="btn-primary inline-block">+ New box</Link>
+          <Link href="/admin/crop-plan?view=boxes" className="text-sm text-farm-green hover:underline min-h-[44px] inline-flex items-center">
+            Planting calendar →
+          </Link>
           <Link href="/admin/reports/production-value" className="text-sm text-farm-green hover:underline">
             Production value report →
           </Link>

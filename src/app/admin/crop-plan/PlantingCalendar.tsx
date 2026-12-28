@@ -67,6 +67,7 @@ import type {
   TraySpaces,
   YieldRule,
 } from "@/lib/planting-calendar";
+import type { BoxCalendarData } from "@/lib/planter-beds/server";
 import type { TaskPerson } from "@/lib/tasks/people";
 import { addDaysISO, cn } from "@/lib/utils";
 import { CalendarLegend } from "./CalendarLegend";
@@ -85,6 +86,7 @@ import { CropRecommendations } from "./CropRecommendations";
 import { PlantingSheet } from "./PlantingSheet";
 import { PlantingTimeline, TRACK_MIN_WIDTH, thinWordsWidth, type TimelineBar, type TimelineGroup, type TimelineLane } from "./PlantingTimeline";
 import { MovedBar } from "./MovedBar";
+import { usePlanterBoxes } from "./usePlanterBoxes";
 import { SupplyWeeks } from "./SupplyWeeks";
 import { monthDay, shortDate, slashDate } from "./format";
 import type { CatalogItem, FieldTask, SaveResult, SheetDefaults } from "./types";
@@ -93,9 +95,10 @@ import type { CatalogItem, FieldTask, SaveResult, SheetDefaults } from "./types"
 // one tab of planning tools. Sowing / transplant / pull-out dates by day are the
 // Plantings layer of the one Calendar (/admin/calendar); the old List is the
 // Table switch on Crops.
-type View = "rows" | "crops" | "greenhouse" | "walk" | "tools";
+type View = "rows" | "boxes" | "crops" | "greenhouse" | "walk" | "tools";
 const VIEWS: { key: View; label: string }[] = [
   { key: "rows", label: "Rows" },
+  { key: "boxes", label: "Boxes" },
   { key: "crops", label: "Crops" },
   { key: "greenhouse", label: "Greenhouse" },
   { key: "walk", label: "Walk" },
@@ -148,6 +151,8 @@ interface Props {
   microgreenTrays: TraySpaces | null;
   /** False until migration 112 (quadrant / rows on plantings) has run. */
   locationReady: boolean;
+  /** The planter boxes and what is planted or planned in them; null when they could not be read. */
+  boxCalendar: BoxCalendarData | null;
   /** Words of crops kept off printouts; null when they could not be read. */
   leaveOff: string[] | null;
 }
@@ -279,6 +284,7 @@ export function PlantingCalendar({
   greenhouseRacks: initialRacks,
   microgreenTrays,
   locationReady,
+  boxCalendar,
   leaveOff,
 }: Props) {
   const [rows, setRows] = useState<PlantingRow[]>(initialPlantings);
@@ -302,10 +308,14 @@ export function PlantingCalendar({
   const [chosenView, setView] = useState<View | null>(null);
   const [tableChoice, setAsTable] = useState<boolean | null>(null);
   // The greenhouse has its own address (the Greenhouse tab of Growing), so it is read from there and never remembered.
-  const view: View = useSearchParams().get("view") === "greenhouse"
+  // The planter boxes have an address too, but a tab tapped since wins over it.
+  const address = useSearchParams().get("view");
+  const view: View = address === "greenhouse"
     ? "greenhouse"
-    : chosenView ?? VIEWS.find((v) => v.key === savedView && v.key !== "greenhouse")?.key
+    : chosenView ?? (address === "boxes" ? "boxes" : null) ?? VIEWS.find((v) => v.key === savedView && v.key !== "greenhouse")?.key
       ?? (savedView && Object.hasOwn(OLD_VIEWS, savedView) ? OLD_VIEWS[savedView]! : "rows");
+  /** The tiles, Coming up and the notices are about the rows. */
+  const fieldView = view !== "greenhouse" && view !== "boxes";
   const asTable = tableChoice ?? (savedView === "list");
   const todayYear = Number(todayIso.slice(0, 4));
   const todayMonth = Number(todayIso.slice(5, 7));
@@ -321,7 +331,7 @@ export function PlantingCalendar({
   const movingRef = useRef(false);
 
   const chooseView = (next: View) => {
-    if ((next === "greenhouse") !== (view === "greenhouse")) {
+    if (next === "greenhouse" || address !== null) {
       const url = new URL(window.location.href);
       if (next === "greenhouse") url.searchParams.set("view", next);
       else url.searchParams.delete("view");
@@ -377,14 +387,20 @@ export function PlantingCalendar({
   );
   const shownIds = useMemo(() => new Set(shown.map((p) => p.id)), [shown]);
   const win = useMemo(() => timelineWindow(winStart.year, winStart.month, winMonths), [winStart, winMonths]);
+  const boxes = usePlanterBoxes({ data: boxCalendar, items, todayIso, win });
+  const boxRowsShown = useMemo(() => boxes.rows.filter((p) => matchesFilter(p, filter, todayIso)), [boxes.rows, filter, todayIso]);
+  const boxTimeline = boxes.timeline;
+  const boxTimelineGroups = useMemo(() => (view === "boxes" ? boxTimeline(new Set(boxRowsShown.map((p) => p.id))) : []), [view, boxTimeline, boxRowsShown]);
+  /** What the search and filters are choosing from. */
+  const listed = view === "boxes" ? boxes.rows : live;
   // A planting with no dates has no year, so the year filter does not hide it here.
   const undated = useMemo(
     () => live.filter((p) => !plantingSpan(p) && matchesFilter(p, { ...filter, year: null }, todayIso)),
     [live, filter, todayIso],
   );
-  const places = useMemo(() => placeOptions(live), [live]);
-  const categories = useMemo(() => Array.from(new Set(live.map((p) => p.category ?? "other"))).sort(), [live]);
-  const years = useMemo(() => yearOptions(live, todayIso), [live, todayIso]);
+  const places = useMemo(() => placeOptions(listed), [listed]);
+  const categories = useMemo(() => Array.from(new Set(listed.map((p) => p.category ?? "other"))).sort(), [listed]);
+  const years = useMemo(() => yearOptions(listed, todayIso), [listed, todayIso]);
 
   /** Choosing a year also turns the timelines to it: Jan–Dec. */
   function changeFilter(next: PlantingFilter) {
@@ -665,7 +681,7 @@ export function PlantingCalendar({
     (): TimelineGroup[] => (startLanes.length > 0 ? [{ key: "greenhouse", label: "Starts", meta: `${batches.length} sowings`, lanes: startLanes }] : []),
     [startLanes, batches],
   );
-  const timelineGroups = view === "rows" ? rowGroupsShown : view === "greenhouse" ? startGroups : cropGroups;
+  const timelineGroups = view === "rows" ? rowGroupsShown : view === "greenhouse" ? startGroups : view === "boxes" ? boxTimelineGroups : cropGroups;
 
   const windowLabel = `${win.months[0]!.label} ${win.months[0]!.year} – ${win.months[win.months.length - 1]!.label} ${win.months[win.months.length - 1]!.year}`;
   const step = MONTH_STEP[winMonths];
@@ -675,7 +691,7 @@ export function PlantingCalendar({
   return (
     <div className="planting-calendar px-4 py-6 max-w-5xl mx-auto space-y-6">
       {/* The Greenhouse section opens straight on the starts. */}
-      {view !== "greenhouse" && (
+      {fieldView && (
         <div className="grid grid-cols-4 gap-2">
           {[
             { value: String(stats.inGround), label: "In the ground" },
@@ -707,13 +723,13 @@ export function PlantingCalendar({
         </p>
       )}
 
-      {view !== "greenhouse" && <ScheduledSowings sowings={scheduledSowings} todayIso={todayIso} />}
+      {fieldView && <ScheduledSowings sowings={scheduledSowings} todayIso={todayIso} />}
 
-      {view !== "greenhouse" && (
+      {fieldView && (
         <ComingUp actions={actions} plantings={byId} tasks={tasksSoon} todayIso={todayIso} onOpen={openEdit} onDone={markDone} />
       )}
 
-      {view !== "greenhouse" && overflows.length > 0 && (
+      {fieldView && overflows.length > 0 && (
         <section className="rounded-xl border border-amber-700/20 bg-amber-50 px-4 py-3">
           <h3 className="text-[11px] tracking-[0.18em] uppercase text-amber-800 font-semibold">
             {overflows.length} row{overflows.length === 1 ? "" : "s"} with more booked than fits
@@ -752,7 +768,7 @@ export function PlantingCalendar({
               aria-selected={view === v.key}
               onClick={() => chooseView(v.key)}
               className={cn(
-                "min-h-[40px] min-w-0 flex-auto rounded-lg px-1 text-xs sm:text-[13px] font-medium transition-colors",
+                "min-h-[40px] min-w-0 flex-auto rounded-lg px-0.5 sm:px-1 text-xs sm:text-[13px] font-medium transition-colors",
                 view === v.key ? "bg-farm-green text-white" : "text-farm-muted hover:text-farm-dark",
               )}
             >
@@ -760,8 +776,8 @@ export function PlantingCalendar({
             </button>
           ))}
         </div>
-        <button type="button" onClick={() => openNew()} className="btn-primary inline-flex items-center gap-1.5 px-3">
-          <Plus className="w-4 h-4" /> Add
+        <button type="button" onClick={() => (view === "boxes" ? boxes.openNew() : openNew())} aria-label="Add a planting" className="btn-primary inline-flex items-center gap-1.5 px-3">
+          <Plus className="w-4 h-4" /> <span className="hidden sm:inline">Add</span>
         </button>
       </div>
 
@@ -773,8 +789,8 @@ export function PlantingCalendar({
           places={places}
           categories={categories}
           years={years}
-          total={live.length}
-          shown={shown.length}
+          total={listed.length}
+          shown={view === "boxes" ? boxRowsShown.length : shown.length}
         />
       )}
 
@@ -817,7 +833,7 @@ export function PlantingCalendar({
         <PlantingList plantings={shown} todayIso={todayIso} yields={yields} filtered={filtering} leaveOff={leaveOff} onOpen={openEdit} onMoved={upsert} yieldNumbers={{ rules: yieldRules, crops: new Map(items.map((i) => [i.id, i])), layout, all: rows }} />
       )}
 
-      {(view === "rows" || view === "greenhouse" || (view === "crops" && !asTable)) && (
+      {(view === "rows" || view === "boxes" || view === "greenhouse" || (view === "crops" && !asTable)) && (
         <div className={cn(view === "greenhouse" && "print-hide", "bg-white rounded-2xl border border-farm-dark/5 shadow-sm overflow-hidden")}>
           <div className="flex items-center justify-between px-2 py-2 border-b border-farm-dark/5 bg-farm-cream/40">
             <button
@@ -879,7 +895,9 @@ export function PlantingCalendar({
 
           {view !== "rows" && timelineGroups.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-farm-muted">
-              {filtering
+              {view === "boxes"
+                ? "The planter boxes could not be read. Refresh to try again."
+                : filtering
                 ? "No plantings match. Clear the search or filters to see them all."
                 : view === "greenhouse"
                   ? "Nothing is planned in trays. A planting with a transplant date after its sow date shows up here."
@@ -892,11 +910,11 @@ export function PlantingCalendar({
                 groups={timelineGroups}
                 window={win}
                 todayIso={todayIso}
-                labelWidth={view === "rows" ? 112 : 124}
+                labelWidth={view === "rows" || view === "boxes" ? 112 : 124}
                 frost={frost}
-                onBarClick={openEdit}
-                onBarMove={view === "greenhouse" ? undefined : moveBar}
-                moveLocked={moving}
+                onBarClick={view === "boxes" ? boxes.openEdit : openEdit}
+                onBarMove={view === "greenhouse" ? undefined : view === "boxes" ? boxes.move : moveBar}
+                moveLocked={view === "boxes" ? boxes.moving : moving}
               />
             </>
           )}
@@ -923,13 +941,21 @@ export function PlantingCalendar({
           much of it is taken today. With no feet entered a planting counts as the whole row.
         </p>
       )}
+      {view === "boxes" && (
+        <p className="text-[11px] text-farm-muted leading-relaxed px-1">
+          Every planter box, in walking order. Tap a box&apos;s name to plan something in it, or a bar to change it. Press
+          and hold a bar, then slide it to move its dates. Two crops in a box at once sit one above the other. A crop
+          with no first pick entered stays green, and a perennial is gold in the months it can be picked. Planned
+          crops stay off the chefs&apos; list until they are marked as in the box.
+        </p>
+      )}
       {view === "crops" && !asTable && cropGroups.length > 0 && (
         <p className="text-[11px] text-farm-muted leading-relaxed px-1">
           Press and hold a bar, then slide it to change its sow date; its other dates move with it. Scroll sideways for
           later months.
         </p>
       )}
-      {(view === "rows" || (view === "crops" && !asTable)) && (
+      {(view === "rows" || view === "boxes" || (view === "crops" && !asTable)) && (
         <p className="text-[11px] text-farm-muted leading-relaxed px-1 print-hide">
           The small dates under a bar are the day it is sown, transplanted and first picked, and its last day. The
           numbers under the months are week numbers. Frost dates, row lengths, rotation and the rest are under Plan tools.
@@ -956,7 +982,7 @@ export function PlantingCalendar({
         </>
       )}
 
-      {undated.length > 0 && (
+      {view !== "boxes" && undated.length > 0 && (
         <section>
           <h3 className="text-[11px] tracking-[0.18em] uppercase text-farm-muted font-semibold mb-2">No dates yet</h3>
           <ul className="bg-white rounded-2xl border border-farm-dark/5 shadow-sm divide-y divide-farm-dark/5 overflow-hidden">
@@ -972,7 +998,9 @@ export function PlantingCalendar({
         </section>
       )}
 
-      {movedPlanting && moved && !sheet && (
+      {view === "boxes" && boxes.overlays}
+
+      {view !== "boxes" && movedPlanting && moved && !sheet && (
         <MovedBar
           title={plantingLabel(movedPlanting)}
           when={`${startWord(movedPlanting)} ${shortDate(plantingSpan(movedPlanting)!.start, true)}`}
