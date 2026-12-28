@@ -38,8 +38,8 @@ export interface YieldTableNumbers {
 /** The containers behind the two units, by volume (Micheal, 2026-12-27). */
 export const TO_GO_SIZES = "LG = large to-go, 38 oz by volume. SM = small to-go, 12 oz by volume.";
 
-/** Printed with every yield (Micheal, 2026-12-27). */
-export const YIELD_WARNING = "All yields are only estimates. It is nearly impossible for anyone to estimate them precisely.";
+/** Printed with every yield. Keep it this plain: a longer wording read as too harsh (Micheal, 2026-12-27). */
+export const YIELD_WARNING = "All yields are only estimates.";
 
 /**
  * About what each planting should give, in words, longest first, by planting
