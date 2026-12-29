@@ -14,7 +14,7 @@ export function practiceDashboard():Dashboard{
   data.openBookings=[line];
   data.windows=[data.windows[0],...["2027-01-13","2027-01-20","2027-01-27"].map(day=>({...data.windows[1],start:day,end:day}))];
   return {today:data.today,confirmed:outlook(data),estimated:outlook(data,true),low:["Potting mix · 2 bags remaining","Mustard · seed count low"],
-    ai:false,seedIssue:false,work:{people:[{id:"1",name:"Avery",owner:true},{id:"2",name:"Sam",owner:false}],
+    recommendations:["Potting mix · Order 6 bags","Mustard · Order 120 seeds"],ai:false,seedIssue:false,work:{people:[{id:"1",name:"Avery",owner:true},{id:"2",name:"Sam",owner:false}],
     loads:[{kind:"Sowing",count:8,late:1,ids:["1"],week:0},{kind:"Harvest",count:12,late:0,ids:["1","2"],week:0},
       {kind:"Maintenance",count:10,late:0,ids:[],week:1},{kind:"Transplanting",count:4,late:0,ids:["2"],week:2}],deferred:1}};
 }

@@ -19,7 +19,7 @@ export function understand(question:string):Query|null {
   const q=question.trim().toLowerCase();
   const topic:Topic|null=/acre|expand|expansion/.test(q) ? "expansion" :
     /staff|employ|people|labor|crew|worker|hours|help(er)?s? needed/.test(q) ? "staff" :
-    /order more|reorder|restock|suppl(y|ies)|purchase|\bbuy\b|\bseeds?\b.*low/.test(q) ? "restock" :
+    /order more|reorder|restock|suppl(y|ies)|purchase|\bbuy\b|\bseeds?\b.*low|how (many|much) seeds?\b/.test(q) ? "restock" :
     /underperform|yield|productiv/.test(q) ? "yield" :
     /sow|\bplant(ing|s)?\b|succession/.test(q) ? "sowing" :
     /short|not enough|deficit|gap/.test(q) ? "shortages" :

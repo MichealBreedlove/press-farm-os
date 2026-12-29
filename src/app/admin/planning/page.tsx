@@ -7,10 +7,13 @@ import { loadPlanning } from "@/lib/planning/server";
 import { loadWeather } from "@/lib/operations/weather-server";
 import { previewOnly } from "@/lib/operations/preview";
 import Planning from "./Planning";
+import {outlook} from "@/lib/farm-plan/outlook";
 
 export const dynamic = "force-dynamic";
 
-export default async function PlanningPage() {
+export default async function PlanningPage({searchParams}:{
+  searchParams:Promise<{run?:string;week?:string;start?:string;basis?:string}>;
+}) {
   const auth = await requireAdmin(await createClient());
   if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
   const today = todayPacific();
@@ -25,5 +28,16 @@ export default async function PlanningPage() {
       <Link href="/admin/dashboard" className="inline-block py-3 font-semibold text-farm-green underline">Back to Today</Link>
     </main>
   );
-  return <Planning data={{ ...data, weather, demo: previewOnly() }} />;
+  const params=await searchParams;
+  const estimates=params?.basis==="estimate";
+  // Query strings identify a suggestion. All amounts and dates are recomputed from live records.
+  const candidate=params?.run && params.start===today && typeof params.week==="string"
+    ? outlook(data,estimates).rotations.find(r=>r.key===params.run && String(r.week)===params.week) : undefined;
+  return <>
+    {params?.run && !candidate && <p role="status" className="mx-auto max-w-5xl bg-amber-50 p-4">
+      This suggestion changed or expired. <Link href="/admin/farm-plan" className="underline">Review current gaps</Link>
+    </p>}
+    <Planning key={candidate ? [today,candidate.week,candidate.key,params.basis].join("/") : "default"}
+      initialRun={candidate ? {...candidate,estimates}:undefined} data={{ ...data, weather, demo: previewOnly() }} />
+  </>;
 }

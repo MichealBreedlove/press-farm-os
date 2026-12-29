@@ -114,18 +114,19 @@ function HarvestPanel({ data }: { data: PlanningData }) {
   </section>;
 }
 
-export default function Planning({ data, sample }: { data: PlanningData; sample?: "planting" | "harvest" }) {
+export default function Planning({ data, sample, initialRun }: { data: PlanningData; sample?: "planting" | "harvest";
+  initialRun?:{week:number;key:string;estimates:boolean;target:number;weeks:number;first:string} }) {
   const { today, score } = data;
   const names = { ...data.kitchens, ...labels };
   const orderDays = useMemo(() => [...new Set(data.bookings.map(b => b.day))].sort(), [data.bookings]);
   const first = orderDays[0] ? weekOf(today, orderDays[0]) : 0;
-  const [week, setWeek] = useState(sample === "planting" ? 3 : first);
-  const [tab, setTab] = useState<Tab>(sample === "planting" ? "Sowing" : "Demand");
-  const [estimate, setEstimate] = useState(false);
+  const [week, setWeek] = useState(initialRun?.week ?? (sample === "planting" ? 3 : first));
+  const [tab, setTab] = useState<Tab>(initialRun || sample === "planting" ? "Sowing" : "Demand");
+  const [estimate, setEstimate] = useState(initialRun?.estimates??false);
   const [kitchen, setKitchen] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
-  const [selection, setSelection] = useState("");
+  const [selection, setSelection] = useState(initialRun?.key??"");
   const [trials, setTrials] = useState<Record<string, string>>({});
   const trialKey = (id: string) => week + "/" + id;
   const compare = tab === "Demand" || tab === "Sowing";
@@ -144,6 +145,7 @@ export default function Planning({ data, sample }: { data: PlanningData; sample?
     <main id="main" className="mx-auto max-w-5xl space-y-4 px-4 pb-10 pt-3 text-sm text-stone-900 [overflow-wrap:anywhere] sm:px-6">
       {!sample && <div className="flex flex-wrap justify-between gap-x-4 font-semibold text-farm-green-dark">
         <Link prefetch={false} href="/admin/dashboard" className="inline-flex min-h-11 items-center gap-2"><ArrowLeft size={17} aria-hidden /> Today</Link>
+        <Link href="/admin/farm-plan" prefetch={false} className="inline-flex min-h-11 items-center underline">Farm outlook</Link>
         <Link href="/admin/operations" prefetch={false} className="inline-flex min-h-11 items-center underline">Farm operations</Link>
       </div>}
       <header className="rounded-3xl bg-pf-master-dark-green p-5 text-white sm:p-7">
@@ -247,6 +249,7 @@ export default function Planning({ data, sample }: { data: PlanningData; sample?
       {tab === "Harvest" && <HarvestPanel data={data} />}
       <Suspense fallback={<p role="status" className="p-4">Loading {tab.toLowerCase()}…</p>}>
       {tab === "Sowing" && <SowPanel key={[week,estimate,selection,JSON.stringify(trials)].join("-")} initial={selection} data={data}
+        suggested={initialRun && initialRun.week===week && initialRun.key===selection && initialRun.estimates===estimate && !Object.keys(trials).length ? initialRun:undefined}
         estimates={estimate} trials={trials} options={scenario.filter(r => r.need > 0 && !r.item.is_archived)} />}
       {tab === "Value" && (data.value ? <ValuePanel sample={!!sample} report={data.value} names={Object.fromEntries(data.items.map(i => [i.id,i.name]))} />
         : <p role="alert">Financial records could not load. Refresh before using the totals.</p>)}

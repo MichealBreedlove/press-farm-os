@@ -4,7 +4,7 @@ import type {Work,workload,expansion} from "./capacity";
 import type {Query} from "./questions";
 
 export type Dashboard={today:string;work:Work|null;confirmed:Outlook|null;estimated:Outlook|null;
-  low:string[]|null;seedIssue:boolean;ai:boolean};
+  low:string[]|null;seedIssue:boolean;ai:boolean;recommendations?:string[];incompleteSeeds?:boolean};
 export const fmt=(v:number)=>v.toLocaleString("en-US",{maximumFractionDigits:2});
 export function answer(q:Query,data:Dashboard,plan:Outlook|null,crew:ReturnType<typeof workload>,
   scale:ReturnType<typeof expansion>,unit:string,assumption:string) {
@@ -28,9 +28,9 @@ export function answer(q:Query,data:Dashboard,plan:Outlook|null,crew:ReturnType<
           fmt(scale.after.output)+" "+unit+" over the modeled cycles for "+assumption+". This assumes a single crop across the usable area."];
     case "restock":
       if (!data.low) return unavailable;
-      lines.push(...data.low.filter(matches));
+      lines.push(...(data.recommendations??[]).filter(matches),...data.low.filter(matches));
       if (!lines.length) lines.push("No matching low stock flags in tracked counts. Check uncounted stock separately.");
-      if (data.seedIssue) lines.push("Seed counts are unavailable.");
+      if (data.seedIssue || data.incompleteSeeds) lines.push("Seed needs are unavailable. Check counts and upcoming sowings.");
       return lines;
     default: break;
   }

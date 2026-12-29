@@ -39,7 +39,7 @@ export function harvestSummary(today:string, fields:FieldRow[], records:Cut[]): 
       const unit = cut.unit.trim().toLowerCase();
       const rate = learned(p,unit);
       const card = unitGroups.get(unit) ?? {
-        item:p.item_id, name:p.crop_name, site:p.location_place ?? "", where:plantingWhere(p) || "Location unknown",
+        item:p.item_id, name:p.crop_name, site:p.location_place ?? "", where:plantingWhere({...p,location_place:p.location_place??null}) || "Location unknown",
         variety:p.variety?.trim() || "", size:p.harvest_size ?? "full", unit,
         date:cut.harvested_on, measured:0, estimates:0, quantity:0,
         feet:plantingRowFeet(p,{quadrants:{}}), finished:p.status==="terminated",
