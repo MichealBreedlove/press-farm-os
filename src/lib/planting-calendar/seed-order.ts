@@ -122,6 +122,8 @@ export interface SeedOrderLine {
   onHand: { unit: string; amount: number; lots: number }[];
   /** That seed as a count, when every lot is kept in seeds or says how many seeds are in each unit; null otherwise. */
   onHandSeeds: number | null;
+  /** Manual checks only. A similar label never changes a lot assignment. */
+  lotChecks?: { id:string; label:string; reason:string }[];
   /** Other varieties of the same crop on the shelf. */
   otherVarieties: number;
   /**
@@ -244,7 +246,7 @@ export function seedOrderCsv(lines: SeedOrderLine[]): string {
     l.plantingIds.length,
     l.seedsNeeded > 0 ? l.seedsNeeded : "",
     l.uncounted.length > 0 ? `${l.uncounted.length} (${Array.from(new Set(l.uncounted.map((u) => u.reason))).join("; ")})` : "",
-    onHandText(l.onHand),
+    l.lotChecks?.length ? [onHandText(l.onHand), ...l.lotChecks.map(v => v.reason+" - "+v.label)].join(" / ") : onHandText(l.onHand),
     l.toOrder === null ? "compare by hand" : l.toOrder,
   ]);
   return [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");

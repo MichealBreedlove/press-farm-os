@@ -6,7 +6,7 @@ import { reorderAmount } from "@/lib/operations/reorder";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import { formatDateTimePacific } from "@/lib/utils";
 import {
-  applyChange, inventorySummary, mergeStock, readStock, stockActions, stockSites, StockError,
+  applyChange, inventorySummary, lowSeed, mergeStock, readStock, stockActions, stockSites, StockError,
   type InventoryChange, type InventoryData, type Stock,
 } from "@/lib/operations/inventory";
 
@@ -81,14 +81,25 @@ export default function InventoryPanel({ data,site,preview,onChange,onSaving }: 
   const [editing,setEditing] = useState("");
   const [query,setQuery] = useState("");
   const [low,setLow] = useState(false);
+  const [lotView,setLotView] = useState("all");
   const [notice,setNotice] = useState("");
   const [saving,setSaving] = useState(false);
   const summary = inventorySummary(data,site);
   const matches = (name:string) => name.toLowerCase().includes(query.toLowerCase().trim());
   const supplies = data.stock.filter(s => (site === "all" || site === s.site) && matches(s.name) && (!low || s.quantity <= s.threshold))
     .sort((a,b) => Number(b.quantity <= b.threshold) - Number(a.quantity <= a.threshold) || a.name.localeCompare(b.name));
-  const seeds = data.seeds.filter(s => (site === "all" || site === "unplaced") && matches(s.name) && (!low || s.low))
-    .sort((a,b) => Number(b.low) - Number(a.low) || a.name.localeCompare(b.name));
+  const showLots=site==="all" || site==="unplaced";
+  const lotFilters = [
+    {id:"all",label:"All lots",count:data.seeds.length},
+    {id:"low",label:"Low seed",count:data.seeds.filter(lowSeed).length},
+    {id:"delivery",label:"Check delivery",count:data.seeds.filter(s=>s.checkDelivery).length},
+    {id:"used",label:"Used up",count:data.seeds.filter(s=>s.status==="exhausted").length},
+  ];
+  const seeds = data.seeds.filter(s => showLots && matches(s.name) &&
+    (low || lotView==="low" ? lowSeed(s) : lotView==="used" ? s.status==="exhausted" :
+      lotView==="delivery" ? s.checkDelivery : true))
+    .sort((a,b) => Number(a.status==="exhausted")-Number(b.status==="exhausted") ||
+      Number(lowSeed(b))-Number(lowSeed(a)) || a.name.localeCompare(b.name));
 
   async function save(raw:unknown, current:Stock | null) {
     const input = { ...(raw as InventoryChange), id:current?.id ?? editing };
@@ -133,7 +144,7 @@ export default function InventoryPanel({ data,site,preview,onChange,onSaving }: 
           <input className={input} type="search" value={query} onChange={e => setQuery(e.target.value)} />
         </label>
         <label className="inline-flex min-h-11 items-center gap-2 font-semibold">
-          <input type="checkbox" className="h-5 w-5 accent-farm-green" checked={low} onChange={e => setLow(e.target.checked)} />Low stock only
+          <input type="checkbox" className="h-5 w-5 accent-farm-green" checked={low} onChange={e => {setLotView("all");setLow(e.target.checked);}} />Low stock only
         </label>
       </div>
       {data.seedIssue && <p role="alert">Seed lots could not load. Totals cover supplies only.</p>}
@@ -166,12 +177,26 @@ export default function InventoryPanel({ data,site,preview,onChange,onSaving }: 
           </li>
         ))}
       </ul>
-      {SEEDS_ENABLED && <div className="border-t border-stone-200 pt-4">
+      {SEEDS_ENABLED && showLots && !data.seedIssue && <div className="border-t border-stone-200 pt-4">
         <h3 className="text-base font-semibold">Seed lots</h3>
-        <p>Seed lots use the count after sowings. They appear under all locations or no location.</p>
+        <p>Counts include recorded sowings. Used-up lots stay in the history.</p>
+        <div role="group" aria-label="Filter seed lots" className="my-3 flex flex-wrap gap-1">
+          {lotFilters.map(f=><button type="button" key={f.id}
+            aria-pressed={(low?"low":lotView)===f.id}
+            onClick={()=>{setLow(false);setLotView(f.id);}}
+            className={"min-h-11 rounded-lg px-3 font-semibold "+((low?"low":lotView)===f.id ?
+              "bg-farm-green-dark text-white":"bg-stone-100 text-stone-800")}>
+            {f.label} ({f.count})
+          </button>)}
+        </div>
+        {lotView==="delivery" && <p className="mb-2 rounded-lg bg-amber-50 p-3 text-amber-950">
+          These lots were entered before delivery. Check the packet and quantity before counting on them.
+          After verifying a lot, edit it, add the delivery confirmation to its notes and save. Reload this list.
+        </p>}
+        {!seeds.length && !!supplies.length && <p>No seed lots match this view.</p>}
         {seeds.map(s => <div key={s.id} className="flex flex-wrap justify-between gap-2 border-b border-stone-100 py-3">
           {preview ? <span>{s.name}</span> : <Link href={"/admin/seeds/" + s.id} className={link}>{s.name}</Link>}
-          <b>{s.quantity == null ? "Count unknown" : qty(s.quantity) + " " + s.unit}{s.low && " · Low"}</b>
+          <b>{s.quantity == null ? "Count unknown" : qty(s.quantity) + " " + s.unit}{s.status==="exhausted" ? " · Used up" : lowSeed(s) ? " · Low" : ""}{s.checkDelivery && " · Check delivery"}</b>
         </div>)}
         {!preview && <Link href="/admin/seeds" className={link}>Manage seed lots and counts →</Link>}
       </div>}

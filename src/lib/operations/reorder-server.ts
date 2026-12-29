@@ -6,6 +6,7 @@ import { DEFAULT_FIELD_LAYOUT, isBackup, parseFieldLayout } from "@/lib/planting
 import { toPlantingRow } from "@/lib/planting-calendar/row";
 import { seedOrderList, type SeedLot as PlanLot } from "@/lib/planting-calendar/seed-order";
 import type { SeedLot } from "./inventory";
+import { checkSeedLots } from "./seed-checks";
 
 type Db = ReturnType<typeof createAdminClient>;
 type Tables = Database["public"]["Tables"];
@@ -45,5 +46,5 @@ export async function loadReorderPlan(db: Db, farm: string, today: string, lots:
   const lengths = parsed === DEFAULT_FIELD_LAYOUT ? { quadrants:{} } : parsed;
   const plantings = rows.data.map(toPlantingRow).filter(p=>!isBackup(p));
   return seedOrderList(plantings,new Map(catalog.data.map(c=>[c.id,c])),shelf,lengths,range)
-    .map(line=>line.uncounted.length ? { ...line, toOrder:null } : line);
+    .map(line=>checkSeedLots(line,lots));
 }

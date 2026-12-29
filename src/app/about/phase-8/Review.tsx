@@ -3,7 +3,7 @@
 import {lazy,Suspense,useMemo} from "react";
 import Link from "next/link";
 import {sampleFieldGuide} from "@/lib/operations/field-guide";
-import {sampleSupplies} from "@/app/admin/supplies/samples";
+import {sampleLotReview} from "@/app/admin/supplies/samples";
 import {practiceDashboard,practicePlan} from "./example";
 import {outlook} from "@/lib/farm-plan/outlook";
 
@@ -38,7 +38,7 @@ export default function Review({view}:{view?:string}){
       {active==="schedule"&&<PracticeSchedule/>}
       {active==="field"&&<FieldGuide initial={sampleFieldGuide()} practice/>}
       {active==="counts"&&<Reconciliation practice/>}
-      {active==="supplies"&&<Supplies initial={sampleSupplies()} practice/>}
+      {active==="supplies"&&<Supplies initial={sampleLotReview()} practice/>}
     </Suspense>
   </div>;
 }

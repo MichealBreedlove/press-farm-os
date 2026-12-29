@@ -1,3 +1,4 @@
+import { checkSeedLots } from "@/lib/operations/seed-checks";
 import type { SupplyData } from "@/lib/operations/reorder";
 
 export function sampleSupplies(): SupplyData {
@@ -21,4 +22,27 @@ export function sampleSupplies(): SupplyData {
         uncounted:[], onHandSeeds:80, onHand:[{amount:80,unit:"seeds",lots:1}] },
     ],
   };
+}
+
+
+export function sampleLotReview(): SupplyData {
+  const data=sampleSupplies();
+  data.inventory.seeds.push(
+    {id:"empty",itemId:"pea",name:"Peas · Field Green",variety:"Field Green",status:"exhausted",
+      quantity:0,unit:"g",low:false},
+    {id:"delivery",itemId:"tomato",name:"Tomato · Amber Drop",variety:"Amber Drop",status:"active",
+      quantity:240,unit:"seeds",low:false,checkDelivery:true},
+    {id:"compare",itemId:"lettuce",name:"Lettuce · Ruby Wave",variety:"Ruby Wave",status:"active",
+      quantity:40,unit:"g",low:false},
+  );
+  for (const [crop,variety,itemId] of [
+    ["Cherry tomato","Amber Drop","cherry"],["Lettuce","Ruby Wave (red)","lettuce"],
+  ]) {
+    data.plan!.push(checkSeedLots({
+      key:itemId,itemId,crop,variety,earliestSow:"2027-01-18",
+      plantingIds:[itemId],seedsNeeded:90,toOrder:90,otherVarieties:0,
+      uncounted:[],onHandSeeds:0,onHand:[],
+    },data.inventory.seeds));
+  }
+  return data;
 }

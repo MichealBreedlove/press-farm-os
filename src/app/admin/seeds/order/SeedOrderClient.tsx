@@ -86,7 +86,7 @@ export function SeedOrderClient({ lines, todayIso, rangeEnd }: Props) {
                 <p className="text-xs text-farm-dark/80 mt-1">
                   {line.plantingIds.length} planting{line.plantingIds.length === 1 ? "" : "s"}
                   {line.seedsNeeded > 0 ? ` · about ${count(line.seedsNeeded)} seeds` : ""}
-                  {" · "}on hand: {onHandText(line.onHand)}
+                  {" · "}{line.lotChecks?.length ? "Recorded" : "On hand"} · {onHandText(line.onHand)}
                 </p>
                 <p
                   className={cn(
@@ -102,6 +102,10 @@ export function SeedOrderClient({ lines, todayIso, rangeEnd }: Props) {
                       ? `Order about ${count(line.toOrder ?? 0)} seeds${line.uncounted.length > 0 ? ", plus the plantings below" : ""}.`
                       : "Enough on hand."}
                 </p>
+                {line.lotChecks?.map(lot=><div className="mt-1 rounded-lg bg-amber-50 p-2 text-sm" key={lot.id}>
+                  <p className="font-semibold">{lot.reason}</p>
+                  <Link className="flex min-h-11 items-center underline" href={"/admin/seeds/"+lot.id} prefetch={false}>{lot.label}</Link>
+                </div>)}
                 {line.otherVarieties > 0 && (
                   <p className="mt-0.5 text-[11px] text-farm-muted">
                     {line.otherVarieties} other variet{line.otherVarieties === 1 ? "y" : "ies"} of {line.crop} on the shelf.

@@ -16,6 +16,7 @@ export type Reorder = {
   amount: number | null;
   unit: string;
   explanation: string;
+  lotChecks?: SeedOrderLine["lotChecks"];
 };
 
 // Work in thousandths, exactly as the inventory adjustment handler does.
@@ -43,14 +44,15 @@ export function reorderList(inventory: InventoryData, plan: SeedOrderLine[] | nu
   if (!inventory.seedIssue && plan) {
     for (const line of plan) {
       const reasons = [...new Set(line.uncounted.map(u => u.reason))];
-      const amount = reasons.length || !line.itemId || line.onHandSeeds === null ? null : line.toOrder;
+      const amount = line.lotChecks?.length || reasons.length || !line.itemId || line.onHandSeeds === null ? null : line.toOrder;
       if (amount === 0) continue;
       const detail = reasons.length ? reasons.join(", ") : !line.itemId ? "Link a catalog crop." :
         amount == null ? "Check lot units and earlier allocations." : line.seedsNeeded + " seeds needed";
       seeds.push({
         key:line.key, label:[line.crop,line.variety].filter(Boolean).join(" · "),
         context:"Sow " + line.earliestSow, amount, unit:"seeds",
-        explanation:onHandText(line.onHand) + " available · " + detail,
+        lotChecks:line.lotChecks,
+        explanation:(line.lotChecks?.length ? "Check seed lots before ordering" : onHandText(line.onHand) + " available") + " · " + detail,
       });
     }
   }
@@ -64,7 +66,7 @@ export function reorderCsv(list: ReturnType<typeof reorderList>) {
   for (const group of ["supplies","seeds"] as const) {
     for (const row of list[group]) {
       lines.push([group === "seeds" ? "Seed" : "Supply", row.label,row.context,
-        row.amount ?? "Review",row.unit,row.explanation]);
+        row.amount ?? "Review",row.unit,[row.explanation,...(row.lotChecks??[]).map(l=>l.reason+" - "+l.label)].join(" / ")]);
     }
   }
   return lines.map(line => line.map(value=>csvCell(typeof value === "string" ? value.trimStart() : value)).join(",")).join("\r\n");

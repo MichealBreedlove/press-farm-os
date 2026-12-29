@@ -1,0 +1,56 @@
+import { describe,expect,it } from "vitest";
+import { checkSeedLots, confirmDeliveryNotes, needsDeliveryCheck } from "@/lib/operations/seed-checks";
+import { inventorySummary,type SeedLot } from "@/lib/operations/inventory";
+import { reorderList,reorderCsv } from "@/lib/operations/reorder";
+import { seedOrderCsv,type SeedOrderLine } from "@/lib/planting-calendar/seed-order";
+
+const entry:SeedOrderLine={key:"entry",itemId:"a",crop:"Lettuce",variety:"Ruby Wave (red)",
+  earliestSow:"2027-01-20",plantingIds:["1"],seedsNeeded:70,toOrder:70,otherVarieties:1,
+  uncounted:[],onHandSeeds:0,onHand:[]};
+const lot:SeedLot={id:"lot",itemId:"a",name:"Lettuce · Ruby Wave",variety:"Ruby Wave",quantity:10,unit:"g",low:true};
+describe("seed review",()=>{
+  it("distinguishes a depleted lot from an active lot near the threshold",()=>{
+    expect(inventorySummary({stock:[],seeds:[lot,{...lot,id:"gone",status:"exhausted",quantity:0}]},"all"))
+      .toEqual({total:2,low:1});
+  });
+  it("requires a positive receipt record, keeps the original note and never appends twice",()=>{
+    const note="Recorded in stock before delivery. Box still in transit.";
+    expect(needsDeliveryCheck(note+"\nDelivery confirmed?")).toBe(true);
+    expect(needsDeliveryCheck(note+"\nNo delivery confirmed.")).toBe(true);
+    const result=confirmDeliveryNotes(note);
+    expect(result).toBe(note+"\nDelivery confirmed");
+    expect(confirmDeliveryNotes(result)).toBe(result);
+    expect(needsDeliveryCheck(result)).toBe(false);
+    expect(needsDeliveryCheck(result+"\n"+note)).toBe(true);
+    expect(needsDeliveryCheck("Weighed 4 g")).toBe(false);
+    expect(needsDeliveryCheck(null)).toBe(false);
+  });
+  it("shows possible label matches without allocating stock or making purchase recommendations",()=>{
+    for(const variety of ["Ruby Wave (red)","Mix, mostly Ruby Wave & Sand", "Ruby Wave"]) {
+      const cross=variety==="Ruby Wave";
+      const result=checkSeedLots({...entry,variety},[{...lot,itemId:cross?"b":"a"}]);
+      expect(result.lotChecks?.[0].reason).toMatch(cross?/another crop/:/Compare variety/);
+      expect(result.toOrder).toBeNull();
+      expect(result.onHand).toEqual([]);
+      expect(seedOrderCsv([result])).toContain("compare by hand");
+      const list=reorderList({stock:[],seeds:[lot]},[result]);
+      expect(list.seeds[0].amount).toBeNull();
+      expect(reorderCsv(list)).toContain("10 g recorded");
+    }
+    expect(entry.toOrder).toBe(70);
+    expect(lot.quantity).toBe(10);
+  });
+  it("requires a delivery check even when a planned count appears covered",()=>{
+    const covered={...entry,variety:"Ruby Wave",toOrder:0,onHandSeeds:105};
+    expect(checkSeedLots(covered,[lot])).toBe(covered);
+    expect(checkSeedLots(covered,[{...lot,checkDelivery:true}])).toMatchObject({
+      toOrder:null,onHandSeeds:null,lotChecks:[{reason:"Check delivery"}],
+    });
+  });
+  it("rejects fragments, unused lots and unrelated varieties",()=>{
+    for (const seed of [{...lot,quantity:0},{...lot,status:"exhausted"},{...lot,status:"discarded"},
+      {...lot,variety:"Rub"},{...lot,itemId:"c",variety:"Ruby Wave Orange"},{...lot,variety:null}]) {
+      expect(checkSeedLots(entry,[seed])).toBe(entry);
+    }
+  });
+});
