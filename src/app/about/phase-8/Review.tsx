@@ -9,7 +9,7 @@ import {outlook} from "@/lib/farm-plan/outlook";
 
 const Planning=lazy(()=>import("@/app/admin/planning/Planning"));
 function PracticeSchedule(){
-  const data=useMemo(practicePlan,[]);
+  const data=useMemo(()=>practicePlan(),[]);
   const first=useMemo(()=>outlook(data).rotations.find(r=>r.usable),[data]);
   if(!first) return <p role="alert">This sample has no complete planting run.</p>;
   return <Planning sample="planting" data={{...data,demo:true}} initialRun={{...first,estimates:false}}/>;
