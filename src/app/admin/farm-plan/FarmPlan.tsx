@@ -62,7 +62,8 @@ export default function FarmPlan({data,practice=false}:{data:Dashboard;practice?
     {active==="Succession"&&plan&&<>
       <section className={card}>
         <h2 className="font-display text-xl">Repeat plantings · 12 weeks</h2>
-        <p>Use the smallest recurring shortage for each pack. Confirmed runs get row space first in this scenario. The calendar rechecks space at approval.</p>
+        <p>Use the smallest recurring shortage for each pack. Confirmed runs get row space first in this scenario. Only approved runs reserve rows. Check final row assignments in the calendar.</p>
+        {!estimates && (data.estimated?.skipped??0)>plan.skipped&&<p className="text-stone-600">Some past orders are incomplete. History-based suggestions are paused.</p>}
         {!!plan.skipped&&<p role="alert" className="text-amber-950">{plan.skipped} order lines need review. Repeat suggestions are paused.</p>}
         {(!plan.rows||!!plan.unresolved)&&<p className="rounded-xl bg-amber-50 p-3 text-amber-950">
           {!plan.rows?"No measured rows yet.":plan.unresolved+" planting locations need review."}{" "}
@@ -74,6 +75,7 @@ export default function FarmPlan({data,practice=false}:{data:Dashboard;practice?
             <span className="text-xs font-bold uppercase tracking-wider text-farm-green-dark">{r.fromForecast?"Includes estimates":"Ordered"}</span></div>
           <p><strong>{fmt(r.target)} {r.unit.toUpperCase()} per week</strong> · {r.weeks} weeks · {r.runs} sowings</p>
           <p>Sow from {r.sow} · First harvest {r.first}</p>
+          {r.checkDate&&<p className="text-amber-900">Check the first delivery date. Part of the weekly harvest may arrive later.</p>}
           <p>{r.feet} {r.trays?"trays":"row ft"} across all sowings · {r.room}</p>
           {!!r.holds.length&&<details><summary className="min-h-11 cursor-pointer py-3 font-semibold">Suggested rows</summary>
             <ul className="space-y-1">{r.holds.map(h=><li key={h}>{h}</li>)}</ul></details>}

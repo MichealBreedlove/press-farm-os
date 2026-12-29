@@ -45,7 +45,7 @@ describe("succession review",()=>{
   it("sizes the full confirmed run, reserves space only in memory and preserves one-off orders",()=>{
     const {confirmed}=practiceDashboard();
     expect(confirmed?.rotations).toHaveLength(1);
-    expect(confirmed?.rotations[0]).toMatchObject({sow:"2026-12-23",target:6,weeks:3,usable:true,feet:18,fromForecast:false});
+    expect(confirmed?.rotations[0]).toMatchObject({sow:"2026-12-23",target:6,weeks:3,usable:true,feet:18,checkDate:true,fromForecast:false});
     expect(outlook(samplePlan()).rotations).toEqual([]);
   });
   it("does not turn an unknown harvest, one-off event or incomplete order into a planting",()=>{

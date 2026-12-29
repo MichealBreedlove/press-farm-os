@@ -12,6 +12,7 @@ export type PlanningData = {
   demo?: boolean;
   /** Remaining harvest lines are kept separate from the full demand model. */
   openBookings?: RequestLine[];
+  skippedUpcoming?: number;
   today: string; kitchens: Record<string, string>; items: Catalog[]; crops: Micro[]; windows: Supply[];
   forecast: Demand[]; bookings: RequestLine[]; skipped: number;
   score: ReturnType<typeof planDemand>["score"]; value: ValueReport | null;

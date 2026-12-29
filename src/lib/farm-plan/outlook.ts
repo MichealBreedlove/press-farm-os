@@ -6,7 +6,7 @@ import { WEEKS } from "@/lib/planning/supply";
 export type Rotation = {
   key:string; name:string; unit:string; week:number; weeks:number; target:number;
   sow:string; first:string; runs:number; feet:number; room:string; holds:string[];
-  fromForecast:boolean; trays:boolean; usable:boolean;
+  fromForecast:boolean; trays:boolean; usable:boolean; checkDate:boolean;
 };
 export type Gap = {name:string; unit:string; by:string; amount:number|null; week:number; booked:number; reason:string};
 export type Pick = {name:string; unit:string; quantity:number; day:string; kitchen:string; variant:string};
@@ -18,15 +18,16 @@ export type Outlook = {
 
 function eligible(row:Balance) {
   return row.supply != null && row.status==="Short" && !row.item.is_archived &&
-    !row.reasons.some(r=>r.startsWith("Outside") || r.startsWith("Check timing")) &&
+    (!row.item.seasonal_months?.length || row.item.seasonal_months.includes(Number(row.by.slice(5,7)))) &&
     row.demand.every(d=>!d.eventQty && d.kitchen!=="events" && (!d.variant || /^size (baby|full)$/i.test(d.variant))) &&
     new Set(row.demand.map(d=>/^size baby$/i.test(d.variant) ? "baby" : "full")).size===1;
 }
 
-// Compute balances once per week. Treat an event, unknown pack, timing conflict,
+// Compute balances once per week. Treat an event, unknown pack, off-season date,
 // missing supply or a gap in demand as the end of a recurring run.
 export function outlook(data:PlanningData, estimates=false):Outlook {
   const scoped = estimates ? data : {...data,forecast:data.forecast.filter(d=>d.booked>0).map(d=>({...d,estimate:d.booked}))};
+  const missing = estimates ? data.skipped : data.skippedUpcoming ?? data.skipped;
   const byCrop = new Map<string,Balance[]>();
   const gaps:Gap[] = [];
   for (let w=0;w<WEEKS;w++) {
@@ -35,7 +36,7 @@ export function outlook(data:PlanningData, estimates=false):Outlook {
       gaps.push({name:row.item.name,unit:row.unit,week:w,by:row.by,booked:row.booked,
         amount:row.supply==null ? null : Math.round((row.need-row.supply)*1000)/1000,
         reason:row.reasons.join(" ")});
-      if (data.skipped || !eligible(row)) continue;
+      if (missing || !eligible(row)) continue;
       const list=byCrop.get(row.id) ?? [];
       list.push(row);
       byCrop.set(row.id,list);
@@ -68,7 +69,7 @@ export function outlook(data:PlanningData, estimates=false):Outlook {
       plans.push({key:row.id,name:row.item.name,unit:row.unit,week:row.week,weeks:same.length,target,
         sow:runs[0].sow,first,runs:runs.length,feet:runs.reduce((sum,s)=>sum+s.amount,0),
         room:trays ? "Check capacity for "+traySpace(data.today,runs)+" simultaneous trays" : "",
-        holds:[],usable:false,trays,fromForecast:same.some(s=>s.need>s.booked),
+        holds:[],usable:false,trays,checkDate:same.some(s=>s.reasons.some(reason=>reason.startsWith("Check timing"))),fromForecast:same.some(s=>s.need>s.booked),
       });
     }
   }
@@ -109,6 +110,6 @@ export function outlook(data:PlanningData, estimates=false):Outlook {
   }
   const picks=data.openBookings?.map(b=>({name:items.get(b.itemId)?.name ?? "Check order",unit:b.unit,quantity:b.qty,day:b.day,
     kitchen:data.kitchens[b.kitchen] ?? b.kitchen,variant:b.variant})) ?? null;
-  return {rotations:plans,gaps,blocked,picks,skipped:data.skipped,rows:space?.rows.length??0,
+  return {rotations:plans,gaps,blocked,picks,skipped:missing,rows:space?.rows.length??0,
     unresolved:space?.unresolved??0,rates,below};
 }

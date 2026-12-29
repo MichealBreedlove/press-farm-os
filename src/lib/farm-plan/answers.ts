@@ -54,7 +54,9 @@ export function answer(q:Query,data:Dashboard,plan:Outlook|null,crew:ReturnType<
     if(!lines.length) lines.push("No matching measured yields below a comparable catalog rate. Check missing rates and unfinished plantings in Yield & stock.");
   }
   if(q.topic==="shortages"){
-    const rows=plan.gaps.filter(g=>matches(g.name)&&when(g.by));
+    const daySpecific=q.horizon==="today"||q.horizon==="tomorrow";
+    if(daySpecific) lines.push("The forecast measures weekly gaps. Check the harvest sheet for individual delivery dates.");
+    const rows=plan.gaps.filter(g=>matches(g.name)&&(daySpecific?g.week===0:when(g.by)));
     lines.push(...rows.map(g=>g.by+" · "+g.name+" · "+(g.amount==null ? "Check supply in "+g.unit.toUpperCase() :
       fmt(g.amount)+" "+g.unit.toUpperCase()+" weekly gap")+(g.reason?" · "+g.reason:"")));
     if(!lines.length) lines.push("No matching weekly gaps found for this demand selection.");

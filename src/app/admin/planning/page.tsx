@@ -12,8 +12,8 @@ import {outlook} from "@/lib/farm-plan/outlook";
 export const dynamic = "force-dynamic";
 
 export default async function PlanningPage({searchParams}:{
-  searchParams:Promise<{run?:string;week?:string;start?:string;basis?:string}>;
-}) {
+  searchParams?:Promise<{run?:string;week?:string;start?:string;basis?:string}>;
+} = {}) {
   const auth = await requireAdmin(await createClient());
   if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
   const today = todayPacific();

@@ -18,7 +18,8 @@ export default function Assistant({data,plan,practice,crew,scale,unit,assumption
     setQ(text);setLimit(12);
     const suggestion=understand(text);
     if(suggestion&&plan){
-      const names=[...plan.gaps,...plan.rotations,...plan.picks??[]].map(p=>p.name);
+      const names=[...plan.gaps,...plan.rotations,...(plan.picks??[]),...plan.rates].map(p=>p.name.split(" · ")[0]);
+      for (const line of [...data.low??[],...data.recommendations??[],...plan.below]) names.push(line.split(" · ")[0]);
       suggestion.crop=names.sort((a,b)=>b.length-a.length).find(name=>text.toLowerCase().includes(name.toLowerCase()))??"";
     }
     setIntent(suggestion);setError(suggestion?"":"Try one of the example questions below.");

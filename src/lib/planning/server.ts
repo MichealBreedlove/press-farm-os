@@ -67,6 +67,8 @@ export async function loadPlanning(today: string, scope: "planning" | "openWeek"
     ]);
   if (layout.error) throw new Error("Cannot verify row lengths");
   const { lines, skipped } = toRequests(openWeek ? remainingPicks(ordered, handoffs) : ordered, restaurants, catalog, accepted);
+  const skippedUpcoming = skipped && !openWeek
+    ? toRequests(ordered.filter(o=>o.orders.delivery_date>=today),restaurants,catalog,accepted).skipped : skipped;
   const used = new Set([...cut.map(t => t.tray_id), ...packed.map(t => t.source_tray_id)]);
   const parsedLayout = parseFieldLayout(layout.data?.value);
   const rowLengths = parsedLayout === DEFAULT_FIELD_LAYOUT ? { quadrants: {} } : parsedLayout;
@@ -74,9 +76,13 @@ export async function loadPlanning(today: string, scope: "planning" | "openWeek"
   const prediction = predictions(lines, today);
   const needed = new Set([...prediction.forecast.map(d => d.itemId), ...windows.map(w => w.itemId),
     ...(value?.crops.map(c => c.itemId) ?? [])]);
+  if (scope === "outlook") {
+    for (const p of fields) if (p.item_id && p.status==="terminated") needed.add(p.item_id);
+    for (const item of catalog) if (item.yield_unit && Number(item.yield_per_row_ft)>0) needed.add(item.id);
+  }
   const kitchens = Object.fromEntries(restaurants.map(r => [r.slug, r.name]));
   const openBookings = scope === "outlook" ? toRequests(remainingPicks(ordered,handoffs),restaurants,catalog,accepted)
     .lines.filter(line=>line.day >= today && line.day <= addDays(today,6)) : undefined;
-  return { today, kitchens, openBookings, items: catalog.filter(i => needed.has(i.id)), crops: crops.filter(c => c.item_id && needed.has(c.item_id)),
+  return { today, kitchens, openBookings, skippedUpcoming, items: catalog.filter(i => needed.has(i.id)), crops: crops.filter(c => c.item_id && needed.has(c.item_id)),
     windows, ...prediction, skipped, value, succession: openWeek ? undefined : successionData(today,rowLengths,fields,picks,needed) };
 }
