@@ -13,6 +13,8 @@ import { DashboardOperations } from "@/components/admin/DashboardOperations";
 import { needsReceipt } from "@/lib/receipts";
 import { loadReceiptMonth, receiptsToSend } from "@/lib/receipts-server";
 import { pendingOrderDays, todayLines } from "@/lib/today";
+import { harvestReminders } from "@/lib/harvest-autocomplete";
+import { loadHarvestDays } from "@/lib/harvest-autocomplete-server";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { NeedsYou } from "@/components/admin/NeedsYou";
 import { formatCurrencyWhole, todayPacific, addDaysISO, FARM_TIMEZONE } from "@/lib/utils";
@@ -63,6 +65,7 @@ export default async function AdminDashboardPage() {
     work,
     readySoonLines,
     receiptMonth,
+    harvestDays,
   ] = await Promise.all([
     // One pending farm order per distinct delivery date. Receiver handoffs
     // already sent (in_progress) remain in receiving, not the pending tile.
@@ -108,6 +111,7 @@ export default async function AdminDashboardPage() {
     loadDashboardWork(admin, today),
     loadDashboardHarvests(admin, today),
     loadReceiptMonth(admin, currentMonth).catch(() => null),
+    loadHarvestDays(admin),
   ]);
 
   // Weekly Update reminder — the chef email is scheduled for Monday afternoon or later. Remind
@@ -174,6 +178,7 @@ export default async function AdminDashboardPage() {
     readySoon: readySoonLines?.filter((row) => !row.planned).length ?? 0,
     chefReplies: chefReplies ?? 0,
     receipts: { going: receiptsGoing, missing: receiptsMissing, sent: Boolean(receiptMonth?.sent) },
+    harvestReminders: harvestReminders(harvestDays ?? []),
   });
 
   const monthName = new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long" });
@@ -271,7 +276,7 @@ export default async function AdminDashboardPage() {
         </section>
 
         {orderCountError && <p role="alert" className="text-sm text-amber-800">Some order counts could not load. <Link className="underline" href="/admin/orders?view=pending">Check pending orders.</Link></p>}
-        {(orderCountError || readySoonLines === null || receiptMonth === null) && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Some reminder data could not load. Refresh before relying on this list.</p>}
+        {(orderCountError || readySoonLines === null || receiptMonth === null || harvestDays === null) && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Some reminder data could not load. Refresh before relying on this list.</p>}
         <Link href="/admin/briefing" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
           <span><strong className="block text-farm-green-dark">Daily briefing</strong>
             <span className="text-sm text-stone-600">Shortages, handoffs, crew and planting deadlines</span></span>

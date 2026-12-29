@@ -82,6 +82,54 @@
     {
       "path": "/api/reports/partner-report?type=quarterly",
       "schedule": "0 17 2 1,4,7,10 *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=1",
+      "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=3",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=5",
+      "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=7",
+      "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=9",
+      "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=11",
+      "schedule": "0 11 * * *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=13",
+      "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=15",
+      "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=17",
+      "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=19",
+      "schedule": "0 19 * * *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=21",
+      "schedule": "0 21 * * *"
+    },
+    {
+      "path": "/api/cron/harvest-autocomplete?h=23",
+      "schedule": "0 23 * * *"
     }
   ]
 }

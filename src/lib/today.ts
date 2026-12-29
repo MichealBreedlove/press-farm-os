@@ -17,10 +17,12 @@ export interface TodayInputs {
   /** Unread chef email replies. */
   chefReplies: number;
   receipts: { going: number; missing: number; sent: boolean };
+  /** Harvest lists left with items unchecked (src/lib/harvest-autocomplete.ts). */
+  harvestReminders?: { date: string; text: string }[];
 }
 
 export interface TodayLine {
-  key: "orders" | "overdue-orders" | "upcoming-orders" | "sowings" | "ready" | "replies" | "receipts";
+  key: `harvest-${string}` | "orders" | "overdue-orders" | "upcoming-orders" | "sowings" | "ready" | "replies" | "receipts";
   text: string;
   href: string;
   tone: "normal" | "warn";
@@ -50,7 +52,9 @@ export function daysToMonthEnd(date: string): number {
 }
 
 export function todayLines(i: TodayInputs): TodayLine[] {
-  const lines: TodayLine[] = [];
+  const lines: TodayLine[] = (i.harvestReminders ?? []).map((r) => ({
+    key: `harvest-${r.date}` as const, text: r.text, href: `/admin/orders/${r.date}`, tone: "warn" as const,
+  }));
   if (i.pendingOrders.overdue > 0) {
     lines.push({ key: "overdue-orders", text: `${plural(i.pendingOrders.overdue, "overdue order", "overdue orders")}`,
       href: "/admin/orders?view=pending&when=overdue", tone: "warn" });
