@@ -114,8 +114,14 @@ export function balances(data: PlanningData, week: number): Balance[] {
       }
       if (total == null && !unknown) reasons.add(sources.length ? "Check the pack size or harvest date." : "No matching harvest recorded for this week.");
       if (unknown) total = null;
-      if (total != null && bookings.length && firstCheck(bookings, sources, today, start, unit, total)?.gap) {
-        reasons.add("Check timing. The harvest may fall after a booked delivery.");
+      // A short week can still be on time. Flag timing only if useful supply
+      // is expected after an uncovered booking, in the same selling unit.
+      if (total != null && bookings.length) {
+        const deadline = firstCheck(bookings, sources, today, start, unit, total);
+        const usable = deadline?.wholePacks ? Math.floor(total + 1e-8) : total;
+        if (deadline?.gap && deadline.available != null && usable > deadline.available + 1e-8) {
+          reasons.add("Check timing. The harvest may fall after a booked delivery.");
+        }
       }
       if (item.seasonal_months?.length && !item.seasonal_months.includes(Number(by.slice(5, 7)))) reasons.add("Outside the usual harvest months.");
       if (demand.some(d => d.variant)) reasons.add("Confirm the requested size, color or variety. Supply is for the whole crop.");

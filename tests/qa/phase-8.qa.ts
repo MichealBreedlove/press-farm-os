@@ -36,6 +36,19 @@ for(const width of [320,1280]){
     await expect(page.getByText(/22 hours needed, 3 available/)).toBeVisible();
     await expect(page.getByText("Interpret with Claude")).toHaveCount(0);
     await fit();
+    await click("Succession");
+    const target=await page.getByRole("link",{name:"Practice scheduling"}).getAttribute("href");
+    expect(target).toBe("/about/phase-8?view=schedule");
+    await page.goto("/tests/qa/phase-8.html?view=schedule");
+    await expect(page.getByText("Estimated schedule · 3 sowings")).toBeVisible();
+    await expect(page.getByLabel("First harvest needed")).toHaveValue("2027-01-13");
+    await click("Review calendar and tasks");
+    await click("Check dates and tasks");
+    await page.getByLabel("Who will do this work?").selectOption("hand");
+    await page.getByLabel(/I checked the quantities/).check();
+    await click("Simulate approval");
+    await expect(page.getByText(/Simulation complete.*3 plantings and 6 tasks for Sam/)).toBeVisible();
+    await fit();
     expect(unexpected).toEqual([]);
   });
 }

@@ -79,7 +79,11 @@ export default function FarmPlan({data,practice=false}:{data:Dashboard;practice?
           <p>{r.feet} {r.trays?"trays":"row ft"} across all sowings · {r.room}</p>
           {!!r.holds.length&&<details><summary className="min-h-11 cursor-pointer py-3 font-semibold">Suggested rows</summary>
             <ul className="space-y-1">{r.holds.map(h=><li key={h}>{h}</li>)}</ul></details>}
-          {practice ? <p className="text-xs text-stone-600">Practice only. No calendar reservations.</p> :
+          {practice ? <div className="space-y-2">
+            {!estimates&&r.usable&&<Link prefetch={false} href="/about/phase-8?view=schedule"
+              className={button+" inline-flex items-center"}>Practice scheduling</Link>}
+            <p className="text-xs text-stone-600">Practice only. No calendar reservations.</p>
+          </div> :
           <Link prefetch={false} className={button+" inline-flex items-center"}
             href={"/admin/planning?run="+encodeURIComponent(r.key)+"&week="+r.week+"&basis="+(estimates?"estimate":"confirmed")+"&start="+data.today}>
             Review in planting schedule</Link>}

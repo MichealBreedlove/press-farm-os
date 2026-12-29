@@ -4,7 +4,16 @@ import {lazy,Suspense,useMemo} from "react";
 import Link from "next/link";
 import {sampleFieldGuide} from "@/lib/operations/field-guide";
 import {sampleSupplies} from "@/app/admin/supplies/samples";
-import {practiceDashboard} from "./example";
+import {practiceDashboard,practicePlan} from "./example";
+import {outlook} from "@/lib/farm-plan/outlook";
+
+const Planning=lazy(()=>import("@/app/admin/planning/Planning"));
+function PracticeSchedule(){
+  const data=useMemo(practicePlan,[]);
+  const first=useMemo(()=>outlook(data).rotations.find(r=>r.usable),[data]);
+  if(!first) return <p role="alert">This sample has no complete planting run.</p>;
+  return <Planning sample="planting" data={{...data,demo:true}} initialRun={{...first,estimates:false}}/>;
+}
 
 const FarmPlan=lazy(()=>import("@/app/admin/farm-plan/FarmPlan"));
 const FieldGuide=lazy(()=>import("@/app/admin/field-guide/FieldGuide"));
@@ -12,7 +21,7 @@ const Reconciliation=lazy(()=>import("@/app/admin/reconciliation/Reconciliation"
 const Supplies=lazy(()=>import("@/app/admin/supplies/Supplies"));
 const sections=[["outlook","Farm outlook"],["field","Field map"],["counts","Yield & stock"],["supplies","Supplies"]];
 export default function Review({view}:{view?:string}){
-  const active=sections.some(([key])=>key===view)?view:"outlook";
+  const active=view==="schedule"||sections.some(([key])=>key===view)?view:"outlook";
   const dashboard=useMemo(()=>active==="outlook"?practiceDashboard():null,[active]);
   return <div className="min-h-screen bg-farm-cream text-farm-dark">
     <header className="border-b border-stone-200 bg-white">
@@ -26,6 +35,7 @@ export default function Review({view}:{view?:string}){
     </header>
     <Suspense fallback={<p role="status" className="p-5">Loading practice records…</p>}>
       {dashboard&&<FarmPlan data={dashboard} practice/>}
+      {active==="schedule"&&<PracticeSchedule/>}
       {active==="field"&&<FieldGuide initial={sampleFieldGuide()} practice/>}
       {active==="counts"&&<Reconciliation practice/>}
       {active==="supplies"&&<Supplies initial={sampleSupplies()} practice/>}

@@ -63,6 +63,13 @@ describe("scenario comparisons",()=>{
   });
 });
 describe("succession review",()=>{
+  it("keeps a real weekly deficit visible alongside a separate delivery timing risk",()=>{
+    const p=practicePlan();
+    p.windows[1].end="2027-01-14";
+    const result=outlook(p);
+    expect(result.rotations[0]).toMatchObject({target:6,checkDate:true});
+    expect(result.gaps[0].reason).toContain("Check timing");
+  });
   it("prevents overlapping proposals and leaves the measured map unchanged",()=>{
     const p=practicePlan();
     const saved=JSON.stringify(p.succession);
@@ -91,7 +98,7 @@ describe("succession review",()=>{
   it("sizes the full confirmed run, reserves space only in memory and preserves one-off orders",()=>{
     const {confirmed}=practiceDashboard();
     expect(confirmed?.rotations).toHaveLength(1);
-    expect(confirmed?.rotations[0]).toMatchObject({sow:"2026-12-23",target:6,weeks:3,usable:true,feet:18,checkDate:true,fromForecast:false});
+    expect(confirmed?.rotations[0]).toMatchObject({sow:"2026-12-23",target:6,weeks:3,usable:true,feet:18,checkDate:false,fromForecast:false});
     expect(outlook(samplePlan()).rotations).toEqual([]);
   });
   it("does not turn an unknown harvest, one-off event or incomplete order into a planting",()=>{
