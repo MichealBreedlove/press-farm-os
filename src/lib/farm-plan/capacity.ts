@@ -18,7 +18,8 @@ export function buildWork(today:string,people:Person[],tasks:Job[]):Work {
       first.set(t.stage_group_id,Math.min(first.get(t.stage_group_id)??Infinity,t.stage_index));
     }
   }
-  const active=tasks.filter(t=>t.status==="open" && t.due_date<=addDays(today,27));
+  const last=addDays(today,27);
+  const active=tasks.filter(t=>t.status==="open" && t.due_date<=last);
   const current=currentStagesOnly(active,first);
   const owner=people.find(p=>p.owner)?.id??null;
   const grouped=new Map<string,Work["loads"][number]>();

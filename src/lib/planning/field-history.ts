@@ -41,13 +41,18 @@ export function measuredRates(today: string, fields: Field[], picks: Map<string,
     observations.set(id, packs);
   }
 
+  // The observation sets are fixed after collection. Sort once per cohort, even on large maps.
+  const sorted = new WeakSet<number[]>();
   return (p: Field, requestedUnit: string | undefined): MeasuredRate | undefined => {
     const packs = observations.get(key(p));
     if (!packs || (!requestedUnit && packs.size !== 1)) return;
     const unit = requestedUnit || [...packs.keys()][0];
     const rates = packs.get(unit);
     if (!rates || rates.length < 3) return;
-    rates.sort((a,b) => a-b);
+    if (!sorted.has(rates)) {
+      rates.sort((a,b) => a-b);
+      sorted.add(rates);
+    }
     const middle = Math.floor(rates.length / 2);
     const perFoot = rates.length % 2 ? rates[middle] : (rates[middle - 1] + rates[middle]) / 2;
     return { unit, perFoot, plantings: rates.length, size: p.harvest_size ?? "full" };

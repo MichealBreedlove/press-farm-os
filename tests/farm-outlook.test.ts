@@ -3,7 +3,7 @@ import {buildWork,defaults,workload,expansion,example,type Job} from "@/lib/farm
 import {parseIntent,understand,examples,topics} from "@/lib/farm-plan/questions";
 import {outlook} from "@/lib/farm-plan/outlook";
 import {answer} from "@/lib/farm-plan/answers";
-import {practiceDashboard} from "@/app/about/phase-8/example";
+import {practiceDashboard,practicePlan} from "@/app/about/phase-8/example";
 import {samplePlan} from "@/app/about/phase-7/examples";
 
 const today="2026-12-29";
@@ -30,6 +30,27 @@ describe("crew planning",()=>{
     expect(work.loads).toEqual([{ids:["owner"],week:0,kind:"Sowing",count:1,late:0}]);
   });
 });
+describe("larger field and crew workloads",()=>{
+  it("keeps 10,000 work orders and 300 crop forecasts complete",()=>{
+    const data=practicePlan();
+    const ids=Array.from({length:300},(_,i)=>"crop-"+i);
+    data.items=ids.map(id=>({...data.items[0],id,name:id}));
+    data.windows=ids.flatMap(itemId=>data.windows.map(w=>({...w,itemId})));
+    data.bookings=ids.flatMap(itemId=>data.bookings.map(b=>({...b,itemId})));
+    data.forecast=ids.flatMap(itemId=>data.forecast.map(d=>({...d,itemId})));
+    data.succession={rows:ids.map(label=>({label,feet:25,holds:[]})),unresolved:0,yields:[]};
+    const jobs=Array.from({length:10000},()=>job({assigned_to:"hand"}));
+    const start=performance.now();
+    const work=buildWork(today,team,jobs);
+    const result=outlook(data);
+    console.log("Phase 8 scale check in ms",Math.round(performance.now()-start));
+    expect(work.loads).toHaveLength(1);
+    expect(work.loads[0].count).toBe(10000);
+    expect(result.rotations).toHaveLength(300);
+    expect(result.rotations.every(r=>r.usable)).toBe(true);
+    expect(result.gaps).toHaveLength(900);
+  },15000);
+});
 describe("scenario comparisons",()=>{
   it("uses full lengths after allowing for paths and shows no yield by default",()=>{
     const s=expansion(example)!;
@@ -42,6 +63,31 @@ describe("scenario comparisons",()=>{
   });
 });
 describe("succession review",()=>{
+  it("prevents overlapping proposals and leaves the measured map unchanged",()=>{
+    const p=practicePlan();
+    const saved=JSON.stringify(p.succession);
+    const id="mint";
+    p.items.push({...p.items[0],id,name:"Mint"});
+    p.windows.push(...p.windows.map(w=>({...w,itemId:id,name:"Mint"})));
+    p.forecast.push(...p.forecast.map(d=>({...d,itemId:id})));
+    p.bookings.push(...p.bookings.map(d=>({...d,itemId:id})));
+    const plans=outlook(p).rotations;
+    expect(plans.map(s=>s.usable)).toEqual([true,false]);
+    expect(plans[1].holds).toEqual([]);
+    expect(JSON.stringify(p.succession)).toBe(saved);
+  });
+  it("splits a recurring run at an event and blocks incomplete order data",()=>{
+    const p=practicePlan();
+    p.skipped=1;
+    p.skippedUpcoming=0;
+    expect(outlook(p).rotations).toHaveLength(1);
+    expect(outlook(p,true).rotations).toEqual([]);
+    p.skippedUpcoming=1;
+    expect(outlook(p).rotations).toEqual([]);
+    p.skippedUpcoming=0;
+    p.forecast=p.forecast.map(d=>d.week===4?{...d,eventQty:1}:d);
+    expect(outlook(p).rotations).toEqual([]);
+  });
   it("sizes the full confirmed run, reserves space only in memory and preserves one-off orders",()=>{
     const {confirmed}=practiceDashboard();
     expect(confirmed?.rotations).toHaveLength(1);

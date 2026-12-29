@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PlanningPage({searchParams}:{
   searchParams?:Promise<{run?:string;week?:string;start?:string;basis?:string}>;
-} = {}) {
+}) {
   const auth = await requireAdmin(await createClient());
   if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
   const today = todayPacific();
@@ -37,7 +37,7 @@ export default async function PlanningPage({searchParams}:{
     {params?.run && !candidate && <p role="status" className="mx-auto max-w-5xl bg-amber-50 p-4">
       This suggestion changed or expired. <Link href="/admin/farm-plan" className="underline">Review current gaps</Link>
     </p>}
-    <Planning key={candidate ? [today,candidate.week,candidate.key,params.basis].join("/") : "default"}
+    <Planning key={candidate ? [today,candidate.week,candidate.key,params?.basis].join("/") : "default"}
       initialRun={candidate ? {...candidate,estimates}:undefined} data={{ ...data, weather, demo: previewOnly() }} />
   </>;
 }

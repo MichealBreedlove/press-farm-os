@@ -66,20 +66,33 @@ export function balances(data: PlanningData, week: number): Balance[] {
   }
   // Single-pack surplus with no forecast belongs here too. Alternative packs
   // without demand stay together on the harvest panel.
+  const sourcesByItem = new Map<string, Supply[]>();
   for (const w of windows) {
+    if (!w.itemId || (w.start && w.start > end) || (w.end && w.end < start)) continue;
+    const matching = sourcesByItem.get(w.itemId) ?? [];
+    matching.push(w);
+    sourcesByItem.set(w.itemId, matching);
     const units = Object.keys(w.yields);
     if (w.itemId && units.length === 1 && portion(w, today, start, end) > 0) register(w.itemId, units[0]);
   }
 
+  const bookingsByPack = new Map<string, RequestLine[]>();
+  for (const b of data.bookings) {
+    if (b.day < start || b.day > end) continue;
+    const pack = keyFor(b.itemId, b.unit);
+    const matching = bookingsByPack.get(pack) ?? [];
+    matching.push(b);
+    bookingsByPack.set(pack, matching);
+  }
   const rows: Balance[] = [];
   for (const item of data.items) {
     const units = slots.get(item.id);
     if (!units) continue;
-    const sources = windows.filter(w => w.itemId === item.id && (!w.start || w.start <= end) && (!w.end || w.end >= start));
+    const sources = sourcesByItem.get(item.id) ?? [];
     for (const unit of units) {
       const id = keyFor(item.id, unit);
       const demand = entries.get(id) ?? [];
-      const bookings = data.bookings.filter(b => b.itemId === item.id && b.unit === unit && b.day >= start && b.day <= end)
+      const bookings = (bookingsByPack.get(id) ?? [])
         .sort((a, b) => a.day.localeCompare(b.day));
       const by = bookings[0]?.day ?? start;
       const need = demand.reduce((s, d) => s + d.estimate, 0);
