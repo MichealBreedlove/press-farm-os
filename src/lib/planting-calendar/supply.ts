@@ -20,7 +20,7 @@
  */
 
 import { addDaysISO } from "@/lib/utils";
-import { diffDays, harvestWindow, parseRows } from "./compute";
+import { diffDays, harvestWindow, numberedCornRows, parseRows } from "./compute";
 import type { GrowingDefaults } from "./growing";
 import { feetPerRow, type FieldLayout, isBackup } from "./layout";
 import type { DateSpan, PlantingRow } from "./types";
@@ -37,6 +37,9 @@ type PlacedPlanting = Pick<PlantingRow, "bed_feet" | "quantity" | "quantity_unit
  */
 export function plantingRowFeet(p: PlacedPlanting, layout: FieldLayout): number | null {
   const each = feetPerRow(p);
+  const corn = numberedCornRows(p.location_quadrant, p.location_rows);
+  // The ordinary Q3 layout cannot supply a length for these separate lanes.
+  if (corn.length) return each === null ? null : each * corn.length;
   const rows = p.location_quadrant ? parseRows(p.location_rows) : [];
   if (rows.length > 0) {
     const perRow = each ?? layout.quadrants[p.location_quadrant as number]?.rowFeet ?? null;

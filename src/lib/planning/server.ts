@@ -51,7 +51,7 @@ export async function loadPlanning(today: string, scope: "planning" | "openWeek"
       openWeek ? [] : all<{ order_item_id: string }>(db.from("event_requests").select("id,order_item_id")
         .eq("status", "accepted").not("order_item_id", "is", null)),
       all<DatedField>(own("plantings", "id,crop_name,item_id,variety,status,sow_date,transplant_date,harvest_start,harvest_end,termination_date,bed_feet,quantity,quantity_unit,location_place,location_quadrant,location_rows,harvest_size")
-        .in("status", ["planned", "planted", "growing", "harvesting", "terminated"])),
+        .or("status.is.null,status.neq.cancelled")),
       all<Picked>(own("planting_harvests", "id,planting_id,quantity,unit,source,notes,harvested_on").lte("harvested_on", today)),
       all<Micro>(own("microgreen_crops", "id,item_id,name,variety,is_active,ideal_harvest_day,harvest_min_days,harvest_max_days,is_continuous_harvest,productive_life_days,yield_per_tray")),
       all<ForecastMicrogreenBatchRow>(db.from("microgreen_batches")

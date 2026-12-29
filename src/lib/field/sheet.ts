@@ -48,7 +48,7 @@ export function combineSheet(categories: HarvestGridCategory[], kitchens: Handof
   // are optional, so an ordered line never waits on them.
   const pending = (r:HarvestGridRow) => allocations(r).some(({group,line}) =>
     !group.locked && !line.omitted && !line.received && !line.dropped &&
-    (line.bonus || line.substitute ? !line.packed : !line.picked && !line.note));
+    (line.bonus || line.substitute ? !line.packed : !line.fulfilled && !line.packed && !line.picked && !line.note));
   return { sections, allocations, pending, total, packed, delivered, received };
 }
 

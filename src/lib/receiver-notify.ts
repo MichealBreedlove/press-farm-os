@@ -30,6 +30,7 @@ export interface ReceiverLine {
   delivered: number;
   status: ReceiverLineStatus;
   shortageReason?: string;
+  substitute?: string;
   isEvent?: boolean;
 }
 
@@ -47,18 +48,18 @@ export interface ReceiverBlock {
 export async function buildReceiverBlocks(delivery_date: string): Promise<ReceiverBlock[]> {
   const admin = createAdminClient();
 
-  const { data: restaurants } = await (admin as any)
+  const { data: restaurants, error:restaurantError } = await (admin as any)
     .from("restaurants")
     .select("id, name")
     .not("name", "ilike", "%event%")
     .order("name");
 
-  const { data: orders } = await (admin as any)
+  const { data: orders, error:orderError } = await (admin as any)
     .from("orders")
     .select(`
-      id, restaurant_id, freeform_notes, event_date,
+      id, restaurant_id, status, freeform_notes, event_date,
       order_items (
-        id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, picked_at,
+        id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, picked_at, replacement_label, replacement_quantity, replacement_unit,
         unit_type, size_label, color_key, variety_key,
         availability_items (
           id, item_id,
@@ -68,10 +69,10 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
     `)
     .eq("delivery_date", delivery_date);
 
-  const { data: deliveries } = await (admin as any)
+  const { data: deliveries, error:deliveryError } = await (admin as any)
     .from("deliveries")
     .select(`
-      id, restaurant_id,
+      id, restaurant_id, status, closed_at,
       delivery_items (
         id, item_id, quantity, unit, size_label, is_bonus,
         items ( id, name, unit_type, is_event_item, show_in_regular_menu )
@@ -79,6 +80,8 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
     `)
     .eq("delivery_date", delivery_date);
 
+  if (restaurantError || orderError || deliveryError || !restaurants || !orders || !deliveries)
+    throw new Error("Could not verify the complete receiving list. Refresh and retry.");
   return (restaurants ?? []).map((r: any) => {
     const kitchenOrders = (orders ?? []).filter((o: any) => o.restaurant_id === r.id);
     const delivery = (deliveries ?? []).find((d: any) => d.restaurant_id === r.id);
@@ -95,6 +98,7 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
         delivered: line.delivered,
         status: line.status,
         shortageReason: line.shortageReason ?? undefined,
+        substitute: line.substitute,
         isEvent: line.isEvent,
       }));
 

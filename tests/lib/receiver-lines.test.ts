@@ -157,7 +157,8 @@ describe("kitchen receiving overview", () => {
   it("never marks an unlogged order as short just because other orders exist", () => {
     const pending = order({ quantity_fulfilled: null });
     expect(buildKitchenReceiving([{ order_items: [pending] }], null).lines[0].status).toBe("pending");
-    expect(buildKitchenReceiving([{ order_items: [pending] }], { delivery_items: [] }).lines[0].status).toBe("short");
+    expect(buildKitchenReceiving([{ order_items: [pending] }], { delivery_items: [] }).lines[0].status).toBe("pending");
+    expect(buildKitchenReceiving([{ order_items: [pending] }], { closed_at:"now", delivery_items: [] }).lines[0].status).toBe("short");
   });
   it("shows quantity differences without altering reconciled status or combining units", () => {
     expect(receivingDifference({ ordered: 8, delivered: 16 })).toBe(8);

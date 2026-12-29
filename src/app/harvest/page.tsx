@@ -1,3 +1,5 @@
+import { extraDestinations } from "@/lib/field/handoffs";
+import { isAddedExtra } from "@/lib/delivery-origin";
 import { sheetRevision } from "@/lib/field/revision";
 import { previewOnly } from "@/lib/operations/preview";
 import { redirect } from "next/navigation";
@@ -70,7 +72,7 @@ export default async function HarvestPage({ searchParams }: Props) {
         id, status, updated_at,
         restaurant:restaurants(id, name),
         order_items(
-          id, updated_at, received_at, ${preview ? "" : "field_version, pick_credit, packed_at,"}
+          id, updated_at, received_at, field_version, pick_credit, packed_at,
           quantity_requested, quantity_fulfilled, is_shorted, unit_type, size_label, color_key, variety_key, picked_at,
           availability_item:availability_items(
             item:items(id, name, category, unit_type)
@@ -84,7 +86,7 @@ export default async function HarvestPage({ searchParams }: Props) {
       .from("deliveries")
       .select(`
         id, restaurant_id, status, closed_at,
-        delivery_items ( id, received_at, ${preview ? "" : "field_version, packed_at, dropped_at,"} quantity, unit, is_bonus, items ( id, name ) )
+        delivery_items ( id, received_at, field_version, packed_at, dropped_at, quantity, unit, is_bonus, items ( id, name ) )
       `)
       .eq("delivery_date", selected),
     // Catalog for the add-extra picker — names + units only, NO prices
@@ -121,17 +123,12 @@ export default async function HarvestPage({ searchParams }: Props) {
   );
 
   // restaurantId → orderId so the client can hit /api/orders/[orderId]/extras.
-  const orderIdByRestaurant: Record<string, string> = {};
-  for (const o of orders) {
-    if (o.restaurant?.id && !locked.has(o.restaurant.id) && !orderIdByRestaurant[o.restaurant.id]) {
-      orderIdByRestaurant[o.restaurant.id] = o.id;
-    }
-  }
+  const orderIdByRestaurant = extraDestinations(orders, locked);
 
   const extrasByRestaurant: Record<string, HarvestExtra[]> = {};
   for (const d of (deliveriesRaw ?? []) as any[]) {
     const lines = (d.delivery_items ?? [])
-      .filter((di: any) => di.is_bonus && di.items)
+      .filter((di: any) => di.items && isAddedExtra(di))
       .map((di: any) => ({
         id: di.id,
         itemName: di.items.name,

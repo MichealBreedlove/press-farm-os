@@ -65,3 +65,11 @@ describe("field access and retries",()=>{
     expect(mocks.record).not.toHaveBeenCalled();
   });
 });
+
+it("only packs a separately added delivery item through the extra path",async()=>{
+  mocks.auth.mockResolvedValue({ok:true,role:"admin",user:{id:actor}});
+  const pack=(id:string)=>send({stage:"pack",lines:[{id,qty:1,version:null,bonus:true}]});
+  expect((await pack(id)).status).toBe(400);
+  expect(mocks.rpc).not.toHaveBeenCalled();
+  expect((await pack("50464558-abcd-8123-a456-789abcdef012")).status).toBe(200);
+});

@@ -1,3 +1,4 @@
+import { isAddedExtra } from "@/lib/delivery-origin";
 import type { HarvestGridRow } from "@/lib/harvest";
 import type { ItemCategory, UnitType } from "@/types";
 import type { Change, FieldLine } from "./change";
@@ -16,6 +17,7 @@ type Crop = Pick<HarvestGridRow,"itemId"|"name"|"unit"|"sizeLabel"|"colorKey"|"v
 export type Parcel = FieldLine & {
   /** Sent in place of a shorted crop: still has to be picked, so still to do. */
   substitute?: boolean;
+  fulfilled?: boolean;
   crop?: Crop;
   label:string; amount:string; note:string; picked:boolean; packed:boolean; dropped:boolean; received:boolean; omitted:boolean;
 };
@@ -25,6 +27,19 @@ function progress(line:Checked) {
   return { id:line.id, version:line.field_version ?? null, packed:!!line.packed_at, dropped:!!line.dropped_at, received:!!line.received_at };
 }
 
+// An extra belongs to a kitchen and date, even after the chef order is
+// fulfilled. Prefer an active order when several events share that delivery.
+export function extraDestinations(orders: readonly Pick<Order,"id"|"status"|"restaurant">[], locked: ReadonlySet<string>) {
+  const ids: Record<string,string> = {};
+  const eligible = orders.filter(o => ["submitted", "in_progress", "fulfilled"].includes(o.status));
+  eligible.sort((a,b) => Number(a.status === "fulfilled") - Number(b.status === "fulfilled") || a.id.localeCompare(b.id));
+  for (const order of eligible) {
+    const id = order.restaurant?.id;
+    if (id && !locked.has(id)) ids[id] ??= order.id;
+  }
+  return ids;
+}
+
 export function buildHandoffs(orders:Order[], deliveries:Delivery[]):Handoff[] {
   const groups = new Map<string,Handoff>();
   for (const order of orders) {
@@ -32,7 +47,7 @@ export function buildHandoffs(orders:Order[], deliveries:Delivery[]):Handoff[] {
     if (!r || order.status==="cancelled" || order.status==="draft") continue;
     if (!groups.has(r.id)) {
       const d = deliveries.find(x => x.restaurant_id===r.id);
-      const lines = (d?.delivery_items ?? []).filter(l => l.is_bonus).map(l => ({
+      const lines = (d?.delivery_items ?? []).filter(isAddedExtra).map(l => ({
         ...progress(l),
         crop:{itemId:l.items?.id ?? l.id, name:l.items?.name ?? "Extra", category:l.items?.category as ItemCategory,
           unit:l.unit.trim().toLowerCase() as UnitType},
@@ -57,7 +72,7 @@ export function buildHandoffs(orders:Order[], deliveries:Delivery[]):Handoff[] {
         label:[item?.name ?? "Item",l.size_label,l.color_key,l.variety_key,order.event_name].filter(Boolean).join(" · "),
         amount:replacement && actual<=0 ? replacement : actual+" "+unit+(replacement ? " + "+replacement : ""),
         note:l.is_shorted ? "Shortage · ordered "+qty+" "+unit : "",
-        substitute:!!replacement, picked:!!l.picked_at, omitted:actual<=0 && !replacement,
+        substitute:!!replacement, fulfilled:order.status==="fulfilled", picked:!!l.picked_at, omitted:actual<=0 && !replacement,
       });
     }
   }

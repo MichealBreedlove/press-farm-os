@@ -2,7 +2,7 @@ import { addDays, daysBetween } from "@/lib/forecasting/dates";
 import { microgreenWindows } from "@/lib/forecasting/compute";
 import type { ForecastMicrogreenBatchRow, ForecastMicrogreenCropRow } from "@/lib/forecasting/types";
 import { plantingRowFeet } from "@/lib/planting-calendar/supply";
-import type { FieldLayout } from "@/lib/planting-calendar/layout";
+import { isBackup, type FieldLayout } from "@/lib/planting-calendar/layout";
 import type { PlantingRow } from "@/lib/planting-calendar/types";
 import { isMeasuredPick } from "@/lib/yield-capture/measurement";
 import { measuredRates, type MeasuredRate } from "./field-history";
@@ -57,6 +57,7 @@ export function harvests(today: string, items: Catalog[], fields: Field[], layou
   const learned = measuredRates(today, fields, picked);
   for (const p of fields) {
     if (!["planted", "growing", "harvesting", "planned"].includes(p.status ?? "")) continue;
+    if (p.status === "planned" && isBackup(p)) continue;
     const item = catalog.get(p.item_id ?? "");
     const start = p.harvest_start;
     const plannedEnd = p.harvest_end ?? (start && item?.harvest_window_days

@@ -1,3 +1,4 @@
+import { isAddedExtra } from "@/lib/delivery-origin";
 import { busyMessage, deliveryLocked, extraLineId, lockedMessage, withDeliveryWrite } from "@/lib/delivery-write";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -206,8 +207,8 @@ export async function DELETE(
       .single();
     if (!line) return NextResponse.json({ error: "Line not found" }, { status: 404 });
 
-    // Harvesters may only remove bonus (extra) lines — never real delivery lines.
-    if (auth.role === "harvester" && !(line as any).is_bonus) {
+    // A price change to a bonus is not a new delivery. Only explicit additions can be undone here.
+    if (!isAddedExtra(line)) {
       return NextResponse.json({ error: "Only extra items can be removed" }, { status: 403 });
     }
 

@@ -73,7 +73,7 @@ describe("physical kitchen handoff",()=>{
     expect(mayMark({...next.lines[0],received:true},"drop")).toBe(false);
   });
   it("groups events once, carries extras and substitutions, and omits a full shortage",()=>{
-    const bonus = {id:id(45),quantity:2,unit:"lbs",is_bonus:true,items:{name:"Extra tomato"}};
+    const bonus = {id:"50464558-abcd-8123-a456-789abcdef012",quantity:2,unit:"lbs",is_bonus:true,items:{name:"Extra tomato"}};
     const groups=buildHandoffs([press,{...press,id:id(44),event_name:"Dinner",order_items:[
       {...line(3,4),is_shorted:true,quantity_fulfilled:0},
       {...line(4,5),is_shorted:true,quantity_fulfilled:3,replacement_label:"Early Girl",replacement_quantity:2,replacement_unit:"lbs"},
@@ -83,7 +83,7 @@ describe("physical kitchen handoff",()=>{
     expect(lines).toHaveLength(4);
     expect(lines.find(l=>l.id===id(3))?.omitted).toBe(true);
     expect(lines.find(l=>l.id===id(4))?.amount).toBe("3 lbs + 2 lbs Early Girl");
-    expect(mayMark(lines.find(l=>l.id===id(45))!,"pack")).toBe(true);
+    expect(mayMark(lines.find(l=>l.id===bonus.id)!,"pack")).toBe(true);
   });
   it("never treats financial finalization as a named receiver sign-off",()=>{
     const delivery = {restaurant_id:id(8),status:"finalized",closed_by_name:"Casey"};

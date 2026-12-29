@@ -1,6 +1,6 @@
 import { addDays, daysBetween } from "@/lib/forecasting/dates";
-import { parseRows } from "@/lib/planting-calendar/compute";
-import { feetPerRow, type FieldLayout } from "@/lib/planting-calendar/layout";
+import { numberedCornRows, parseRows } from "@/lib/planting-calendar/compute";
+import { feetPerRow, isBackup, type FieldLayout } from "@/lib/planting-calendar/layout";
 import { measuredRates, type MeasuredRate } from "./field-history";
 import { balances, trySupply, type Balance, type PlanningData } from "./plan";
 import { WEEKS, type Field, type Picked } from "./supply";
@@ -42,7 +42,10 @@ export function successionData(today:string, layout:FieldLayout, fields:DatedFie
       continue;
     }
     if (p.status === "cancelled" || (p.location_place && p.location_place !== "farm")) continue;
+    if (p.status === "planned" && isBackup(p)) continue;
     const quadrant = p.location_quadrant;
+    // These are separate map lanes. Never offer them for a numbered Q3 run.
+    if (numberedCornRows(quadrant, p.location_rows).length) continue;
     const numbers = parseRows(p.location_rows);
     if (!quadrant || !numbers.length || numbers.some(r=>!rows.has(quadrant+"/"+r))) unresolved++;
     if (!quadrant) continue;

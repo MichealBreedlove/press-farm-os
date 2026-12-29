@@ -63,7 +63,7 @@ export default async function ReceiverPage({ searchParams }: Props) {
     .order("date", { ascending: true });
 
   // Restaurants (excluding the legacy Events row — events are now a tag on items)
-  const { data: restaurants } = await (admin as any)
+  const { data: restaurants, error:restaurantError } = await (admin as any)
     .from("restaurants")
     .select("id, name")
     .not("name", "ilike", "%event%")
@@ -74,12 +74,12 @@ export default async function ReceiverPage({ searchParams }: Props) {
   // Orders for selected date — need the order_items joined with availability_items → items.
   // Pull unit_type/size_label/color_key/variety_key so the dashboard can render
   // separate rows when a chef ordered multiple sizes/colors/varieties of the same item.
-  const { data: orders } = await (admin as any)
+  const { data: orders, error:orderError } = await (admin as any)
     .from("orders")
     .select(`
       id, restaurant_id, delivery_date, status, freeform_notes, event_date,
       order_items (
-        id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, picked_at,
+        id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, picked_at, replacement_label, replacement_quantity, replacement_unit,
         unit_type, size_label, color_key, variety_key, received_at,
         availability_item_id,
         availability_items (
@@ -91,7 +91,7 @@ export default async function ReceiverPage({ searchParams }: Props) {
     .eq("delivery_date", selected);
 
   // Deliveries + delivery_items for the same date
-  const { data: deliveries } = await (admin as any)
+  const { data: deliveries, error:deliveryError } = await (admin as any)
     .from("deliveries")
     .select(`
       id, restaurant_id, delivery_date, status, total_value, closed_at, closed_by_name,
@@ -102,12 +102,18 @@ export default async function ReceiverPage({ searchParams }: Props) {
     `)
     .eq("delivery_date", selected);
 
+  if (restaurantError || orderError || deliveryError || !restaurants || !orders || !deliveries) {
+    return <main className="p-5"><p role="alert">Could not load the complete receiving list. Refresh before checking or signing.</p>
+      <a className="inline-flex items-center min-h-11 underline" href={"/receiver?date="+selected}>Try again</a></main>;
+  }
+
   // Most recent notify event for this date — drives the "last notified at"
   // caption under the editorial hero so receivers know whether the data
   // they're seeing is post-finish or still in-progress.
   const { data: lastNotifyRaw } = await (admin as any)
     .from("receiver_notify_log")
     .select("sent_at")
+    .gt("succeeded_count", 0)
     .eq("delivery_date", selected)
     .order("sent_at", { ascending: false })
     .limit(1)

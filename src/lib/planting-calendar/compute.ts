@@ -299,6 +299,15 @@ export function parseRows(text: string | null | undefined): number[] {
   return Array.from(found).sort((a, b) => a - b);
 }
 
+/** Only a complete, in-range label identifies the independent Corn Field.
+ * Never let a partly parsed number list make the regular rows look free. */
+export function numberedCornRows(quadrant: number | null | undefined, label: string | null | undefined) {
+  const rows = quadrant === CORN_FIELD.quadrant ? cornFieldRows(label) : null;
+  if (!rows || !/^\d{1,2}(?:\s*[-–—]\s*\d{1,2})?(?:\s*,\s*\d{1,2}(?:\s*[-–—]\s*\d{1,2})?)*$/.test(rows)) return [];
+  if (rows.match(/\d+/g)?.some(n => Number(n) < 1 || Number(n) > CORN_FIELD.rows)) return [];
+  return parseRows(rows);
+}
+
 const CORN_ROW_KEY = `q${CORN_FIELD.quadrant}:x:${CORN_FIELD.name.toLowerCase()}:r`;
 
 /** "q3:x:corn field:r4" → 4; any other lane → null. */
@@ -313,7 +322,7 @@ export function laneKeysFor(p: PlantingRow): string[] {
   const area = p.location?.trim().toLowerCase() ?? "";
   if (p.location_quadrant) {
     if (rows.length > 0) return rows.map((r) => `q${p.location_quadrant}:r${r}`);
-    const corn = p.location_quadrant === CORN_FIELD.quadrant ? parseRows(cornFieldRows(p.location_rows)) : [];
+    const corn = numberedCornRows(p.location_quadrant, p.location_rows);
     if (corn.length > 0) return corn.map((r) => `${CORN_ROW_KEY}${r}`);
     return [`q${p.location_quadrant}:x:${(p.location_rows?.trim() || p.location?.trim() || "").toLowerCase()}`];
   }

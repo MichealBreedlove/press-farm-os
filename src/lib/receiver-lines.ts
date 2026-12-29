@@ -18,6 +18,9 @@ interface OrderItem {
   quantity_fulfilled: number | string | null;
   is_shorted?: boolean;
   shortage_reason?: string | null;
+  replacement_label?: string | null;
+  replacement_quantity?: number | string | null;
+  replacement_unit?: string | null;
   picked_at?: string | null;
   received_at?: string | null;
   unit_type?: string | null;
@@ -47,6 +50,7 @@ export interface ReceivingLine {
   delivered: number;
   status: "ready" | "short" | "pending" | "extra";
   shortageReason: string | null;
+  substitute?: string;
   // Keep the original check-off target even when several rows contribute.
   dbId: string;
   kind: "order_item" | "delivery_item";
@@ -142,6 +146,11 @@ export function buildReceiverLines(
       varietyKey: row.variety_key ?? null,
       status: row.is_shorted ? "short" : "pending",
       shortageReason: row.shortage_reason ?? null,
+      // A substitute describes this shortage. It is not an additional charge,
+      // quantity of the ordered crop, or an independent receiving check.
+      ...(row.is_shorted && row.replacement_label?.trim() ? { substitute: [
+        row.replacement_quantity, row.replacement_unit?.trim().toUpperCase(), row.replacement_label.trim(),
+      ].filter(v=>v != null && v !== "").join(" ") } : {}),
       dbId: row.id, kind: "order_item", receivedAt: row.received_at ?? null,
     };
     group.orders.push(line);
@@ -177,15 +186,17 @@ export function buildReceiverLines(
 
 /** Every kitchen order for the delivery day shares its physical delivery log. */
 export function buildKitchenReceiving(
-  orders: readonly { order_items?: readonly OrderItem[] | null; freeform_notes?: string | null; event_date?: string | null }[],
-  delivery: { delivery_items?: readonly DeliveryItem[] | null } | null | undefined,
+  allOrders: readonly { status?: string; order_items?: readonly OrderItem[] | null; freeform_notes?: string | null; event_date?: string | null }[],
+  delivery: { closed_at?: string | null; status?: string; delivery_items?: readonly DeliveryItem[] | null } | null | undefined,
 ) {
+  const orders = allOrders.filter(order=>order.status !== "draft" && order.status !== "cancelled");
+  const closed = !!delivery?.closed_at || delivery?.status === "closed" || delivery?.status === "finalized";
   const orderItems = orders.flatMap((order) => order.order_items ?? []);
   const eventIds = new Set(orders.filter((order) => order.event_date).flatMap((order) => (order.order_items ?? []).map((line) => line.id)));
   const notes = orders.map((order) => order.freeform_notes?.trim()).filter(Boolean);
   const lines = buildReceiverLines(orderItems, delivery?.delivery_items ?? []).map((line) => ({
     ...line,
-    status: delivery && line.status === "pending" ? "short" as const : line.status,
+    status: closed && line.status === "pending" ? "short" as const : line.status,
     isEvent: (line.kind === "order_item" && eventIds.has(line.dbId)) || isEventOnlyItem(line.item),
   }));
   return { lines, freeformNotes: notes.length ? notes.join("\n\n") : null };

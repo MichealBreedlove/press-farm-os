@@ -28,8 +28,11 @@ export function harvestRowKey(row: Pick<HarvestGridRow, "itemId" | "unit" | "siz
   return `${row.itemId}|${row.unit}|${row.sizeLabel ?? ""}|${row.colorKey ?? ""}|${row.varietyKey ?? ""}`;
 }
 
-/** A row is "harvested" when every contributing line is picked or shorted. */
+/** No remaining pick action. A closed or received line is never a synthetic pick. */
 export function isRowResolved(row: Pick<HarvestGridRow, "lineIds" | "resolvedLineCount">): boolean {
+  if (row.lineStates?.length && row.lineStates.length === row.lineIds.length) {
+    return row.lineStates.every(line => line.picked || line.shorted || !line.editable);
+  }
   return row.lineIds.length > 0 && row.resolvedLineCount >= row.lineIds.length;
 }
 

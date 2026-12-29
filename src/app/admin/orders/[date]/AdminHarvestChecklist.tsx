@@ -64,6 +64,9 @@ export function AdminHarvestChecklist({date,actor,revision,preview,handoffs,edit
   }
   return <>
     <FieldSync sheet={sheet}/>
+    {current.filter(group => group.locked).map(group => <p key={group.id} className="print:hidden text-sm text-farm-dark break-words">
+      <strong>{group.kitchen}</strong> · {group.signedBy ? "Signed by " + group.signedBy : "Closed without a recorded signature"}
+    </p>)}
     {waiting && <p className="text-sm text-amber-950">Connect and sync your checks before packing.</p>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     {(workflow.sections.length > 0 || destinations.length > 0) && <HarvestGrid captureDate={preview || waiting ? undefined : date} restaurants={restaurants}
@@ -85,7 +88,7 @@ export function AdminHarvestChecklist({date,actor,revision,preview,handoffs,edit
           return {checked:only.line.packed, toggle:() => void mark(only.line,"pack")};
         },
         search:row=>workflow.allocations(row).flatMap(({group,line})=>[group.kitchen,line.amount,line.label,line.note]),
-        summary:workflow.packed > 0 ? `${workflow.packed} packed · ${workflow.delivered} delivered` : null,
+        summary:workflow.packed || workflow.delivered || workflow.received ? `${workflow.packed} packed · ${workflow.delivered} delivered · ${workflow.received} received` : null,
         render:(row,unit)=><KitchenHandoff row={row} unit={unit} portions={workflow.allocations(row)}
           orderByKitchen={extraOrders} previewIds={preview ? new Set(practiceExtras.map(e=>e.line.id)) : undefined} edits={edits} blocked={waiting || saving} saving={saving} toggle={sheet.toggle} mark={mark}
           removePractice={preview ? id=>setPracticeExtras(old=>old.filter(e=>e.line.id!==id)) : undefined} />
