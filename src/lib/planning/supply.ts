@@ -4,7 +4,7 @@ import type { ForecastMicrogreenBatchRow, ForecastMicrogreenCropRow } from "@/li
 import { plantingRowFeet } from "@/lib/planting-calendar/supply";
 import { isBackup, type FieldLayout } from "@/lib/planting-calendar/layout";
 import type { PlantingRow } from "@/lib/planting-calendar/types";
-import { isMeasuredPick } from "@/lib/yield-capture/measurement";
+import { isMeasuredHarvest } from "@/lib/yield-capture/measurement";
 import { measuredRates, type MeasuredRate } from "./field-history";
 
 export const WEEKS = 12;
@@ -21,7 +21,7 @@ export type Field = Pick<PlantingRow, "id" | "crop_name" | "item_id" | "variety"
   "quantity_unit" | "location_quadrant" | "location_rows" | "harvest_size"> & { location_place?: string | null };
 export type Picked = {
   planting_id: string; quantity: number; unit: string;
-  source?: string | null; notes?: string | null; harvested_on?: string | null;
+  source?: string | null; notes?: string | null; harvested_on?: string | null; field_estimate?: boolean | null;
 };
 export type Tray = { id: string; batch_id: string; status: string; terminated_at: string | null };
 
@@ -79,7 +79,7 @@ export function harvests(today: string, items: Catalog[], fields: Field[], layou
     else if (!feet) check = "Add the planted row length.";
     else if (!unit || !(rate > 0)) check = "Enter yield per row foot and the packing unit in Items.";
     else if (records.some(r => r.unit?.toLowerCase() !== unit)) check = "Picks use another unit. Verify what remains.";
-    else if (records.some(r => r.source === "pick" && !isMeasuredPick(r))) check = "Confirm the amount already picked before using the remaining yield.";
+    else if (records.some(r => r.field_estimate === true || (r.source === "pick" && !isMeasuredHarvest(r)))) check = "Confirm the amount already picked before using the remaining yield.";
     else {
       // Earlier picks cap the balance. Unpicked past days are not rolled into future weeks.
       const daily = rate * feet / (daysBetween(start, plannedEnd) + 1);

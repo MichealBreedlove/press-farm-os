@@ -7,6 +7,16 @@ export function isMeasuredPick(p: { source?: string | null; notes?: string | nul
   return p.source === "pick" && (p.notes === MEASURED_PICK || p.notes === ADJUSTED_MEASUREMENT);
 }
 
+/** A check mark alone records the requested amount. Older picks without an
+ * estimate flag count only with an explicit measurement marker. A manager
+ * correction can have an empty note and a cleared estimate flag. */
+export function isMeasuredHarvest(p: {
+  source?: string | null; notes?: string | null; field_estimate?: boolean | null;
+}): boolean {
+  if (p.field_estimate === true) return false;
+  return p.source === "manual" || (p.source === "pick" && (p.field_estimate === false || isMeasuredPick(p)));
+}
+
 export type Measurement = {
   id: string;
   version: string;

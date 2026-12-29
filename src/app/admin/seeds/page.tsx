@@ -67,6 +67,9 @@ export default async function AdminSeedsPage() {
           </span>
           <ChevronRight className="w-4 h-4 text-farm-muted flex-shrink-0" aria-hidden="true" />
         </Link>
+        <Link href="/admin/supplies" className="mb-3 inline-flex min-h-11 items-center text-sm font-semibold text-farm-green-dark underline">
+          Check seed and supply reorder alerts
+        </Link>
         <SeedsClient
           seeds={seeds}
           stats={{ active: activeCount, low: lowCount, exhausted: exhaustedCount, oldSeed: oldSeedCount }}

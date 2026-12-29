@@ -65,6 +65,16 @@ describe("manager-only planning", () => {
     expect(data.forecast).toMatchObject([{booked:1001}]);
     expect(data.value).toBeNull();
   });
+  it("keeps succession and demand available without reading any financial report", async () => {
+    const {from} = database();
+    const data = await loadPlanning(today,"outlook");
+    expect(data.forecast).toMatchObject([{booked:1001}]);
+    expect(data.succession).toBeDefined();
+    expect(data.value).toBeNull();
+    expect(from).not.toHaveBeenCalledWith("farm_expenses");
+    expect(data.openBookings).toHaveLength(1001);
+    expect(from).toHaveBeenCalledWith("deliveries");
+  });
   it("never substitutes a zero forecast or reveals a database error for a failed read", async () => {
     auth.mockResolvedValue({ok:true,user:{}} as Awaited<ReturnType<typeof requireAdmin>>);
     database("order_items");

@@ -2,14 +2,15 @@
 
 import { useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import Link from "next/link";
+import { reorderAmount } from "@/lib/operations/reorder";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import { formatDateTimePacific } from "@/lib/utils";
 import {
-  applyChange, inventorySummary, mergeStock, stockActions, stockSites, StockError,
+  applyChange, inventorySummary, mergeStock, readStock, stockActions, stockSites, StockError,
   type InventoryChange, type InventoryData, type Stock,
 } from "@/lib/operations/inventory";
 
-type Props = { data: InventoryData; site: string; preview: boolean; onChange: Dispatch<SetStateAction<InventoryData | null>> };
+type Props = { data: InventoryData; site: string; preview: boolean; onSaving?:(busy:boolean)=>void; onChange: Dispatch<SetStateAction<InventoryData | null>> };
 const input = "mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-stone-400 bg-white px-3 py-2 text-base text-stone-900";
 const primary = "min-h-11 rounded-xl bg-farm-green-dark px-4 py-2 font-semibold text-white disabled:opacity-60";
 const link = "inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline underline-offset-4";
@@ -30,6 +31,7 @@ function StockForm({ entry, site, save, close }: {
     const update = {
       ...raw, action, id:entry?.id ?? raw.id, revision:entry?.revision ?? 0,
       amount: Number(raw.amount), threshold:Number(raw.threshold), unit:entry?.unit ?? raw.unit,
+      target: raw.target ? Number(raw.target) : null,
     };
     setError("");
     setBusy(true);
@@ -58,6 +60,9 @@ function StockForm({ entry, site, save, close }: {
           </select></label>
           {!entry && <label>Unit<input name="unit" className={input} maxLength={24} required placeholder="e.g. bags, lb, gallons" /></label>}
           <label>Reorder at or below{entry && " (" + entry.unit + ")"}<input name="threshold" {...amount} defaultValue={entry?.threshold} /></label>
+          <label>Restock to{entry && " (" + entry.unit + ")"} · optional
+            <input name="target" {...amount} required={false} defaultValue={entry?.target ?? ""} placeholder="Above the reorder point" />
+          </label>
         </>}
         {action !== "edit" && <label>{entry ? (action === "count" ? "New count in " : "Amount in ") + entry.unit : "Opening count"}
           <input key={action} {...amount} name="amount" />
@@ -72,7 +77,7 @@ function StockForm({ entry, site, save, close }: {
   );
 }
 
-export default function InventoryPanel({ data,site,preview,onChange }: Props) {
+export default function InventoryPanel({ data,site,preview,onChange,onSaving }: Props) {
   const [editing,setEditing] = useState("");
   const [query,setQuery] = useState("");
   const [low,setLow] = useState(false);
@@ -90,15 +95,20 @@ export default function InventoryPanel({ data,site,preview,onChange }: Props) {
     let updated = applyChange(current,input,"Preview",new Date().toISOString());
     if (!preview) {
       setSaving(true);
+      onSaving?.(true);
       try {
         const res = await fetch("/api/admin/operations/inventory", {
-          method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(input),
+          method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(input), signal:AbortSignal.timeout(15000),
         });
         const result = await res.json();
         if (!res.ok || !result.stock) throw new StockError(result.error ?? "Refresh and check the inventory.");
-        updated = result.stock;
+        if (res.redirected || result.stock.id !== input.id || result.stock.revision !== input.revision + 1) {
+          throw new StockError("Could not verify the saved revision. Refresh before retrying.");
+        }
+        updated = readStock(input.id, JSON.stringify(result.stock));
       } finally {
         setSaving(false);
+        onSaving?.(false);
       }
     }
     onChange(latest => mergeStock(latest, updated));
@@ -137,13 +147,19 @@ export default function InventoryPanel({ data,site,preview,onChange }: Props) {
                 {qty(s.quantity)} {s.unit}{s.quantity <= s.threshold && " · Reorder"}
               </b>
             </div>
-            <p className="text-stone-600">{s.category} · {stockSites[s.site]} · Reorder at {qty(s.threshold)} {s.unit}</p>
+            <p className="text-stone-600">{s.category} · {stockSites[s.site]} · Reorder at {qty(s.threshold)} {s.unit}
+              {s.target != null && " · Restock to " + qty(s.target)}
+            </p>
+            {s.quantity <= s.threshold &&
+              <p className="text-amber-900">{s.target == null ? "Set a restock target under Edit details to calculate an amount."
+                : "Suggested refill · " + qty(reorderAmount(s)!) + " " + s.unit}</p>}
             {editing === s.id ? <StockForm entry={s} site={site} save={raw => save(raw,s)} close={() => setEditing("")} /> :
               <button type="button" disabled={saving} aria-label={"Adjust " + s.name} className={link} onClick={() => { setNotice(""); setEditing(s.id); }}>Adjust stock</button>}
             <details>
               <summary className="min-h-11 cursor-pointer py-3 font-medium">Recent changes</summary>
               <ul className="space-y-2">{s.history.map((h,i) => <li key={i}>
                 <b>{stockActions[h.action]}</b> · {qty(h.previous)} → {qty(h.after)} {s.unit} · {stockSites[h.site]} · Reorder at {qty(h.threshold)}
+                {h.target != null && " · Restock to " + qty(h.target)}
                 <p className="text-stone-600">{h.actor} · {formatDateTimePacific(h.at)} Pacific</p>
               </li>)}</ul>
             </details>

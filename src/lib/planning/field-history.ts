@@ -1,5 +1,5 @@
 import { plantingRowFeet } from "@/lib/planting-calendar/supply";
-import { isMeasuredPick } from "@/lib/yield-capture/measurement";
+import { isMeasuredHarvest } from "@/lib/yield-capture/measurement";
 import type { Field, Picked } from "./supply";
 
 export type MeasuredRate = { unit: string; perFoot: number; plantings: number; size: "full" | "baby" };
@@ -26,7 +26,7 @@ export function measuredRates(today: string, fields: Field[], picks: Map<string,
     const records = picks.get(p.id) ?? [];
     const unit = records[0]?.unit?.trim().toLowerCase();
     if (!unit || records.some(r =>
-      (r.source !== "manual" && !isMeasuredPick(r)) ||
+      !isMeasuredHarvest(r) ||
       !r.harvested_on || r.harvested_on < start || r.harvested_on > end ||
       r.unit?.trim().toLowerCase() !== unit || !(Number(r.quantity) > 0)
     )) continue;

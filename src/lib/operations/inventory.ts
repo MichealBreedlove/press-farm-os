@@ -2,16 +2,19 @@ export const stockSites = {
   farm: "Farm", greenhouse: "Greenhouse", press: "PRESS", understudy: "Understudy", unplaced: "No location",
 };
 type Site = keyof typeof stockSites;
-type Details = { name: string; site: Site; category: "Supply" | "Fertilizer"; unit: string; threshold: number };
+type Details = { name: string; site: Site; category: "Supply" | "Fertilizer"; unit: string; threshold: number; target?: number | null };
 export const stockActions = {
   create: "Opening count", receive: "Receive stock", use: "Use stock", count: "Correct count", edit: "Edit details",
 };
 type Action = keyof typeof stockActions;
 type Entry = {
-  at: string; actor: string; action: Action; previous: number; after: number; site: Site; threshold: number;
+  at: string; actor: string; action: Action; previous: number; after: number; site: Site; threshold: number; target?: number | null;
 };
 export type Stock = Details & { id: string; revision: number; quantity: number; history: Entry[] };
-export type SeedLot = { id: string; name: string; quantity: number | null; unit: string; low: boolean };
+export type SeedLot = {
+  id: string; name: string; quantity: number | null; unit: string; low: boolean;
+  itemId?: string; variety?: string; status?: string; packedForYear?: number | null;
+};
 export type InventoryData = { stock: Stock[]; seeds: SeedLot[]; seedIssue?: boolean };
 export type InventoryChange = { id: string; revision: number; action: Action; amount?: number } & Partial<Details>;
 
@@ -56,7 +59,13 @@ function details(raw: Record<string, unknown>): Details {
       typeof raw.site !== "string" || !Object.hasOwn(stockSites, raw.site)) {
     throw new StockError("Choose a category and location.");
   }
-  return { category: raw.category, site: raw.site as Site, threshold: number(raw.threshold),
+  const threshold = number(raw.threshold);
+  const target = raw.target == null ? raw.target : number(raw.target);
+  if (target != null && target <= threshold) {
+    throw new StockError("Restock to an amount above the reorder point, or leave the target blank.");
+  }
+  return { category: raw.category, site: raw.site as Site, threshold,
+    ...(target === undefined ? {} : { target }),
     name: label(raw.name, 80), unit: label(raw.unit, 24) };
 }
 
@@ -99,14 +108,18 @@ export function readStock(id: string, value: string | null): Stock {
 export function applyChange(current: Stock | null, input: unknown, actor: string, at: string): Stock {
   const c = parseChange(input);
   if (c.revision !== (current?.revision ?? 0) || (current && current.id !== c.id)) throw staleStock();
-  const info = c.action === "create" || c.action === "edit" ? details(c) : details(current!);
+  // Older clients omit the target. A blank field on the new form explicitly clears it.
+  const info = c.action === "create" || c.action === "edit"
+    ? details({ ...c, target: c.target === undefined ? current?.target : c.target })
+    : details(current!);
   if (current && current.unit !== info.unit) throw new StockError("Keep the original unit when adjusting stock.");
   const previous = current?.quantity ?? 0;
   const delta = Math.round((c.amount ?? 0) * 1000);
   const next = c.action === "use" || c.action === "receive"
     ? (Math.round(previous * 1000) + (c.action === "use" ? -delta : delta)) / 1000 : c.amount ?? previous;
   if (next < 0) throw new StockError("That exceeds the amount on hand. Check the count first.");
-  const entry = { at, actor, action: c.action, previous, after: next, site: info.site, threshold: info.threshold };
+  const entry = { at, actor, action: c.action, previous, after: next, site: info.site, threshold: info.threshold,
+    ...(info.target === undefined ? {} : { target:info.target }) };
   return { ...info, id: c.id, revision: c.revision + 1, quantity: number(next),
     history: [entry, ...(current?.history ?? [])].slice(0, 12) };
 }
