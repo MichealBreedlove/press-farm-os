@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { MenuVisibility } from "./MenuVisibility";
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,6 +19,7 @@ interface Item {
   is_archived: boolean;
   is_event_item?: boolean;
   is_press_bar_item?: boolean;
+  show_in_regular_menu?: boolean;
   chef_notes: string | null;
   image_url: string | null;
   parent_item_id?: string | null;
@@ -36,6 +38,7 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
   const [showArchived, setShowArchived] = useState(false);
   const [eventsOnly, setEventsOnly] = useState(false);
   const [pressBarOnly, setPressBarOnly] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [archiving, setArchiving] = useState<string | null>(null);
   const [editingNote, setEditingNote] = useState<string | null>(null);
   const [noteValue, setNoteValue] = useState("");
@@ -68,16 +71,20 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
 
   async function saveNote(itemId: string) {
     setSavingNote(itemId);
+    setSaveError("");
     try {
-      await fetch(`/api/items/${itemId}`, {
+      const res = await fetch(`/api/items/${itemId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ chef_notes: noteValue || null }),
       });
+      if (!res.ok || res.redirected || (await res.json()).item?.id !== itemId) throw new Error();
+      setEditingNote(null);
       router.refresh();
+    } catch {
+      setSaveError("Could not save the chef note. Check the note and try again.");
     } finally {
       setSavingNote(null);
-      setEditingNote(null);
     }
   }
 
@@ -128,13 +135,17 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
 
   async function toggleArchive(item: Item) {
     setArchiving(item.id);
+    setSaveError("");
     try {
-      await fetch(`/api/items/${item.id}`, {
+      const res = await fetch(`/api/items/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ is_archived: !item.is_archived }),
       });
+      if (!res.ok || res.redirected || (await res.json()).item?.is_archived !== !item.is_archived) throw new Error();
       router.refresh();
+    } catch {
+      setSaveError("Could not confirm the archive change for "+item.name+". Check the catalog before retrying.");
     } finally {
       setArchiving(null);
     }
@@ -336,6 +347,7 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
           </div>
         </div>
       )}
+      {saveError && <p role="alert" className="sticky top-16 z-20 rounded-xl bg-red-50 p-3 text-sm text-red-800">{saveError}</p>}
       {/* When searching, show flat list. Otherwise, group by category. */}
       {(() => {
         // Render one item card. Used for both top-level rows and the
@@ -384,7 +396,7 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
                 </span>
               </button>
             )}
-            <div className="flex-1 px-3 py-3 min-h-[48px]">
+            <div className="min-w-0 flex-1 px-3 py-3 min-h-[48px]">
               <div className="flex items-center gap-3">
                 <Link href={`/admin/items/${item.id}`} onClick={swallowAndSelect(item.id)} className="flex-shrink-0 min-h-0 min-w-0">
                   {(() => {
@@ -432,12 +444,12 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
                         {CATEGORY_LABELS[item.category] ?? item.category}
                       </span>
                     )}
-                    {item.is_event_item && (
+                    {selectionMode && item.is_event_item && (
                       <span className="text-[9px] tracking-wider uppercase bg-pf-master-violet/10 text-pf-master-violet px-1.5 py-0.5 rounded font-semibold flex-shrink-0">
                         Event
                       </span>
                     )}
-                    {item.is_press_bar_item && (
+                    {selectionMode && item.is_press_bar_item && (
                       <span className="text-[9px] tracking-wider uppercase bg-pf-master-blue/10 text-pf-master-blue px-1.5 py-0.5 rounded font-semibold flex-shrink-0">
                         Press Bar
                       </span>
@@ -481,12 +493,14 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
                   </Link>
                 )}
               </div>
+              {!selectionMode && <MenuVisibility item={item} />}
               {/* Inline chef notes — hidden in selection mode so taps on the
                   card stay focused on toggling the checkbox. */}
               {!selectionMode && (editingNote === item.id ? (
                 <div className="mt-1.5 flex gap-1.5">
                   <input
                     type="text"
+                    disabled={savingNote===item.id}
                     value={noteValue}
                     onChange={(e) => setNoteValue(e.target.value)}
                     onKeyDown={(e) => { if (e.key === "Enter") saveNote(item.id); if (e.key === "Escape") setEditingNote(null); }}
@@ -502,6 +516,7 @@ export function ItemsClient({ items, parentNames, addItemHref }: Props) {
                     {savingNote === item.id ? "…" : "Save"}
                   </button>
                   <button
+                    disabled={savingNote===item.id}
                     onClick={() => setEditingNote(null)}
                     className="text-xs text-farm-muted min-h-0 min-w-0 px-1"
                   >

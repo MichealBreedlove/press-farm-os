@@ -29,7 +29,7 @@ export function harvestRowKey(row: Pick<HarvestGridRow, "itemId" | "unit" | "siz
 }
 
 /** No remaining pick action. A closed or received line is never a synthetic pick. */
-export function isRowResolved(row: Pick<HarvestGridRow, "lineIds" | "resolvedLineCount">): boolean {
+export function isRowResolved(row: Pick<HarvestGridRow, "lineIds" | "resolvedLineCount" | "lineStates">): boolean {
   if (row.lineStates?.length && row.lineStates.length === row.lineIds.length) {
     return row.lineStates.every(line => line.picked || line.shorted || !line.editable);
   }

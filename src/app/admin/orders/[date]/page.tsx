@@ -113,7 +113,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
       <Link href="/admin/orders" className="block py-4 underline">Return to orders</Link>
     </main>
   );
-  const locked = new Set(deliveriesRaw.filter((d:any) => d.closed_at || d.status === "finalized" || d.status === "closed").map((d:any) => d.restaurant_id));
+  const locked = new Set<string>(deliveriesRaw.filter((d:any) => d.closed_at || d.status === "finalized" || d.status === "closed").map((d:any) => d.restaurant_id));
   const orders: any[] = ordersRaw.map((o:any) => ({ ...o, locked:locked.has(o.restaurant?.id) }));
   const revision = sheetRevision(ordersRaw,deliveriesRaw);
   const handoffs = buildHandoffs(orders,deliveriesRaw);

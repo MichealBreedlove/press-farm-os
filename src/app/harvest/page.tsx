@@ -113,7 +113,7 @@ export default async function HarvestPage({ searchParams }: Props) {
   const ordersUnavailable = !!orderError || !ordersRaw;
   const orders: any[] = ordersUnavailable || invalidDate ? [] :
     ordersRaw.filter((o: HarvestOrder) => o.status !== "draft" && o.status !== "cancelled");
-  const locked = new Set((deliveriesRaw ?? []).filter((d:any) => d.closed_at || d.status==="finalized" || d.status==="closed").map((d:any) => d.restaurant_id));
+  const locked = new Set<string>((deliveriesRaw ?? []).filter((d:any) => d.closed_at || d.status==="finalized" || d.status==="closed").map((d:any) => d.restaurant_id));
   const agg = aggregateHarvest(orders.map(o => ({...o,locked:locked.has(o.restaurant?.id)})));
   // Where each ordered crop is picked, from the Planting Calendar.
   const pickSources = await loadPickSources(
