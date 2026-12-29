@@ -22,7 +22,7 @@ for (const es of [false,true]) {
     const article = page.getByRole("article");
     await expect(article.getByRole("checkbox")).toHaveCount(3);
     const initial = await article.getByRole("checkbox").allTextContents();
-    await article.getByRole("button",{name:es ? /Cantidad cosechada/ : /Actual harvest/}).click();
+    await article.getByRole("button",{name:es ? /^Más de/ : /^More for/}).click();
     const amount = page.getByLabel(es ? /Cantidad real/ : /Actual amount/);
     const tryIt = page.getByRole("button",{name:es ? "Probar medida":"Try measurement"});
     await expect(amount).toBeVisible();

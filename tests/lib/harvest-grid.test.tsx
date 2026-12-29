@@ -39,7 +39,6 @@ describe("harvest checklist presentation", () => {
     const html = render({ categories: [{ key: "herbs_leaves", rows: [{ ...row, resolvedLineCount: 2 }] }], openOnly: true, onToggleRow: () => {} });
     expect(html).toContain("No open harvest items.");
     expect(html).toContain('aria-valuenow="100"');
-    expect(html).toContain("recorded shortages");
     expect(html).toContain("Mint");
     expect(html).not.toContain("<button");
     expect(html).toContain("Picked");
@@ -110,13 +109,23 @@ describe("easy harvest navigation", () => {
     expect(harvestMatchesSearch({ ...row, name: "Cilantro" }, "mint")).toBe(false);
     expect(harvestMatchesSearch({ ...row, name: "Limón" }, "limon")).toBe(true);
   });
-  it("shows concise instructions, real filters and a visible result count", () => {
-    const html = render({ onToggleRow: () => {}, onOpenOnlyChange: () => {} });
-    expect(html).toContain("Large checkbox:");
-    expect(html).toContain("Kitchen checkbox:");
-    expect(html).toContain("Search crop or variety");
-    expect(html).toContain("All categories");
-    expect(html).toContain("Showing");
-    expect(html).toContain("TOTAL");
+  const crop = (name: string) => ({ ...row, itemId: name, name, lineIds: [name], qtyByRestaurant: { press: 8 } });
+  it("keeps one A to Z list with no category boxes, and a search box only when the list is long", () => {
+    const html = render({ onToggleRow: () => {}, onOpenOnlyChange: () => {}, categories: [
+      { key: "herbs_leaves", rows: [crop("Sorrel")] }, { key: "fruit_veg", rows: [crop("Beet")] }] });
+    expect(html.indexOf("Beet")).toBeLessThan(html.indexOf("Sorrel"));
+    expect(html).toContain("To do");
+    expect(html).not.toContain("<h3");
+    expect(html).not.toContain('type="search"');
+    const long = Array.from({ length: 12 }, (_, i) => crop("Crop " + i));
+    expect(render({ categories: [{ key: "herbs_leaves", rows: long }] })).toContain("Search crop or variety");
+  });
+  it("shows a one-kitchen crop as a single row and prints the tick box first", () => {
+    const html = render({ onToggleRow: () => {}, categories: [{ key: "herbs_leaves", rows: [
+      { ...crop("Beet"), lineStates: [{ id: "Beet", restaurantId: "press", picked: false, shorted: false, editable: true }] }] }] });
+    expect(html.match(/role="checkbox"/g)).toHaveLength(1);
+    expect(html).toContain("PRESS");
+    const paper = html.slice(html.indexOf("<table"));
+    expect(paper.indexOf("Picked")).toBeLessThan(paper.indexOf("Item"));
   });
 });

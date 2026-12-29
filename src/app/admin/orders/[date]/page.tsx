@@ -4,15 +4,12 @@ import { buildHandoffs } from "@/lib/field/handoffs";
 import { createClient } from "@/lib/supabase/server";
 import { formatDeliveryDate, formatTimePacific, cn } from "@/lib/utils";
 import { laneStyle } from "@/lib/lanes";
-import { LaneBadge } from "@/components/shared/LaneBadge";
 import type { KitchenEdits } from "./KitchenHandoff";
 import { FulfillButton } from "./FulfillButton";
 import { EditOrderLink } from "./EditOrderLink";
 import { PickProgressBadge } from "./PickProgressBadge";
 import { DeleteOrderButton } from "./DeleteOrderButton";
 import { InlineShortageRow } from "./InlineShortageRow";
-import { AddExtraRow } from "./AddExtraRow";
-import { ExtrasList } from "./ExtrasList";
 import { AdminHarvestChecklist } from "./AdminHarvestChecklist";
 import { aggregateHarvest } from "@/lib/harvest";
 import { PrintButton } from "./PrintButton";
@@ -81,9 +78,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
       .select("id, name, category, unit_type, default_price, unit_prices")
       .eq("is_archived", false)
       .order("name"),
-    // delivery_items for this date so we can surface "extras" admin has
-    // already added during pick-and-pack. An extra is a delivery_item whose
-    // item_id has no matching order_item on the same restaurant's order.
+    // Explicit bonus lines belong to one kitchen and date, across all events.
     (admin as any)
       .from("deliveries")
       .select(`
@@ -91,7 +86,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         delivery_items (
           received_at, ${preview ? "" : "field_version, packed_at, dropped_at,"}
           id, item_id, quantity, unit, unit_price, is_bonus,
-          items ( id, name, unit_type )
+          items ( id, name, unit_type, category )
         )
       `)
       .eq("delivery_date", date),
@@ -132,29 +127,12 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
     auditByOrder.set(row.order_id, list);
   }
 
-  // Build a map: restaurant_id → list of "extras" (delivery_items not on the order)
-  const extrasByRestaurant: Record<string, Array<{ id: string; itemName: string; quantity: number; unit: string; locked: boolean; version: string | null }>> = {};
+  // Extras go to one kitchen delivery, never to every order for that kitchen.
+  const extraOrders:Record<string,string> = {};
   for (const order of orders) {
-    const orderedItemIds = new Set(
-      (order.order_items ?? []).map((oi: any) => oi.availability_item?.item?.id).filter(Boolean),
-    );
-    const delivery = (deliveriesRaw ?? []).find((d: any) => d.restaurant_id === order.restaurant?.id);
-    // An "extra" is a delivery line flagged is_bonus (the explicit signal set
-    // by "Add Extra Item"). We also keep the legacy heuristic — a delivered
-    // item that isn't on the chef's order — so extras added before is_bonus
-    // was wired still surface. A bonus of an already-ordered item now shows
-    // because is_bonus catches it (the heuristic alone never would).
-    const extras = (delivery?.delivery_items ?? [])
-      .filter((di: any) => di.items && (di.is_bonus || !orderedItemIds.has(di.items.id)))
-      .map((di: any) => ({
-        id: di.id,
-        locked: !!(di.received_at || di.packed_at || di.dropped_at),
-        version: di.field_version ?? null,
-        itemName: di.items.name,
-        quantity: Number(di.quantity ?? 0),
-        unit: String(di.unit ?? "").toUpperCase(),
-      }));
-    extrasByRestaurant[order.id] = extras;
+    const kitchen = order.restaurant?.id;
+    if (!kitchen || order.locked || !["submitted","in_progress"].includes(order.status)) continue;
+    if (!extraOrders[kitchen] || order.id < extraOrders[kitchen]) extraOrders[kitchen] = order.id;
   }
 
   // ── Combined harvest grid + pick progress ──
@@ -272,18 +250,12 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         </p>
       </div>
 
-      <div className="px-4 py-6 max-w-3xl mx-auto space-y-6 pb-32 print:py-2 print:space-y-4">
+      <div className="px-4 py-4 max-w-3xl mx-auto space-y-5 pb-32 print:py-2 print:space-y-4">
         {/* Combined harvest grid — what to grab from the field before the
             per-restaurant pack split. One row per (crop, container) with a
             column per restaurant. This is the print artifact; the
             interactive per-restaurant workflow below is hidden on print. */}
-        {harvestItemCount > 0 && (
-          <div className="print:hidden">
-            <h2 className="text-xl font-semibold text-farm-dark">Harvest checklist</h2>
-            <p className="text-sm text-farm-muted">Check a crop for all kitchens or select one kitchen’s share. Open a kitchen below to report a shortage.</p>
-          </div>
-        )}
-          <AdminHarvestChecklist
+          <AdminHarvestChecklist extraOrders={extraOrders} extraItems={catalogItems}
             key={user.id+date}
             date={date} actor={user.id} revision={revision} preview={preview} handoffs={handoffs} edits={edits}
             lineOrders={Object.fromEntries(orders.flatMap((o: any) => (o.order_items ?? []).map((line: any) => [line.id, o.id])))}
@@ -296,12 +268,6 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         {/* Interactive per-restaurant workflow — screen only. Printing the
             page produces just the harvest grid above. */}
         <div className="print:hidden space-y-6">
-        {orders.length > 0 && (
-          <div>
-            <h2 className="text-xl font-semibold text-farm-dark">Order details & extras</h2>
-            <p className="text-sm text-farm-muted">Review chef notes, add extras and manage individual orders.</p>
-          </div>
-        )}
         {/* Empty-receiver banner — shown only when there are orders to pick
             (otherwise it'd be noise on a "no orders yet" date). Surfaces
             the gap BEFORE pick-and-pack starts so admin can invite a
@@ -329,123 +295,53 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
           />
         )}
 
-        {orders.map((order) => {
-          const history = (order.order_items ?? []).filter((oi: { id:string }) => !kitchenLines.has(oi.id));
-          const totalItems = order.order_items?.length ?? 0;
-          const shortedItems = order.order_items?.filter((i: any) => i.is_shorted) ?? [];
-          const progress = orderProgress.get(order.id) ?? { picked: 0, total: 0, shorted: 0 };
-
-          return (
-            <section key={order.id} className={cn("card overflow-hidden border-l-2", laneStyle(order.restaurant?.name).border)}>
-              {/* Restaurant header */}
-              <div className="px-4 py-3 border-b border-farm-dark/5 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <LaneBadge name={order.restaurant?.name ?? "Restaurant"} className="mb-1" />
-                  <h2 className={cn("text-lg leading-tight text-farm-dark", laneStyle(order.restaurant?.name).nameClass)}>
-                    {order.restaurant?.name ?? "Restaurant"}
+        {/* One box, one line per order. What isn't needed while picking folds away. */}
+        {orders.length > 0 && <section aria-label="Orders" className="divide-y divide-farm-dark/10 rounded-xl border border-farm-dark/15 bg-white">
+          {orders.map((order) => {
+            const history = (order.order_items ?? []).filter((oi: { id:string }) => !kitchenLines.has(oi.id));
+            const progress = orderProgress.get(order.id) ?? { picked: 0, total: 0, shorted: 0 };
+            const activity = auditByOrder.get(order.id) ?? [];
+            const canAct = !preview && !order.locked;
+            const name = order.restaurant?.name ?? "Restaurant";
+            return (
+              <div key={order.id} className="px-3 py-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <h2 className={cn("min-w-0 border-l-2 pl-2 text-base font-semibold text-farm-dark", laneStyle(order.restaurant?.name).border)}>
+                    {name}
+                    {order.event_name && <span className="block text-sm font-normal text-pf-master-violet">
+                      {order.event_name}{order.event_date ? ` · event ${formatDeliveryDate(order.event_date)}` : ""}
+                    </span>}
                   </h2>
-                  {order.event_name && (
-                    <p className="text-sm text-pf-master-violet font-medium mt-0.5">
-                      {order.event_name}
-                      {order.event_date ? ` · event ${formatDeliveryDate(order.event_date)}` : ""}
-                    </p>
-                  )}
-                  <p className="text-xs text-farm-muted mt-0.5">
-                    {order.chef?.full_name ?? "Chef"} ·{" "}
-                    {order.submitted_at
-                      ? formatTimePacific(order.submitted_at)
-                      : "Not submitted"}
-                    {" · "}{totalItems} items
-                  </p>
-                  {order.edited_by?.full_name &&
-                    order.last_edited_by &&
-                    order.last_edited_by !== order.chef?.id && (
-                      <p className="text-[11px] text-farm-muted/80 mt-0.5">
-                        last edited by {order.edited_by.full_name}
-                        {order.last_edited_at && (
-                          <> at {formatTimePacific(order.last_edited_at)}</>
-                        )}
-                      </p>
-                    )}
-                </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  {/* Picked-progress badge — primary signal during the
-                      harvest run. Includes shortages because they're
-                      "resolved" lines too (admin doesn't pick them but
-                      they don't block hand-off). */}
-                  <PickProgressBadge
-                    orderId={order.id}
-                    picked={progress.picked}
-                    shorted={progress.shorted}
-                    total={progress.total}
-                  />
+                  <PickProgressBadge orderId={order.id} picked={progress.picked} shorted={progress.shorted} total={progress.total} />
                   <StatusPill status={order.status as OrderStatus} />
+                  {canAct && order.status !== "fulfilled" && order.status !== "cancelled" &&
+                    <div className="ml-auto"><FulfillButton orderId={order.id} currentStatus={order.status} /></div>}
                 </div>
-              </div>
-
-              {/* Chef notes */}
-              {order.freeform_notes && (
-                <div className="px-4 py-2 bg-farm-cream/60 border-b border-farm-green/15">
-                  <p className="text-xs font-medium text-farm-green mb-0.5">Chef Notes</p>
-                  <p className="text-sm text-farm-dark">{order.freeform_notes}</p>
-                </div>
-              )}
-
-              {/* Shortage summary */}
-              {shortedItems.length > 0 && (
-                <div className="px-4 py-2 bg-pf-master-orange/8 border-b border-pf-master-orange/20">
-                  <p className="text-xs font-medium text-pf-master-orange">
-                    {shortedItems.length} item{shortedItems.length !== 1 ? "s" : ""} shorted
+                {order.freeform_notes && <p className="mt-1 whitespace-pre-wrap break-words rounded bg-farm-cream/60 px-2 py-1 text-sm text-farm-dark">
+                  <strong>Chef note:</strong> {order.freeform_notes}
+                </p>}
+                <details>
+                  <summary className="flex min-h-11 cursor-pointer items-center text-sm text-farm-muted">
+                    {canAct ? "Edit, delete or see activity" : "Order details"}
+                  </summary>
+                  <p className="text-xs text-farm-muted">
+                    {order.chef?.full_name ?? "Chef"} · {order.submitted_at ? formatTimePacific(order.submitted_at) : "Not submitted"} · {progress.total} item{progress.total === 1 ? "" : "s"}
+                    {order.edited_by?.full_name && order.last_edited_by && order.last_edited_by !== order.chef?.id &&
+                      <> · last edited by {order.edited_by.full_name}{order.last_edited_at && <> at {formatTimePacific(order.last_edited_at)}</>}</>}
                   </p>
-                </div>
-              )}
-
-              {history.length > 0 && (
-                <details className="px-4 border-t border-farm-dark/10">
-                  <summary className="cursor-pointer min-h-11 py-3 font-semibold text-sm">View original order items</summary>
+                  {canAct && <div className="flex items-center gap-4 py-1">
+                    <EditOrderLink href={`/admin/orders/${date}/${order.id}/edit`} />
+                    <DeleteOrderButton orderId={order.id} restaurantName={order.restaurant?.name ?? "this"} />
+                  </div>}
                   {history.map(({id}: {id:string}) =>
                     <InlineShortageRow key={id} orderId={order.id} orderItem={edits.lines[id].item}
-                      canEdit={false} catalogItems={[]} />
-                  )}
+                      canEdit={false} catalogItems={[]} />)}
+                  {activity.length > 0 && <OrderActivity entries={activity} bare className="px-0" />}
                 </details>
-              )}
-
-              {/* Extras already added (delivery_items not on the original order).
-                  Always renders if any exist — admin needs visibility on what's
-                  going out beyond the chef's order even after fulfillment. */}
-              <ExtrasList readOnly={preview || order.locked} orderId={order.id} extras={extrasByRestaurant[order.id] ?? []} />
-
-              {/* Add extras during pick-and-pack — only when the order is still
-                  open (not fulfilled or cancelled). Shows up inline below the
-                  items list so admin can throw produce in without leaving the page. */}
-              {!preview && !order.locked && order.status !== "fulfilled" && order.status !== "cancelled" && (
-                <div className="px-4 py-3 border-t border-farm-dark/5">
-                  <AddExtraRow orderId={order.id} allItems={catalogItems} />
-                </div>
-              )}
-
-              {/* Actions */}
-              {!preview && !order.locked && <div className="px-4 py-3 border-t border-farm-dark/5 flex items-center justify-between">
-                {order.status !== "fulfilled" && order.status !== "cancelled" ? (
-                  <FulfillButton orderId={order.id} currentStatus={order.status} />
-                ) : (
-                  <span />
-                )}
-                <div className="flex items-center gap-4">
-                  <EditOrderLink href={`/admin/orders/${date}/${order.id}/edit`} />
-                  <DeleteOrderButton orderId={order.id} restaurantName={order.restaurant?.name ?? "this"} />
-                </div>
-              </div>}
-
-              {/* Activity timeline — who placed/edited/shorted/fulfilled, when. */}
-              {(auditByOrder.get(order.id)?.length ?? 0) > 0 && (
-                <div className="border-t border-farm-dark/5">
-                  <OrderActivity entries={auditByOrder.get(order.id) ?? []} bare />
-                </div>
-              )}
-            </section>
-          );
-        })}
+              </div>
+            );
+          })}
+        </section>}
         </div>
 
       </div>

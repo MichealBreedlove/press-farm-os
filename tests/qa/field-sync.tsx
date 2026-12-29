@@ -40,9 +40,19 @@ async function mount() {
   const restaurants = orders.map(o => ({...o.restaurant,orderId:o.id}));
   const props = {date:day, restaurants, categories, containers, revision:state.version ?? "original"};
   const catalog = state.extras ? [{id:"00000000-0000-4000-8000-000000000050",name:"Basil",unit_type:"bu,lb"}] : [];
+  // In the manager test with extras, exercise the real request and refresh path.
+  const deliveries = state.extras ? [{
+    status:"open", restaurant_id:restaurants[1].id,
+    delivery_items:state.extras.map(line => ({
+      id:line.id, quantity:line.quantity, unit:line.unit, is_bonus:true, field_version:line.version,
+      items:{...catalog[0],category:"herbs_leaves"},
+    })),
+  }] : [];
   root.render(query.has("admin") ?
     <div className="mx-auto max-w-3xl space-y-4 p-4">
-      <AdminHarvestChecklist {...props} actor={actor} preview handoffs={buildHandoffs(orders,[])}
+      <AdminHarvestChecklist {...props} actor={actor} preview={!state.extras} handoffs={buildHandoffs(orders,deliveries)}
+        extraOrders={state.extras && Object.fromEntries(orders.map(o => [o.restaurant.id,o.id]))}
+        extraItems={catalog.map(item=>({...item,category:"herbs_leaves",default_price:null,unit_prices:null}))}
         edits={{catalog:[],lines:Object.fromEntries(orders.map(o => {
           const l = o.order_items[0];
           return [l.id,{orderId:o.id,canEdit:true,event:null,item:{

@@ -13,6 +13,8 @@ export function Packing() {
   return <main id="main" className="mx-auto max-w-3xl space-y-5 px-4 py-6">
     <h1 className="text-2xl font-semibold text-farm-dark">Harvest &amp; Packing</h1>
     <AdminHarvestChecklist date="2027-01-13" actor="practice" revision="practice" preview
+      extraOrders={Object.fromEntries(orders.map(o=>[o.restaurant.id,o.id]))}
+      extraItems={[crop,{...crop,id:"sample-mint",name:"Mint",unit_type:"bu,lg"}].map(i=>({...i,default_price:null,unit_prices:null}))}
       handoffs={buildHandoffs(orders,[])} restaurants={restaurantsInPlay} categories={categories} containers={containers}
       lineOrders={Object.fromEntries(orders.map(o => [o.order_items[0].id,o.id]))}
       edits={{catalog:[],lines:Object.fromEntries(orders.map(o => {

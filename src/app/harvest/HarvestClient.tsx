@@ -159,6 +159,25 @@ export function HarvestClient({
   const showReadError = datesUnavailable || (!invalidDate && ordersUnavailable) ||
     (showExtras && (extrasUnavailable || catalogUnavailable));
 
+  // Extras are the last lines of the harvest list, one per kitchen.
+  const extrasList = showExtras && !extrasUnavailable ? (
+    <section aria-label={t.extrasHeading} className="divide-y divide-farm-dark/5 px-3">
+      <h2 className="pt-3 pb-1 text-sm font-semibold text-farm-dark">{t.extrasHeading}</h2>
+      {!sheet.online && !preview && <p role="status" className="py-2 text-sm text-amber-950">{t.extrasOffline}</p>}
+      {restaurants.filter(r => r.orderId || extrasByRestaurant[r.id]?.length).map((r) => (
+        <ExtrasForRestaurant
+          key={date + ":" + r.id + ":" + r.orderId}
+          online={sheet.online}
+          restaurant={preview ? {...r,orderId:null} : r}
+          catalogUnavailable={catalogUnavailable || preview}
+          extras={extrasByRestaurant[r.id] ?? []}
+          catalog={catalog}
+          lang={lang}
+        />
+      ))}
+    </section>
+  ) : null;
+
   return (
     // lang follows the toggle so VoiceOver / TalkBack read the Spanish UI
     // with Spanish pronunciation instead of the root <html lang="en">.
@@ -259,13 +278,8 @@ export function HarvestClient({
             </p>
           </div>
         ) : (
-          <>
-            <div className="space-y-3">
-              <p className="text-sm text-farm-muted"><span className="font-bold text-farm-dark">{restaurants.length}</span> {restaurants.length === 1 ? (lang === "es" ? "restaurante con pedido" : "restaurant ordering") : t.restaurantsOrdering}</p>
-
-            </div>
-
             <HarvestGrid
+              footer={extrasList}
               captureDate={sheet.pending.length || sheet.badKeys.length || !sheet.online || preview ? undefined : date}
               lang={lang}
               openOnly={openOnly}
@@ -289,33 +303,10 @@ export function HarvestClient({
               }}
               onToggleRow={sheet.toggle}
             />
-          </>
         ))}
 
-        {/* Extras — the "add more" half of the portal */}
-        {showExtras && !extrasUnavailable && (
-          <section className="card p-4 space-y-4">
-            <div>
-              <h2 className="text-xs font-bold uppercase tracking-wider text-farm-muted">
-                {t.extrasHeading}
-              </h2>
-              <p className="text-xs text-farm-muted mt-1 leading-relaxed">{t.extrasHint}</p>
-            </div>
-
-            {!sheet.online && !preview && <p role="status" className="text-sm text-amber-950">{t.extrasOffline}</p>}
-            {restaurants.filter(r => r.orderId || extrasByRestaurant[r.id]?.length).map((r) => (
-              <ExtrasForRestaurant
-                key={date + ":" + r.id + ":" + r.orderId}
-                online={sheet.online}
-                restaurant={preview ? {...r,orderId:null} : r}
-                catalogUnavailable={catalogUnavailable || preview}
-                extras={extrasByRestaurant[r.id] ?? []}
-                catalog={catalog}
-                lang={lang}
-              />
-            ))}
-          </section>
-        )}
+        {/* No list to hang the extras on: they get the box to themselves. */}
+        {extrasList && (ordersUnavailable || itemCount === 0) && <div className="rounded-xl border border-farm-dark/15 bg-white">{extrasList}</div>}
         </>)}
 
         <HarvestSignOut lang={lang} />
@@ -375,20 +366,18 @@ function ExtrasForRestaurant({
 
   const failed = notice?.kind === "extraChanged" || notice?.kind === "removeFailed";
   return (
-    <div role="group" aria-label={restaurant.name} className="border border-farm-dark/10 rounded-xl p-3 space-y-2">
-      <p className="text-sm font-semibold text-farm-dark">{restaurant.name}</p>
+    <div role="group" aria-label={restaurant.name} className="flex flex-wrap items-center gap-x-2 py-1">
+      <p className="text-sm text-farm-dark">{restaurant.name}</p>
       {notice && (
-        <div role={failed ? "alert" : "status"} className={cn("text-sm break-words", failed ? "text-red-700" : "text-farm-green")}>
+        <div role={failed ? "alert" : "status"} className={cn("w-full text-sm break-words", failed ? "text-red-700" : "text-farm-green")}>
           <p>{restaurant.name} · {notice.item} — {t[notice.kind]}</p>
           {failed && <button type="button" className="min-h-11 underline" disabled={!online}
             onClick={() => router.refresh()}>{t.refreshExtras}</button>}
         </div>
       )}
 
-      {extras.length === 0 ? (
-        <p className="text-xs text-farm-muted">{t.noExtrasYet}</p>
-      ) : (
-        <ul className="divide-y divide-farm-dark/5">
+      {extras.length > 0 && (
+        <ul className="w-full divide-y divide-farm-dark/5">
           {extras.map((ex) => (
             <li key={ex.id} className="py-2 flex items-center justify-between gap-2">
               <span className="text-sm text-farm-dark min-w-0 truncate">
@@ -513,11 +502,11 @@ function AddExtraForm({
 
   if (!open) {
     return (
-      <div>
+      <div className="ml-auto">
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="w-full min-h-[44px] rounded-xl border border-dashed border-farm-green/40 text-sm font-medium text-farm-green bg-white hover:bg-farm-green/[0.04] transition-colors flex items-center justify-center gap-1.5"
+          className="min-h-[44px] rounded-lg px-2 text-sm font-medium text-farm-green hover:bg-farm-green/[0.04] transition-colors flex items-center gap-1.5"
         >
           <span className="text-base leading-none">+</span>
           {t.addExtra}
@@ -528,7 +517,7 @@ function AddExtraForm({
 
   if (!selected) {
     return (
-      <div className="bg-farm-green/[0.04] border border-farm-green/20 rounded-xl p-3 space-y-2">
+      <div className="w-full bg-farm-green/[0.04] border border-farm-green/20 rounded-xl p-3 space-y-2">
         <div className="flex items-baseline justify-between">
           <p className="text-xs font-semibold text-farm-dark">{t.addingExtra}</p>
           <button

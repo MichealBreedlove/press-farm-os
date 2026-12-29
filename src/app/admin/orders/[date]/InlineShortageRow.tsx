@@ -47,6 +47,7 @@ export interface ReplacementOption {
 }
 
 interface Props {
+  compact?: boolean;
   orderId: string;
   orderItem: OrderItemForRow;
   canEdit: boolean;
@@ -56,7 +57,7 @@ interface Props {
 
 const QUICK_REASONS = ["Pest damage", "Weather", "Rotation gap", "Sold out", "Bolted"];
 
-export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }: Props) {
+export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems, compact }: Props) {
   const router = useRouter();
   const revision = JSON.stringify([orderItem.id, orderItem.fieldVersion, orderItem.quantityRequested, orderItem.pickedAt]);
   const [draftRevision, setDraftRevision] = useState<string | null>(null);
@@ -206,7 +207,15 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
     <div
       className={isShorted ? "rounded-lg bg-pf-master-orange/8" : ""}
     >
-      {/* Main row — tap anywhere to toggle the shortage editor if editable */}
+      {compact ? <>
+        {orderItem.trace && <p className="text-xs text-farm-green">{orderItem.trace}</p>}
+        {isShorted && orderItem.shortageReason && <p className="break-words text-xs text-amber-900">{orderItem.shortageReason}</p>}
+        {editable && <button type="button" disabled={saving} aria-expanded={expanded}
+          onClick={() => expanded ? setDraftRevision(null) : openEditor()}
+          className="min-h-11 text-xs font-semibold text-amber-900 underline underline-offset-2">
+          {expanded ? "Close adjustment" : isShorted ? "Edit shortage" : "Shortage or substitute"}
+        </button>}
+      </> :
       <button
         type="button"
         onClick={() => expanded ? setDraftRevision(null) : openEditor()}
@@ -307,7 +316,7 @@ export function InlineShortageRow({ orderId, orderItem, canEdit, catalogItems }:
             {expanded ? "Close" : isShorted ? "Edit shortage" : "Shortage or substitute"}
           </span>
         )}
-      </button>
+      </button>}
 
       {/* Inline editor */}
       {expanded && orderItem.packed && canEdit && (

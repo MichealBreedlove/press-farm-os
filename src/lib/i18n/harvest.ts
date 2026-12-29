@@ -24,7 +24,6 @@ export interface HarvestStrings {
   noPickRows: string;
   checkShortages: string;
   itemsToPick: string;
-  restaurantsOrdering: string;
   tapToMark: string;
   harvestedCount: string;
   allHarvested: string;
@@ -45,7 +44,6 @@ export interface HarvestStrings {
   extraLocked: string;
   removed: string;
   removeFailed: string;
-  extrasHint: string;
   addExtra: string;
   addingExtra: string;
   restaurant: string;
@@ -63,7 +61,6 @@ export interface HarvestStrings {
   addFailed: string;
   remove: string;
   removing: string;
-  noExtrasYet: string;
   signOut: string;
   signOutHint: string;
   language: string;
@@ -134,7 +131,6 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     noPickRows: "No items listed to pick",
     checkShortages: "An order exists for this date. Check shortages or ask the farm manager before picking.",
     itemsToPick: "items to pick",
-    restaurantsOrdering: "restaurants ordering",
     tapToMark: "Tap an item when it's harvested",
     harvestedCount: "harvested",
     allHarvested: "Everything harvested ✓",
@@ -165,7 +161,6 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     extraLocked: "Packed, delivered or received. Ask a manager to review.",
     removed: "Removed",
     removeFailed: "Could not confirm removal. Review the list before trying again.",
-    extrasHint: "Harvested more than the list? Add it here so the kitchen knows it's coming.",
     addExtra: "Add Extra Item",
     addingExtra: "Add an extra item",
     restaurant: "Restaurant",
@@ -183,7 +178,6 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     addFailed: "Could not confirm this extra. Retry here with the same quantity to avoid adding it twice.",
     remove: "Remove",
     removing: "Removing…",
-    noExtrasYet: "No extras added for this date yet.",
     signOut: "Sign Out",
     signOutHint: "Sign out of Press Farm OS",
     language: "Language",
@@ -261,7 +255,6 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     noPickRows: "No hay productos en la lista para cosechar",
     checkShortages: "Hay un pedido para esta fecha. Revisa los faltantes o consulta al encargado antes de cosechar.",
     itemsToPick: "artículos por cosechar",
-    restaurantsOrdering: "restaurantes con pedido",
     tapToMark: "Toque un artículo cuando esté cosechado",
     harvestedCount: "cosechados",
     allHarvested: "Todo cosechado ✓",
@@ -299,7 +292,6 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     extraLocked: "Empacado, entregado o recibido. Pide ayuda al encargado.",
     removed: "Eliminado",
     removeFailed: "No se pudo confirmar si se quitó. Revisa la lista antes de volver a intentarlo.",
-    extrasHint: "¿Cosechó más de lo que pide la lista? Agréguelo aquí para avisar a la cocina.",
     addExtra: "Agregar artículo extra",
     addingExtra: "Agregar un artículo extra",
     restaurant: "Restaurante",
@@ -317,7 +309,6 @@ export const HARVEST_STRINGS: Record<HarvestLang, HarvestStrings> = {
     addFailed: "No se pudo confirmar este extra. Reintenta aquí con la misma cantidad para evitar duplicarlo.",
     remove: "Quitar",
     removing: "Quitando…",
-    noExtrasYet: "Todavía no hay extras para esta fecha.",
     signOut: "Cerrar sesión",
     signOutHint: "Salir de Press Farm OS",
     language: "Idioma",

@@ -5,19 +5,21 @@ import { validAmount, type Measurement } from "@/lib/yield-capture/measurement";
 
 type Portion = { id: string; kitchen: string };
 
-export function MeasuredHarvest({ portions, date, es, units }: {
+export function MeasuredHarvest({ portions, date, es, units, startOpen = false }: {
   portions: Portion[]; date: string; es: boolean; units: Record<string, string>;
+  /** Opened from the row's own arrow: show the form, not a second link. */
+  startOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [line, setLine] = useState(portions[0]?.id);
   if (!portions.length) return null;
   const chosen = portions.find(p => p.id === line) ?? portions[0];
   return (
     <div className="mb-1 text-sm">
-      <button type="button" aria-expanded={open} className="min-h-11 px-1 text-left font-semibold text-farm-green-dark underline"
+      {!startOpen && <button type="button" aria-expanded={open} className="min-h-11 px-1 text-left font-semibold text-farm-green-dark underline"
         onClick={() => setOpen(!open)}>
         {es ? "Cantidad cosechada y origen (opcional)" : "Actual harvest and source (optional)"}
-      </button>
+      </button>}
       {open && <div className="space-y-2 rounded-xl bg-farm-cream p-3">
         <p>{es ? "Solo para la cosecha. Registra faltantes y extras por separado. Desmarcar la porción borra su medida." :
           "This updates the harvest record only. Record shortages and extras separately. Unchecking a portion removes its measurement."}</p>
