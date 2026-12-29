@@ -49,7 +49,7 @@ describe("seed review",()=>{
   });
   it("rejects fragments, unused lots and unrelated varieties",()=>{
     for (const seed of [{...lot,quantity:0},{...lot,status:"exhausted"},{...lot,status:"discarded"},
-      {...lot,variety:"Rub"},{...lot,itemId:"c",variety:"Ruby Wave Orange"},{...lot,variety:null}]) {
+      {...lot,variety:"Rub"},{...lot,itemId:"c",variety:"Ruby Wave Orange"},{...lot,variety:undefined}]) {
       expect(checkSeedLots(entry,[seed])).toBe(entry);
     }
   });
