@@ -205,7 +205,7 @@ function CellEditor({
   const confirmed = useRef([...existing]);
   const written = useRef(new Set<YieldUnit>());
   const attempted = useRef(false);
-  const ambiguous = existing.some(r => !r.target_unit) ||
+  const ambiguous = existing.some(r => !r.target_unit || !YIELD_UNITS.includes(r.target_unit)) ||
     new Set(existing.map(r=>r.target_unit)).size !== existing.length;
   function close() {
     if (!saving) onClose(attempted.current);

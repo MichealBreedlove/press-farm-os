@@ -9,6 +9,7 @@ do $$ begin
   if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated; end if;
   if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role; end if;
 end $$;
+\ir demand-units.sql
 create table profiles(id uuid primary key, role text, is_active boolean);
 create table items(id uuid primary key, farm_id uuid, name text, category text, unit_type text,
   seasonal_months integer[], standard_tasks jsonb, is_archived boolean,
