@@ -1,7 +1,7 @@
 import type { SeedLot } from "./inventory";
 import type { SeedOrderLine } from "@/lib/planting-calendar/seed-order";
+import { seedLabelKey as norm } from "@/lib/seed-lots";
 
-const norm=(value?:string|null)=>(value??"").trim().toLowerCase().replace(/\s+/g," ");
 const words=(value:string)=>value.replace(/[^\p{L}\p{N}]+/gu," ").trim();
 const wholePhrase=(text:string,phrase:string)=>(" "+words(text)+" ").includes(" "+words(phrase)+" ");
 
@@ -18,7 +18,7 @@ export function checkSeedLots(line:SeedOrderLine,lots:SeedLot[]):SeedOrderLine {
     let reason="";
     if (exact.includes(lot)) {
       if (!lot.checkDelivery) continue;
-    } else if (!exact.length && planned && words(variety).length>=3) {
+    } else if ((!exact.length || (line.toOrder ?? 0)>0) && planned && words(variety).length>=3) {
       if (sameCrop && (wholePhrase(planned,variety) || wholePhrase(variety,planned))) {
         reason="Compare variety labels";
       } else if (!sameCrop && words(planned)===words(variety)) {

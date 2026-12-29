@@ -86,7 +86,7 @@ export function SeedOrderClient({ lines, todayIso, rangeEnd }: Props) {
                 <p className="text-xs text-farm-dark/80 mt-1">
                   {line.plantingIds.length} planting{line.plantingIds.length === 1 ? "" : "s"}
                   {line.seedsNeeded > 0 ? ` · about ${count(line.seedsNeeded)} seeds` : ""}
-                  {" · "}{line.lotChecks?.length ? "Recorded" : "On hand"} · {onHandText(line.onHand)}
+                  {" · "}{line.lotChecks?.length ? "Exact match" : "On hand"} · {onHandText(line.onHand)}
                 </p>
                 <p
                   className={cn(

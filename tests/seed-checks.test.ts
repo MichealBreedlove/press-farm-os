@@ -1,5 +1,6 @@
 import { describe,expect,it } from "vitest";
 import { checkSeedLots, confirmDeliveryNotes, needsDeliveryCheck } from "@/lib/operations/seed-checks";
+import { lowSeedLot } from "@/lib/seed-lots";
 import { inventorySummary,type SeedLot } from "@/lib/operations/inventory";
 import { reorderList,reorderCsv } from "@/lib/operations/reorder";
 import { seedOrderCsv,type SeedOrderLine } from "@/lib/planting-calendar/seed-order";
@@ -46,6 +47,27 @@ describe("seed review",()=>{
     expect(checkSeedLots(covered,[{...lot,checkDelivery:true}])).toMatchObject({
       toOrder:null,onHandSeeds:null,lotChecks:[{reason:"Check delivery"}],
     });
+  });
+  it("reviews a similar lot if the exact match covers only some of the plan",()=>{
+    const short={...entry,onHandSeeds:10,toOrder:60};
+    const exact={...lot,id:"exact",variety:"Ruby   Wave (red)",unit:"seeds"};
+    expect(checkSeedLots(short,[exact])).toBe(short);
+    expect(checkSeedLots(short,[exact,lot])).toMatchObject({
+      toOrder:null,lotChecks:[{id:lot.id,reason:"Compare variety labels"}],
+    });
+    const covered={...entry,toOrder:0,onHandSeeds:80};
+    expect(checkSeedLots(covered,[{...exact,quantity:80},lot])).toBe(covered);
+  });
+  it("uses consistent low stock filters for the seed catalog and supply counts",()=>{
+    const regular={status:"active",is_low:false,on_hand:5};
+    expect(lowSeedLot(regular)).toBe(false);
+    expect(lowSeedLot({...regular,on_hand:null})).toBe(false);
+    expect(lowSeedLot({...regular,status:"low"})).toBe(true);
+    expect(lowSeedLot({...regular,on_hand:0})).toBe(true);
+    expect(lowSeedLot({...regular,is_low:true})).toBe(true);
+    for (const status of ["discarded","exhausted"]) {
+      expect(lowSeedLot({status,is_low:true,on_hand:0})).toBe(false);
+    }
   });
   it("rejects fragments, unused lots and unrelated varieties",()=>{
     for (const seed of [{...lot,quantity:0},{...lot,status:"exhausted"},{...lot,status:"discarded"},

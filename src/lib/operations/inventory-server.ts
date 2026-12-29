@@ -1,3 +1,4 @@
+import { lowSeedLot } from "@/lib/seed-lots";
 import { needsDeliveryCheck } from "./seed-checks";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -22,7 +23,7 @@ export async function loadLots(db: Db, farmId: string): Promise<SeedLot[]> {
     id: s.id, name: [s.item?.name, s.variety, s.packed_for_year].filter(Boolean).join(" · "),
     quantity: s.on_hand, unit: s.quantity_unit,
     itemId: s.item_id, variety: s.variety, status: s.status, packedForYear: s.packed_for_year,
-    low: s.status !== "exhausted" && (s.is_low || s.status === "low" || (s.on_hand != null && s.on_hand <= 0)),
+    low: lowSeedLot(s),
     checkDelivery: s.status !== "exhausted" && needsDeliveryCheck(s.notes),
   }));
 }

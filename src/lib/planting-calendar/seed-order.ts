@@ -18,6 +18,7 @@ import type { GrowingDefaults } from "./growing";
 import type { FieldLayout } from "./layout";
 import { plantingRowFeet } from "./supply";
 import type { DateSpan, PlantingRow } from "./types";
+import { seedLabelKey as norm } from "@/lib/seed-lots";
 import { csvCell } from "./view";
 
 const positive = (n: number | null | undefined): number | null => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null);
@@ -134,8 +135,6 @@ export interface SeedOrderLine {
   toOrder: number | null;
 }
 
-const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
-
 /**
  * The order list: one line per crop and variety with a planting that is
  * planned, not yet sown, and sown from seed inside `range` (plantings bought
@@ -246,7 +245,7 @@ export function seedOrderCsv(lines: SeedOrderLine[]): string {
     l.plantingIds.length,
     l.seedsNeeded > 0 ? l.seedsNeeded : "",
     l.uncounted.length > 0 ? `${l.uncounted.length} (${Array.from(new Set(l.uncounted.map((u) => u.reason))).join("; ")})` : "",
-    l.lotChecks?.length ? [onHandText(l.onHand), ...l.lotChecks.map(v => v.reason+" - "+v.label)].join(" / ") : onHandText(l.onHand),
+    l.lotChecks?.length ? ["Exact match - " + onHandText(l.onHand), ...l.lotChecks.map(v => v.reason+" - "+v.label)].join(" / ") : onHandText(l.onHand),
     l.toOrder === null ? "compare by hand" : l.toOrder,
   ]);
   return [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
