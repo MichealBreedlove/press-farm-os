@@ -8,8 +8,8 @@ import { formatDeliveryDate } from "@/lib/utils";
 import ReceiverDaily from "@/emails/receiver-daily";
 import {
   buildReceiverBlocks,
-  sendToReceivers,
-  statusCountsFromBlocks,
+  sendReceiverNotice,
+  receiverContacts,
 } from "@/lib/receiver-notify";
 
 export const maxDuration = 30;
@@ -34,7 +34,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "date required (YYYY-MM-DD)" }, { status: 400 });
   }
 
-  const blocks = await buildReceiverBlocks(date);
+  const blocks = await buildReceiverBlocks(date).catch(()=>null);
+  if (!blocks) return NextResponse.json({error:"Receiving list unavailable."},{status:503});
 
   // ?format=json → return summary counts for the pre-send confirmation UI.
   // Default behaviour stays text/html so the existing Preview link works.
@@ -49,20 +50,20 @@ export async function GET(request: Request) {
 
     // Count active receivers so the UI can warn admin if there's nobody to send to.
     const admin2 = createAdminClient();
-    const { count: receiverCount } = await (admin2 as any)
-      .from("profiles")
-      .select("id", { count: "exact", head: true })
-      .eq("role", "receiver")
-      .eq("is_active", true);
+    const contacts = await receiverContacts().catch(()=>null);
+    if (!contacts) return NextResponse.json({error:"Receiver settings unavailable."},{status:503});
+    const receiverCount = contacts.length;
 
     // Most recent send for this date — drives the re-send warning in the UI
-    const { data: lastLog } = await (admin2 as any)
+    const { data: lastLog, error:logError } = await (admin2 as any)
       .from("receiver_notify_log")
       .select("sent_at, succeeded_count, failed_count, fulfilled_orders_count")
       .eq("delivery_date", date)
+      .gt("succeeded_count",0)
       .order("sent_at", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (logError) return NextResponse.json({error:"Notice history unavailable."},{status:503});
 
     return NextResponse.json({
       delivery_date: date,
@@ -105,8 +106,8 @@ export async function GET(request: Request) {
  * status per item (same logic as the /receiver dashboard), and emails every
  * active receiver.
  *
- * When mark_fulfilled = true (default) any orders for the date that aren't
- * already 'fulfilled' or 'cancelled' are flipped to 'fulfilled' BEFORE the
+ * When mark_fulfilled = true (default) submitted or in-progress orders for
+ * the date are marked fulfilled before the
  * email is rendered — so the "Finish & Send" button closes pick-and-pack
  * and notifies the receiver in a single tap.
  *
@@ -144,80 +145,58 @@ export async function POST(request: Request) {
   // this, lines admin never tapped (because they weren't shorted) stay at
   // NULL and the receiver email computes them as "pending" instead of
   // "ready" even though they'll be delivered in full.
+  const incomplete = () => NextResponse.json({error:"Could not verify all orders. Check the saved quantities before retrying. No email was sent."},{status:503});
   let fulfilledCount = 0;
   if (markFulfilled) {
-    const { data: openOrders } = await (admin as any)
+    const { data: openOrders, error:orderError } = await (admin as any)
       .from("orders")
       .select("id")
       .eq("delivery_date", delivery_date)
-      .not("status", "in", "(fulfilled,cancelled)");
+      .in("status", ["submitted","in_progress"]);
+    if (orderError || !openOrders) return incomplete();
     const ids = (openOrders ?? []).map((o: any) => o.id);
     if (ids.length > 0) {
       // 1. Auto-fill quantity_fulfilled = quantity_requested for non-shorted
       //    lines on these orders that don't have an explicit fulfilled qty.
-      const { data: openLines } = await (admin as any)
+      const { data: openLines, error:lineError } = await (admin as any)
         .from("order_items")
         .select("id, quantity_requested")
         .in("order_id", ids)
         .eq("is_shorted", false)
         .is("quantity_fulfilled", null);
+      if (lineError || !openLines) return incomplete();
       for (const line of (openLines ?? []) as Array<{ id: string; quantity_requested: number }>) {
-        await (admin as any)
+        const {error:writeError} = await (admin as any)
           .from("order_items")
           .update({ quantity_fulfilled: line.quantity_requested })
-          .eq("id", line.id);
+          .eq("id", line.id).is("quantity_fulfilled",null).eq("is_shorted",false);
+        if (writeError) return incomplete();
       }
       // 2. Then flip the orders to 'fulfilled'.
-      const { error: fErr } = await (admin as any)
+      const { error: fErr, data:fulfilledRows } = await (admin as any)
         .from("orders")
         .update({ status: "fulfilled" })
-        .in("id", ids);
-      if (!fErr) fulfilledCount = ids.length;
+        .in("id", ids).in("status",["submitted","in_progress"]).select("id");
+      if (fErr || !fulfilledRows || fulfilledRows.length !== ids.length) return incomplete();
+      fulfilledCount = fulfilledRows.length;
     }
   }
 
   // Build per-restaurant blocks via the shared two-pass status computation
   // (same helper the GET /preview path and the cron route use, so the
   // three send paths can never drift in how they read the data).
-  const restaurantBlocks = await buildReceiverBlocks(delivery_date);
+  const restaurantBlocks = await buildReceiverBlocks(delivery_date).catch(()=>null);
+  if (!restaurantBlocks) return incomplete();
   if (restaurantBlocks.length === 0) {
     return NextResponse.json({
       error: "No orders or deliveries for this date — nothing to send",
     }, { status: 422 });
   }
 
-  if (!process.env.RESEND_API_KEY) {
-    return NextResponse.json({ error: "RESEND_API_KEY not configured" }, { status: 503 });
-  }
-
-  const results = await sendToReceivers(delivery_date, restaurantBlocks);
-  if (results.length === 0) {
-    return NextResponse.json({ error: "No active receivers configured" }, { status: 404 });
-  }
-
-  const succeeded = results.filter((r) => r.status === "sent").length;
-  const failed = results.filter((r) => r.status !== "sent").length;
-  const counts = statusCountsFromBlocks(restaurantBlocks);
-
-  await (admin as any).from("receiver_notify_log").insert({
-    delivery_date,
-    sent_by: user.id,
-    recipients_count: results.length,
-    succeeded_count: succeeded,
-    failed_count: failed,
-    fulfilled_orders_count: fulfilledCount,
-    ready_count: counts.ready,
-    short_count: counts.short,
-    pending_count: counts.pending,
-    extra_count: counts.extra,
-  });
-
+  const notice = await sendReceiverNotice(delivery_date,restaurantBlocks,user.id,fulfilledCount);
+  if (!notice.ok) return NextResponse.json({error:notice.error,fulfilled_orders:fulfilledCount},{status:notice.status});
   return NextResponse.json({
-    delivery_date,
-    sent_to: results.length,
-    succeeded,
-    failed,
-    fulfilled_orders: fulfilledCount,
-    results,
+    delivery_date, sent_to:notice.succeeded, succeeded:notice.succeeded, failed:notice.failed,
+    fulfilled_orders:fulfilledCount, results:notice.results, warning:notice.warning,
   });
 }
