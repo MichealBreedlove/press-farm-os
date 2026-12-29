@@ -1,12 +1,14 @@
 import { notFound, redirect } from "next/navigation";
+import Link from "next/link";
+import { requireAdmin } from "@/lib/api-auth";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { SEEDS_ENABLED } from "@/lib/constants";
-import { growingFromItem, parseFieldLayout, seedOrderList, toPlantingRow } from "@/lib/planting-calendar";
-import { loadSeedLots } from "@/lib/planting-calendar/server";
+import { loadLots } from "@/lib/operations/inventory-server";
+import { loadReorderPlan, season } from "@/lib/operations/reorder-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { addDaysISO, todayPacific } from "@/lib/utils";
+import { todayPacific } from "@/lib/utils";
 import { SeedOrderClient } from "./SeedOrderClient";
 
 export const dynamic = "force-dynamic";
@@ -21,36 +23,19 @@ export const dynamic = "force-dynamic";
 export default async function SeedOrderPage() {
   if (!SEEDS_ENABLED) notFound();
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
+  const auth = await requireAdmin(await createClient());
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
   const admin = createAdminClient();
   const today = todayPacific();
-  // Sowings up to two weeks late are still to do; twelve months ahead is one season's order.
-  const range = { start: addDaysISO(today, -14), end: addDaysISO(today, 365) };
-
-  const [plantingsRes, itemsRes, lots, layoutRes] = await Promise.all([
-    // Status is checked in seedOrderList (a planting with none reads as planned).
-    admin.from("plantings").select("*").gte("sow_date", range.start).lte("sow_date", range.end).order("sow_date").limit(1000),
-    admin.from("items").select("id, name, seeds_per_row_ft, seeds_per_cell").eq("is_archived", false),
-    loadSeedLots(admin),
-    admin.from("farm_settings").select("key, value").eq("key", "field_layout"),
-  ]);
-
-  const crops = new Map(
-    (itemsRes.data ?? []).map((i) => {
-      const g = growingFromItem(i);
-      return [i.id, { name: i.name, seeds_per_row_ft: g.seeds_per_row_ft, seeds_per_cell: g.seeds_per_cell }];
-    }),
-  );
-  const lines = seedOrderList(
-    (plantingsRes.data ?? []).map(toPlantingRow),
-    crops,
-    lots,
-    parseFieldLayout(layoutRes.data?.[0]?.value),
-    range,
-  );
+  const range = season(today);
+  const farm = await admin.from("farms").select("id").single();
+  const id = !farm.error && farm.data?.id;
+  const lines = id ? await loadLots(admin,id).then(lots=>loadReorderPlan(admin,id,today,lots)).catch(()=>null) : null;
+  if (!lines) return <main className="mx-auto max-w-xl space-y-4 p-5">
+    <h1 className="page-title">Seed order</h1>
+    <p role="alert">Could not confirm the calendar and available lots. Check seed counts and reload before ordering.</p>
+    <Link className="inline-block py-3 underline" href="/admin/seeds">Back to seed lots</Link>
+  </main>;
   const toOrder = lines.filter((l) => (l.toOrder ?? 0) > 0).length;
   const byHand = lines.filter((l) => l.toOrder === null).length;
 

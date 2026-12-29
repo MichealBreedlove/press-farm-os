@@ -7,16 +7,17 @@ import { fieldYields, repeatTarget } from "@/lib/planning/succession";
 import Succession from "./Succession";
 import { day, control, qty, unitName, weekLabel } from "./format";
 
-type Source = { data: PlanningData; estimates:boolean; trials:Record<string,string> };
-function Schedule({ data, row, estimates, trials }: Source & { row: Balance }) {
+type Source = { data: PlanningData; estimates:boolean; trials:Record<string,string>;
+  suggested?:{target:number;weeks:number;first:string} };
+function Schedule({ data, row, estimates, trials, suggested }: Source & { row: Balance }) {
   const base = recipe(row, data.crops);
   const shortage = row.supply == null ? null : Math.max(0, row.need - row.supply);
-  const [target, setTarget] = useState(shortage == null ? "" : String(Math.ceil(shortage * 100 - 1e-8) / 100));
+  const [target, setTarget] = useState(suggested ? String(suggested.target) : shortage == null ? "" : String(Math.ceil(shortage * 100 - 1e-8) / 100));
   const [rate, setRate] = useState(base.rate ? String(base.rate) : "");
   const [days, setDays] = useState(base.days ? String(base.days) : "");
   const [span, setSpan] = useState(base.harvestDays ? String(base.harvestDays) : "");
-  const [weeks, setWeeks] = useState(1);
-  const [first, setFirst] = useState(row.by);
+  const [weeks, setWeeks] = useState(suggested?.weeks??1);
+  const [first, setFirst] = useState(suggested?.first??row.by);
   const unit = unitName(row.unit);
   const trial = Array.from({ length: weeks }, (_, i) => trials[(row.week + i) + "/" + row.id]).some(Boolean);
   const trays = base.method === "trays";
@@ -112,7 +113,7 @@ function Schedule({ data, row, estimates, trials }: Source & { row: Balance }) {
   );
 }
 
-export default function SowPanel({ data, options, initial, estimates, trials }: Source & { options: Balance[]; initial: string }) {
+export default function SowPanel({ data, options, initial, estimates, trials, suggested }: Source & { options: Balance[]; initial: string }) {
   const [selection, setSelection] = useState(initial);
   const row = options.find(r => r.id === selection) ?? options[0];
   return (
@@ -125,7 +126,7 @@ export default function SowPanel({ data, options, initial, estimates, trials }: 
             {options.map(r => <option key={r.id} value={r.id}>{r.item.name} · {unitName(r.unit)}</option>)}
           </select>
         </label>
-        <Schedule key={row.id} data={data} row={row} estimates={estimates} trials={trials} />
+        <Schedule key={row.id} suggested={row.id===initial?suggested:undefined} data={data} row={row} estimates={estimates} trials={trials} />
       </> : <p>No demand for this selection. Choose another week or include estimates.</p>}
     </div>
   );

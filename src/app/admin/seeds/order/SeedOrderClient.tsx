@@ -95,9 +95,9 @@ export function SeedOrderClient({ lines, todayIso, rangeEnd }: Props) {
                   )}
                 >
                   {line.toOrder === null
-                    ? line.seedsNeeded > 0
-                      ? "Seed on hand is not counted in seeds — compare the two by hand."
-                      : "The seed these plantings take could not be worked out."
+                    ? line.uncounted.length
+                      ? "Check the incomplete plantings below before ordering."
+                      : "Check the available lots, units and earlier reservations by hand."
                     : short
                       ? `Order about ${count(line.toOrder ?? 0)} seeds${line.uncounted.length > 0 ? ", plus the plantings below" : ""}.`
                       : "Enough on hand."}
@@ -120,9 +120,9 @@ export function SeedOrderClient({ lines, todayIso, rangeEnd }: Props) {
       )}
 
       <p className="print-hide px-4 py-3 border-t border-farm-dark/5 text-[11px] text-farm-muted leading-snug">
-        Counted from plantings that are Planned and sown from seed: feet of row times the crop&apos;s seeds per foot, or cells
-        times seeds per cell for tray starts (set on the crop under Growing defaults). Seed on the shelf is only set against
-        that when the lot is counted in seeds — ounces, grams, cups and packets are shown as they are, with no conversion.
+        Planned sowings use recorded row feet or tray cells. Backup plans are excluded.
+        Seed lots count toward the order in seeds, or when a seeds-per-unit conversion is recorded.
+        Review unmeasured rows and missing conversions before purchasing.
       </p>
     </section>
   );

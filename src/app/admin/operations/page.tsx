@@ -29,7 +29,8 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
   );
 
   const today = todayPacific();
-  const initialPanel = (await searchParams).panel === "costs" ? "Costs" : "Overview";
+  const panel = (await searchParams).panel;
+  const initialPanel = panel === "costs" ? "Costs" : panel === "crew" ? "Crew" : "Overview";
   // One unavailable source must never turn into a reassuring zero elsewhere.
   const [crew, inventory, places, costs, weather] = await Promise.all([
     loadCrew(db, farmId, today).catch(() => null),

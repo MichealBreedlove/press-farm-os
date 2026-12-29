@@ -1,5 +1,5 @@
 import { plantingRowFeet } from "@/lib/planting-calendar/supply";
-import { isMeasuredPick } from "@/lib/yield-capture/measurement";
+import { isMeasuredHarvest } from "@/lib/yield-capture/measurement";
 import type { Field, Picked } from "./supply";
 
 export type MeasuredRate = { unit: string; perFoot: number; plantings: number; size: "full" | "baby" };
@@ -26,7 +26,7 @@ export function measuredRates(today: string, fields: Field[], picks: Map<string,
     const records = picks.get(p.id) ?? [];
     const unit = records[0]?.unit?.trim().toLowerCase();
     if (!unit || records.some(r =>
-      (r.source !== "manual" && !isMeasuredPick(r)) ||
+      !isMeasuredHarvest(r) ||
       !r.harvested_on || r.harvested_on < start || r.harvested_on > end ||
       r.unit?.trim().toLowerCase() !== unit || !(Number(r.quantity) > 0)
     )) continue;
@@ -41,13 +41,18 @@ export function measuredRates(today: string, fields: Field[], picks: Map<string,
     observations.set(id, packs);
   }
 
+  // The observation sets are fixed after collection. Sort once per cohort, even on large maps.
+  const sorted = new WeakSet<number[]>();
   return (p: Field, requestedUnit: string | undefined): MeasuredRate | undefined => {
     const packs = observations.get(key(p));
     if (!packs || (!requestedUnit && packs.size !== 1)) return;
     const unit = requestedUnit || [...packs.keys()][0];
     const rates = packs.get(unit);
     if (!rates || rates.length < 3) return;
-    rates.sort((a,b) => a-b);
+    if (!sorted.has(rates)) {
+      rates.sort((a,b) => a-b);
+      sorted.add(rates);
+    }
     const middle = Math.floor(rates.length / 2);
     const perFoot = rates.length % 2 ? rates[middle] : (rates[middle - 1] + rates[middle]) / 2;
     return { unit, perFoot, plantings: rates.length, size: p.harvest_size ?? "full" };

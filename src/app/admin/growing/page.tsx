@@ -164,6 +164,18 @@ export default async function GrowingHubPage() {
             { n: harvesting.length, label: "Harvesting", note: "Marked by the farm" },
           ].map((stat) => <div key={stat.label} className="card p-3"><p className="text-2xl font-bold text-farm-green tabular-nums">{stat.n}</p><p className="text-sm font-semibold">{stat.label}</p><p className="text-xs text-farm-muted">{stat.note}</p></div>)}
         </section>}
+        <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4">
+          <Link href="/admin/farm-plan" prefetch={false} className="flex min-h-12 items-center justify-between gap-2">
+            <span><strong className="block text-lg text-farm-green-dark">Farm outlook</strong>
+              <span className="text-sm text-stone-600">Succession planting, crew hours, expansion and farm questions</span></span>
+            <span aria-hidden>→</span>
+          </Link>
+          <div className="flex flex-wrap gap-2">
+            {[["field-guide","Field map"],["reconciliation","Yield & stock"],["supplies","Seeds & supplies"]].map(([route,title])=>
+              <Link key={route} href={"/admin/"+route} prefetch={false}
+                className="inline-flex min-h-11 items-center rounded-xl bg-farm-green-light px-3 text-sm font-semibold text-farm-green-dark">{title}</Link>)}
+          </div>
+        </section>
         <Link href="/admin/produce" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
           <span><strong className="block text-farm-green-dark">Produce on hand</strong>
             <span className="text-sm text-stone-600">Harvest, available stock and waste</span></span>

@@ -170,7 +170,7 @@ function CropDetail({crop,data,back,simulate}:{
   </div>;
 }
 
-function StockForm({crop,unit,balance,simulate,lock}:{
+export function StockForm({crop,unit,balance,simulate,lock}:{
   crop:Crop;unit:string;balance?:Balance;simulate?:Simulate;lock:(v:boolean)=>void;
 }) {
   const router = useRouter();

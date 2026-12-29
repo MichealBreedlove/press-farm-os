@@ -68,7 +68,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
         icon: "Sprout",
         flower: "pea-flower",
         description: "Planting calendar · planter boxes · seeds · microgreens",
-        matches: ["/admin/produce", "/admin/operations", "/admin/planning", "/admin/crop-plan", "/admin/planter-boxes", "/admin/microgreens", ...(SEEDS_ENABLED ? ["/admin/seeds"] : [])],
+        matches: ["/admin/farm-plan", "/admin/field-guide", "/admin/supplies", "/admin/reconciliation", "/admin/produce", "/admin/operations", "/admin/planning", "/admin/crop-plan", "/admin/planter-boxes", "/admin/microgreens", ...(SEEDS_ENABLED ? ["/admin/seeds"] : [])],
       },
     ],
   },

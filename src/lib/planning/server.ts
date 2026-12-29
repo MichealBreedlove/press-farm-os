@@ -21,7 +21,7 @@ async function all<T>(query: Query) {
 
 // Called only after the page's active admin check. The current installation has
 // one farm and no profile-to-farm relation. Never aggregate across installations.
-export async function loadPlanning(today: string, scope: "planning" | "openWeek" = "planning"): Promise<PlanningData> {
+export async function loadPlanning(today: string, scope: "planning" | "openWeek" | "outlook" = "planning"): Promise<PlanningData> {
   // Generated types predate several growing and multi-chef columns.
   const db = createAdminClient() as any;
   const farm = await db.from("farms").select("id").single();
@@ -29,8 +29,9 @@ export async function loadPlanning(today: string, scope: "planning" | "openWeek"
   const own = (table: string, cols: string) => db.from(table).select(cols).eq("farm_id", farm.data.id);
   const since = addDays(today, -56);
   const openWeek = scope === "openWeek";
+  const needsProgress = openWeek || scope === "outlook";
   const last = addDays(today, openWeek ? 6 : WEEKS * 7 - 1);
-  const valuePromise = openWeek ? null : Promise.all([
+  const valuePromise = scope !== "planning" ? null : Promise.all([
     all<ValueDelivery>(db.from("deliveries").select("id,delivery_date,status,total_value")
       .gte("delivery_date", since).lt("delivery_date", today)),
     all<ValueLine>(db.from("delivery_items")
@@ -44,7 +45,7 @@ export async function loadPlanning(today: string, scope: "planning" | "openWeek"
       all<Restaurant>(own("restaurants", "id,slug,name")),
       all<Catalog>(own("items", "id,name,category,unit_type,seasonal_months,days_to_maturity,days_to_maturity_baby,sow_method,indoor_start_weeks,harvest_window_days,yield_per_row_ft,yield_unit,is_archived")),
       all<Ordered>(db.from("order_items")
-        .select((openWeek ? "picked_at,packed_at,received_at,pick_credit," : "") +
+        .select((needsProgress ? "picked_at,packed_at,received_at,pick_credit," : "") +
           "id,quantity_requested,quantity_fulfilled,is_shorted,unit_type,size_label,color_key,variety_key,menu_section,availability_items(item_id),orders!inner(delivery_date,status,restaurant_id,event_date)")
         .in("orders.status", openWeek ? ["submitted"] : ["submitted", "in_progress", "fulfilled"])
         .gte("orders.delivery_date", openWeek ? today : addDays(today, -406)).lte("orders.delivery_date", last)),
@@ -52,7 +53,7 @@ export async function loadPlanning(today: string, scope: "planning" | "openWeek"
         .eq("status", "accepted").not("order_item_id", "is", null)),
       all<DatedField>(own("plantings", "id,crop_name,item_id,variety,status,sow_date,transplant_date,harvest_start,harvest_end,termination_date,bed_feet,quantity,quantity_unit,location_place,location_quadrant,location_rows,harvest_size")
         .or("status.is.null,status.neq.cancelled")),
-      all<Picked>(own("planting_harvests", "id,planting_id,quantity,unit,source,notes,harvested_on").lte("harvested_on", today)),
+      all<Picked>(own("planting_harvests", "id,planting_id,quantity,unit,source,notes,harvested_on,field_estimate").lte("harvested_on", today)),
       all<Micro>(own("microgreen_crops", "id,item_id,name,variety,is_active,ideal_harvest_day,harvest_min_days,harvest_max_days,is_continuous_harvest,productive_life_days,yield_per_tray")),
       all<ForecastMicrogreenBatchRow>(db.from("microgreen_batches")
         .select("id,crop_id,sow_date,planned_blackout_end,planned_harvest_date,tray_count").lte("sow_date", last)),
@@ -61,11 +62,13 @@ export async function loadPlanning(today: string, scope: "planning" | "openWeek"
       all<{ source_tray_id: string }>(db.from("delivery_items").select("id,source_tray_id").not("source_tray_id", "is", null)),
       db.from("farm_settings").select("value").eq("key", "field_layout").maybeSingle(),
       valuePromise,
-      openWeek ? all<Handoff>(db.from("deliveries").select("id,restaurant_id,delivery_date,status,closed_at,restaurants!inner(farm_id)")
-        .eq("restaurants.farm_id", farm.data.id).gte("delivery_date", today).lte("delivery_date", last)) : [],
+      needsProgress ? all<Handoff>(db.from("deliveries").select("id,restaurant_id,delivery_date,status,closed_at,restaurants!inner(farm_id)")
+        .eq("restaurants.farm_id", farm.data.id).gte("delivery_date", today).lte("delivery_date", addDays(today,6))) : [],
     ]);
   if (layout.error) throw new Error("Cannot verify row lengths");
   const { lines, skipped } = toRequests(openWeek ? remainingPicks(ordered, handoffs) : ordered, restaurants, catalog, accepted);
+  const skippedUpcoming = skipped && !openWeek
+    ? toRequests(ordered.filter(o=>o.orders.delivery_date>=today),restaurants,catalog,accepted).skipped : skipped;
   const used = new Set([...cut.map(t => t.tray_id), ...packed.map(t => t.source_tray_id)]);
   const parsedLayout = parseFieldLayout(layout.data?.value);
   const rowLengths = parsedLayout === DEFAULT_FIELD_LAYOUT ? { quadrants: {} } : parsedLayout;
@@ -73,7 +76,13 @@ export async function loadPlanning(today: string, scope: "planning" | "openWeek"
   const prediction = predictions(lines, today);
   const needed = new Set([...prediction.forecast.map(d => d.itemId), ...windows.map(w => w.itemId),
     ...(value?.crops.map(c => c.itemId) ?? [])]);
+  if (scope === "outlook") {
+    for (const p of fields) if (p.item_id && p.status==="terminated") needed.add(p.item_id);
+    for (const item of catalog) if (item.yield_unit && Number(item.yield_per_row_ft)>0) needed.add(item.id);
+  }
   const kitchens = Object.fromEntries(restaurants.map(r => [r.slug, r.name]));
-  return { today, kitchens, items: catalog.filter(i => needed.has(i.id)), crops: crops.filter(c => c.item_id && needed.has(c.item_id)),
+  const openBookings = scope === "outlook" ? toRequests(remainingPicks(ordered,handoffs),restaurants,catalog,accepted)
+    .lines.filter(line=>line.day >= today && line.day <= addDays(today,6)) : undefined;
+  return { today, kitchens, openBookings, skippedUpcoming, items: catalog.filter(i => needed.has(i.id)), crops: crops.filter(c => c.item_id && needed.has(c.item_id)),
     windows, ...prediction, skipped, value, succession: openWeek ? undefined : successionData(today,rowLengths,fields,picks,needed) };
 }

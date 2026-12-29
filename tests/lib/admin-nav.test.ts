@@ -11,6 +11,9 @@ describe("resolveActiveHref", () => {
 
   it("maps Growing's member pages back to the Growing entry", () => {
     expect(resolveActiveHref("/admin/growing")).toBe("/admin/growing");
+    for (const route of ["field-guide","supplies","reconciliation","farm-plan"]) {
+      expect(resolveActiveHref("/admin/"+route)).toBe("/admin/growing");
+    }
     expect(resolveActiveHref("/admin/crop-plan")).toBe("/admin/growing");
     expect(resolveActiveHref("/admin/microgreens/trays/abc")).toBe("/admin/growing");
     expect(resolveActiveHref("/admin/planter-boxes/new")).toBe("/admin/growing");

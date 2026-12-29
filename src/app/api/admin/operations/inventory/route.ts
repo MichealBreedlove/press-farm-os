@@ -10,6 +10,8 @@ export async function POST(request: Request) {
   const auth = await requireAdmin(await createClient());
   if (!auth.ok) return auth.response;
   if (previewOnly()) return NextResponse.json({ error: "Inventory writes are disabled in preview." }, { status: 403 });
+  const origin = request.headers.get("origin");
+  if (origin && origin !== new URL(request.url).origin) return NextResponse.json({ error:"Reload before trying again." }, { status:403 });
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") {
     return NextResponse.json({ error: "Use JSON." }, { status: 415 });
   }
