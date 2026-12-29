@@ -179,7 +179,7 @@ export async function sendToReceivers(
           deliveryDate: formatDeliveryDate(delivery_date),
           restaurants: blocks,
         }) as React.ReactElement,
-      }, scheduled ? { headers: { "Idempotency-Key": key } } : undefined);
+      }, scheduled ? { idempotencyKey: key } : undefined);
       if (error || !sendData?.id) {
         results.push({ receiver: email, status: "failed", error });
       } else {

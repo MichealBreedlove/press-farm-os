@@ -62,7 +62,7 @@ it("reports failed delivery and allows a scheduled retry after zero successes",a
   expect((await send()).status).toBe(502);
   expect(insert).toHaveBeenCalledWith(expect.objectContaining({succeeded_count:0,failed_count:1}));
   expect(await (await scheduled()).json()).toMatchObject({action:"sent",succeeded:1});
-  expect(mail.mock.calls[1][1].headers["Idempotency-Key"]).toMatch(/^receiving-/);
+  expect(mail.mock.calls[1][1].idempotencyKey).toMatch(/^receiving-/);
 });
 
 it("fails closed when notice history, the recipient list or the order read fails",async()=>{
