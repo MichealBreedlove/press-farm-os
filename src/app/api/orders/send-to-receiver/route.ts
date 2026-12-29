@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { buildReceiverBlocks, sendToReceivers } from "@/lib/receiver-notify";
+import { buildReceiverBlocks, sendReceiverNotice } from "@/lib/receiver-notify";
 import { materializeDeliveryItems } from "@/lib/materialize-deliveries";
 
 /**
@@ -85,7 +85,8 @@ export async function POST(request: Request) {
   // Build + send the receiver email. Falls back gracefully if no
   // active receivers exist — admin sees a clear message rather than
   // a silent no-op.
-  const blocks = await buildReceiverBlocks(date);
+  const blocks = await buildReceiverBlocks(date).catch(()=>null);
+  if (!blocks) return NextResponse.json({ok:false,error:"Delivery records were saved, but the receiving list could not be verified. No email was sent."},{status:503});
   if (blocks.length === 0) {
     return NextResponse.json({
       ok: true,
@@ -98,8 +99,9 @@ export async function POST(request: Request) {
     });
   }
 
-  const sendResults = await sendToReceivers(date, blocks);
-  const successes = sendResults.filter((r) => r.status === "sent").length;
+  const notice = await sendReceiverNotice(date, blocks, auth.user.id);
+  if (!notice.ok) return NextResponse.json({ok:false,error:"Delivery records were saved. "+notice.error},{status:notice.status});
+  const {results:sendResults,succeeded:successes} = notice;
   const failures = sendResults.filter((r) => r.status !== "sent");
 
   return NextResponse.json({
@@ -112,5 +114,6 @@ export async function POST(request: Request) {
     ...(mat.warning ? { warning: mat.warning } : {}),
     failures: failures.map((f) => ({ to: f.receiver, error: String(f.error ?? f.status) })),
     receivers_count: sendResults.length,
+    ...(notice.warning ? {message:"Sent to "+successes+". "+notice.warning} : {}),
   });
 }

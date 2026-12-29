@@ -178,3 +178,25 @@ describe("manager approval route", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 });
+
+it("keeps the Corn Field separate and counts a backup only once planted", () => {
+  const layout=JSON.stringify({quadrants:{3:{rows:1,rowFeet:5}}});
+  const existing={...buildSchedule(input,state,ctx).plantings[0],item_id:"other",location_quadrant:3};
+  const run=(label:string, patch={})=>buildSchedule(input,{...state,layout,
+    fields:[{...existing,location_rows:label,...patch}]},ctx);
+  expect(run("Corn Field 1-3").review.runs[0].rows).toContain("Q3 · Row 1");
+  for(const label of ["Corn Field","Corn Field 0-2","Corn Field 1-9","Corn Field 1, 3-"])
+    expect(()=>run(label)).toThrow(/locations/);
+  expect(()=>run("Corn Field 2",{location_quadrant:1})).toThrow(/locations/);
+  expect(()=>run("1")).toThrow(/space/);
+  const backup={crop_name:"Shiso (backup if no basil)"};
+  expect(run("1",backup).plantings).toHaveLength(1);
+  expect(()=>run("1",{...backup,status:"planted"})).toThrow(/space/);
+});
+it("respects full sowing windows without claiming adjacent dates",()=>{
+  const job={id:"window",starts_on:"2026-12-20",due_date:"2026-12-26"};
+  expect(()=>buildSchedule(input,{...state,fieldTasks:[job]},ctx)).toThrow(/sow task/);
+  expect(buildSchedule(input,{...state,fieldTasks:[{...job,starts_on:"2026-12-22"}]},ctx).plantings).toHaveLength(2);
+  expect(()=>buildSchedule({...input,method:"trays",capacity:12},{...state,recipes:[{id:"crop",name:"Basil micros",variety:null}],
+    trayTasks:[{...job,microgreen_crop_id:"crop"}]},ctx)).toThrow(/sow task/);
+});

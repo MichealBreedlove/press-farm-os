@@ -40,6 +40,7 @@ interface ReceiverLine {
   status: ReceiverLineStatus;
   /** Why something was short, if applicable. Pulled from order_items.shortage_reason. */
   shortageReason?: string;
+  substitute?: string;
   isEvent?: boolean;
 }
 
@@ -351,6 +352,7 @@ function LineRow({ line, isLast }: { line: ReceiverLine; isLast: boolean }) {
         }}>
           {qtyCaption}
         </Text>
+        {line.substitute && <Text style={{fontSize:"12px",fontWeight:600,margin:"2px 0 0"}}>Substitute: {line.substitute}</Text>}
         {line.shortageReason && (
           <Text style={{
             fontFamily: FONT_STACK_INLINE,

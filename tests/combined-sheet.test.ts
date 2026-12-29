@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { aggregateHarvest } from "@/lib/harvest";
-import { buildHandoffs, mayMark } from "@/lib/field/handoffs";
+import { aggregateHarvest, isRowResolved, isRowHarvested, applyHarvestPick } from "@/lib/harvest";
+import { buildHandoffs, mayMark, extraDestinations } from "@/lib/field/handoffs";
 import { combineSheet, rowNotes } from "@/lib/field/sheet";
 
 const restaurant = { id:"press",name:"PRESS" };
@@ -8,7 +8,7 @@ const item = { id:"b",name:"Basil",category:"herbs_leaves",unit_type:"bu" };
 const line = { id:"line",quantity_requested:5,quantity_fulfilled:null,is_shorted:false,
   unit_type:"bu",availability_item:{item} };
 const order = { id:"order",restaurant,status:"submitted",order_items:[line] };
-const extra = { id:"bonus",quantity:3,unit:"bu",is_bonus:true,items:item };
+const extra = { id:"50464558-abcd-8123-a456-789abcdef012",quantity:3,unit:"bu",is_bonus:true,items:item };
 const delivery = { restaurant_id:restaurant.id,status:"logged",delivery_items:[extra] };
 
 it("combines same-pack extras with an ordered crop, retaining event lines and the original pick list",()=>{
@@ -61,4 +61,35 @@ it("clears a crop from To do once it is picked, and an extra once it is packed",
       [{...delivery,delivery_items:[{...extra,packed_at:done?"now":null}]}]));
     expect(extras.pending(extras.sections[0].rows[0])).toBe(!done);
   }
+});
+
+it("distinguishes reclassified regular deliveries from actual additions",()=>{
+  const [group] = buildHandoffs([order],[{...delivery,delivery_items:[{...extra,id:"ordinary"},extra]}]);
+  expect(group.lines.filter(l=>l.bonus).map(l=>l.id)).toEqual([extra.id]);
+});
+
+it("chooses one open destination even for multiple events and protects closed deliveries",()=>{
+  const fulfilled = {...order,id:"a",status:"fulfilled"};
+  const event = {...order,id:"b"};
+  expect(extraDestinations([fulfilled],new Set())).toEqual({press:"a"});
+  expect(extraDestinations([fulfilled,order,event],new Set())).toEqual({press:"b"});
+  expect(extraDestinations([event,order,fulfilled],new Set(["press"]))).toEqual({});
+  expect(extraDestinations([{...event,status:"draft"},{...order,status:"cancelled"}],new Set())).toEqual({});
+});
+
+it.each(["received","fulfilled","closed"])("keeps %s lines out of To do without recording a pick",mode=>{
+  const done = {...order,locked:mode==="closed",status:mode==="fulfilled" ? "fulfilled":"submitted",
+    order_items:[{...line,received_at:mode==="received"?"now":null}]};
+  const other = {...order,id:"two",restaurant:{id:"under",name:"Understudy"},order_items:[{...line,id:"under-line"}]};
+  const deliveries = mode==="closed" ? [{...delivery,closed_at:"today",delivery_items:[]}] : [];
+  const categories=aggregateHarvest([done]).categories;
+  const single=categories[0].rows[0];
+  expect(isRowResolved(single)).toBe(true);
+  expect(isRowHarvested(single)).toBe(false);
+  expect(combineSheet(categories,buildHandoffs([done],deliveries)).pending(single)).toBe(false);
+  const mixed=aggregateHarvest([done,other]).categories[0].rows[0];
+  expect(isRowResolved(mixed)).toBe(false);
+  const picked=applyHarvestPick(mixed,true);
+  expect(isRowResolved(picked)).toBe(true);
+  expect(picked.lineStates?.map(l=>l.picked)).toEqual([false,true]);
 });

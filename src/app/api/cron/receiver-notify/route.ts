@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { buildReceiverBlocks, sendToReceivers, statusCountsFromBlocks } from "@/lib/receiver-notify";
+import { buildReceiverBlocks, sendReceiverNotice } from "@/lib/receiver-notify";
 import { FARM_TIMEZONE } from "@/lib/utils";
 import { requireCronSecret } from "@/lib/api-auth";
 
@@ -43,11 +43,12 @@ export async function GET(request: Request) {
   const admin = createAdminClient();
 
   // 1. Is today a delivery date?
-  const { data: deliveryDateRow } = await admin
+  const { data: deliveryDateRow, error:dateError } = await admin
     .from("delivery_dates")
     .select("date")
     .eq("date", todayLA)
     .maybeSingle();
+  if (dateError) return NextResponse.json({error:"Delivery date unavailable."},{status:503});
   if (!deliveryDateRow) {
     return NextResponse.json({
       ok: true,
@@ -58,11 +59,13 @@ export async function GET(request: Request) {
   }
 
   // 2. Already notified today?
-  const { count: existingNotifyCount } = await admin
+  const { count: existingNotifyCount, error:logError } = await admin
     .from("receiver_notify_log")
     .select("id", { count: "exact", head: true })
-    .eq("delivery_date", todayLA);
-  if ((existingNotifyCount ?? 0) > 0) {
+    .eq("delivery_date", todayLA)
+    .gt("succeeded_count", 0);
+  if (logError || existingNotifyCount == null) return NextResponse.json({error:"Notice history unavailable."},{status:503});
+  if (existingNotifyCount > 0) {
     return NextResponse.json({
       ok: true,
       action: "skipped",
@@ -72,7 +75,8 @@ export async function GET(request: Request) {
   }
 
   // 3. Build blocks; bail if there's nothing to send
-  const blocks = await buildReceiverBlocks(todayLA);
+  const blocks = await buildReceiverBlocks(todayLA).catch(()=>null);
+  if (!blocks) return NextResponse.json({error:"Receiving list unavailable."},{status:503});
   if (blocks.length === 0) {
     return NextResponse.json({
       ok: true,
@@ -82,19 +86,8 @@ export async function GET(request: Request) {
     });
   }
 
-  if (!process.env.RESEND_API_KEY) {
-    return NextResponse.json({ error: "RESEND_API_KEY not configured" }, { status: 503 });
-  }
-
-  // 4. Send + log
-  const results = await sendToReceivers(todayLA, blocks);
-  const succeeded = results.filter((r) => r.status === "sent").length;
-  const failed = results.filter((r) => r.status !== "sent").length;
-  const counts = statusCountsFromBlocks(blocks);
-
-  // Find a "system" sender id — first admin in the table — so the
-  // receiver_notify_log row has a non-null sent_by FK.
-  const { data: anyAdmin } = await admin
+  // Resolve the sender before sending so the notice can be recorded.
+  const { data: anyAdmin, error:adminError } = await admin
     .from("profiles")
     .select("id")
     .eq("role", "admin")
@@ -102,27 +95,11 @@ export async function GET(request: Request) {
     .limit(1)
     .maybeSingle();
 
-  if (anyAdmin) {
-    await admin.from("receiver_notify_log").insert({
-      delivery_date: todayLA,
-      sent_by: anyAdmin.id,
-      recipients_count: results.length,
-      succeeded_count: succeeded,
-      failed_count: failed,
-      fulfilled_orders_count: 0, // cron doesn't auto-fulfill — that's manual only
-      ready_count: counts.ready,
-      short_count: counts.short,
-      pending_count: counts.pending,
-      extra_count: counts.extra,
-    });
-  }
-
+  if (adminError || !anyAdmin) return NextResponse.json({error:"No verified sender."},{status:503});
+  const notice = await sendReceiverNotice(todayLA,blocks,anyAdmin.id,0,true);
+  if (!notice.ok) return NextResponse.json({ok:false,error:notice.error},{status:notice.status});
   return NextResponse.json({
-    ok: true,
-    action: "sent",
-    date: todayLA,
-    sent_to: results.length,
-    succeeded,
-    failed,
+    ok:true, action:"sent", date:todayLA, sent_to:notice.succeeded,
+    succeeded:notice.succeeded, failed:notice.failed, warning:notice.warning,
   });
 }

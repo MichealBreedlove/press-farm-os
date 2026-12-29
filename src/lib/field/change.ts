@@ -1,3 +1,4 @@
+import { isAddedExtra } from "@/lib/delivery-origin";
 import type { HarvestGridCategory, HarvestGridRow } from "@/lib/harvest";
 import { isIsoDate } from "@/lib/planting-calendar/compute";
 
@@ -15,7 +16,7 @@ export function validChange(value: unknown): value is Change {
     ["pick","pack","drop"].includes(c.stage) && typeof c.checked === "boolean" &&
     Array.isArray(c.lines) && c.lines.length > 0 && c.lines.length <= 500 &&
     c.lines.every(l => l && uuid(l.id) && Number.isFinite(l.qty) && l.qty > 0 &&
-      typeof l.bonus === "boolean" && (!l.bonus || c.stage !== "pick") &&
+      typeof l.bonus === "boolean" && (!l.bonus || (c.stage !== "pick" && isAddedExtra({id:l.id, is_bonus:l.bonus}))) &&
       (l.version === null || uuid(l.version))) &&
     new Set(c.lines.map(l => l.id.toLowerCase())).size === c.lines.length;
 }

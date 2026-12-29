@@ -197,3 +197,23 @@ for (const width of [320,1280]) {
     expect(unexpected).toEqual([]);
   });
 }
+
+test("menu flags and suggested targets use practice data only", async ({page})=>{
+  const unexpected = monitor(page);
+  await page.setViewportSize({width:320,height:720});
+  await page.goto(path+"?view=catalog");
+  await page.getByRole("button",{name:"Event for Pea shoots"}).click();
+  for (const [name,status] of [["Event","true"],["Regular","true"],["Press Bar","false"]]) {
+    await expect(page.getByRole("button",{name:name+" for Pea shoots"})).toHaveAttribute("aria-pressed",status);
+  }
+  await page.getByRole("button",{name:/Review 2 LG/}).click();
+  await expect(page.getByLabel("LG",{exact:true})).toHaveValue("2");
+  await page.getByLabel("SM",{exact:true}).fill("1.5");
+  await page.getByRole("button",{name:"Save",exact:true}).click();
+  await expect(page.getByRole("button",{name:/PRESS Mon · 2 LG · 1.5 SM/})).toBeVisible();
+  await expect(page.getByRole("button",{name:/Review 2 LG/})).toHaveCount(0);
+  await fits(page);
+  await page.reload();
+  await expect(page.getByRole("button",{name:/Review 2 LG/})).toBeVisible();
+  expect(unexpected).toEqual([]);
+});

@@ -23,8 +23,8 @@ export type SowState = {
   recipes: { id: string; name: string; variety: string | null }[];
   layout: string | null;
   fields: DatedField[];
-  fieldTasks?: { id: string; due_date: string }[];
-  trayTasks: { id: string; microgreen_crop_id: string | null; due_date: string }[];
+  fieldTasks?: { id: string; due_date: string; starts_on?: string }[];
+  trayTasks: { id: string; microgreen_crop_id: string | null; due_date: string; starts_on?: string }[];
   batches: { id: string; crop_id: string; sow_date: string }[];
 };
 
@@ -91,6 +91,8 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
   if (!runs.length || runs.some(r => !whole(r.amount, 1, 1000000)))
     fail("Check the amount and yield before scheduling.");
   const dates = new Set(runs.map(r => r.sow));
+  const overlapsSowing = (task: { starts_on?: string; due_date: string }) =>
+    runs.some(run => (task.starts_on ?? task.due_date) <= run.sow && run.sow <= task.due_date);
   const plantings: CalendarRow[] = [];
   const tasks: (PlantingTaskInsert | TrayJob)[] = [];
   const summary: ScheduleReview["runs"] = [];
@@ -101,7 +103,7 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
     if (recipes.length !== 1) fail("Choose a single active tray recipe in Microgreens before scheduling.");
     const recipe = recipes[0];
     if (traySpace(today, runs) > v.capacity) fail("There are too few additional tray spaces for these dates.");
-    if (state.trayTasks.some(t => t.microgreen_crop_id === recipe.id && dates.has(t.due_date)) ||
+    if (state.trayTasks.some(t => t.microgreen_crop_id === recipe.id && overlapsSowing(t)) ||
         state.batches.some(b => b.crop_id === recipe.id && dates.has(b.sow_date)))
       fail("A sow task or batch already covers this crop on one of these dates. Check Microgreens.");
     for (const r of runs) {
@@ -116,7 +118,7 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
       });
     }
   } else {
-    if (state.fieldTasks?.some(t => dates.has(t.due_date)))
+    if (state.fieldTasks?.some(overlapsSowing))
       fail("A sow task already covers this crop on one of these dates. Check the task list.");
     // The recurring generator only creates the next 30 days of tasks. Check
     // its cadence beyond that window as well. An unanchored series starts

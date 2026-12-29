@@ -23,8 +23,9 @@ if (query.has("extras")) {
 async function mount() {
   const bridge = (window as Window & { fieldSnapshot?: () => Promise<Sample> }).fieldSnapshot;
   const state: Sample = bridge ? await bridge() : { qty: 5, credit: 0, picked: false, version: null };
+  const signed = query.has("signed");
   const orders = ["PRESS","Understudy"].map((name,i) => ({
-    id: "00000000-0000-4000-8000-00000000002" + i, status: "submitted",
+    id: "00000000-0000-4000-8000-00000000002" + i, status: "submitted", locked: signed && !i,
     restaurant: {id:"00000000-0000-4000-8000-00000000003" + i, name},
     order_items: [{
       id: "00000000-0000-4000-8000-00000000001" + i,
@@ -39,7 +40,7 @@ async function mount() {
   const { categories, containers, itemCount } = aggregateHarvest(orders);
   const restaurants = orders.map(o => ({...o.restaurant,orderId:o.id}));
   const props = {date:day, restaurants, categories, containers, revision:state.version ?? "original"};
-  const catalog = state.extras ? [{id:"00000000-0000-4000-8000-000000000050",name:"Basil",unit_type:"bu,lb"}] : [];
+  const catalog = state.extras ? [{id:"00000000-0000-4000-8000-000000000050",name:"Basil",unit_type:"bu,lbs"}] : [];
   // In the manager test with extras, exercise the real request and refresh path.
   const deliveries = state.extras ? [{
     status:"open", restaurant_id:restaurants[1].id,
@@ -47,7 +48,7 @@ async function mount() {
       id:line.id, quantity:line.quantity, unit:line.unit, is_bonus:true, field_version:line.version,
       items:{...catalog[0],category:"herbs_leaves"},
     })),
-  }] : [];
+  }] : signed ? [{restaurant_id:restaurants[0].id,status:"closed",closed_at:day,closed_by_name:"Casey"}] : [];
   root.render(query.has("admin") ?
     <div className="mx-auto max-w-3xl space-y-4 p-4">
       <AdminHarvestChecklist {...props} actor={actor} preview={!state.extras} handoffs={buildHandoffs(orders,deliveries)}

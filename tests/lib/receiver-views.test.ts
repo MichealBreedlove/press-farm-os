@@ -78,3 +78,25 @@ it("shows every order, event set-asides, exact differences and sign-off progress
   expect(html).toContain('aria-checked="true"');
   expect(html).toContain('aria-checked="false"');
 });
+
+it("shows substitutes on the original check only and ignores inactive orders in both receiver views", async()=>{
+  const item={id:"crop",name:"Basil",unit_type:"bu"};
+  const line={id:"line",availability_items:{items:item},quantity_requested:5,quantity_fulfilled:2,unit_type:"bu",
+    is_shorted:true,shortage_reason:"Low yield",replacement_label:"Mint",replacement_quantity:3,replacement_unit:"bu"};
+  const tables={restaurants:[{id:"k",name:"PRESS"}],deliveries:[],orders:["in_progress","cancelled","draft"].map(status=>({
+    restaurant_id:"k",status,order_items:[{...line,id:status}],freeform_notes:status==="in_progress"?null:"Inactive note",
+  }))};
+  from.mockImplementation((table:keyof typeof tables)=>({
+    select(fields:string) {
+      if (table==="orders") expect(fields).toContain("replacement_quantity");
+      return this;
+    },
+    not(){return this;},order(){return {data:tables[table]};},eq(){return {data:tables[table]};},
+  }));
+  const date="2026-12-29";
+  const [block]=await buildReceiverBlocks(date);
+  expect(block.lines).toMatchObject([{substitute:"3 BU Mint",status:"short",delivered:2,ordered:5}]);
+  const html=renderToStaticMarkup(createElement(ReceiverClient,{...tables,selectedDate:date,dates:[]}));
+  expect(html).not.toContain("Inactive note");
+  expect(html.match(/Substitute: 3 BU Mint/g)).toHaveLength(1);
+});

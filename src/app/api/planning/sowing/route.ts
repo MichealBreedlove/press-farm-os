@@ -26,7 +26,7 @@ async function readState(db: Admin, farmId: string, v: SowInput): Promise<SowSta
   const base = { item: item.data, recipes: recipes.data };
   if (v.method === "trays") {
     const [trayTasks, batches] = await Promise.all([
-      fetchAllRows<SowState["trayTasks"][number]>((lo, hi) => db.from("farm_tasks").select("id,microgreen_crop_id,due_date")
+      fetchAllRows<SowState["trayTasks"][number]>((lo, hi) => db.from("farm_tasks").select("id,microgreen_crop_id,due_date,starts_on")
         .eq("farm_id", farmId).eq("type", "sow").not("microgreen_crop_id", "is", null)
         .in("status", ["open", "snoozed", "completed"]).gte("due_date", v.today).order("id").range(lo, hi)),
       fetchAllRows<SowState["batches"][number]>((lo, hi) => db.from("microgreen_batches").select("id,crop_id,sow_date")
@@ -40,7 +40,7 @@ async function readState(db: Admin, farmId: string, v: SowInput): Promise<SowSta
     fetchAllRows<unknown>((lo, hi) => db.from("plantings")
       .select("id,crop_name,item_id,variety,status,sow_date,transplant_date,harvest_start,harvest_end,termination_date,bed_feet,quantity,quantity_unit,location_place,location_quadrant,location_rows,harvest_size")
       .eq("farm_id", farmId).or("status.is.null,status.not.in.(terminated,cancelled)").order("id").range(lo, hi)),
-    fetchAllRows<{ id: string; due_date: string }>((lo, hi) => db.from("farm_tasks").select("id,due_date")
+    fetchAllRows<{ id: string; due_date: string; starts_on: string }>((lo, hi) => db.from("farm_tasks").select("id,due_date,starts_on")
       .eq("farm_id", farmId).eq("item_id", v.itemId).eq("type", "sow")
       .in("status", ["open", "snoozed", "completed"]).gte("due_date", v.today).order("id").range(lo, hi)),
   ]);
@@ -88,7 +88,12 @@ export async function POST(request: Request) {
     ) => PromiseLike<{ data: boolean | null; error: unknown }>;
     const saved = await rpc("approve_sowing_plan_v1", { p_plan: {
       farm: farmId, actor, person, today: v.today, trays: v.method === "trays",
-      snapshot: state, plantings: result.plantings, tasks: result.tasks,
+      // Keep the v1 snapshot compatible with existing installations. Schedule
+      // review includes starts_on, and migration 132 checks the window under lock.
+      snapshot: { ...state,
+        fieldTasks: state.fieldTasks?.map(({id,due_date}) => ({id,due_date})),
+        trayTasks: state.trayTasks.map(({id,due_date,microgreen_crop_id}) => ({id,due_date,microgreen_crop_id})),
+      }, plantings: result.plantings, tasks: result.tasks,
     } });
     if (saved.error) throw new Error("Could not verify save");
     if (saved.data !== true) return problem(stale, 409);

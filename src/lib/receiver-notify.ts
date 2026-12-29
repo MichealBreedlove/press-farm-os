@@ -8,6 +8,7 @@
  */
 
 import React from "react";
+import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { safeResendSend } from "@/lib/resend/client";
 import { FROM_ADDRESSES } from "@/lib/constants";
@@ -30,6 +31,7 @@ export interface ReceiverLine {
   delivered: number;
   status: ReceiverLineStatus;
   shortageReason?: string;
+  substitute?: string;
   isEvent?: boolean;
 }
 
@@ -47,18 +49,18 @@ export interface ReceiverBlock {
 export async function buildReceiverBlocks(delivery_date: string): Promise<ReceiverBlock[]> {
   const admin = createAdminClient();
 
-  const { data: restaurants } = await (admin as any)
+  const { data: restaurants, error:restaurantError } = await (admin as any)
     .from("restaurants")
     .select("id, name")
     .not("name", "ilike", "%event%")
     .order("name");
 
-  const { data: orders } = await (admin as any)
+  const { data: orders, error:orderError } = await (admin as any)
     .from("orders")
     .select(`
-      id, restaurant_id, freeform_notes, event_date,
+      id, restaurant_id, status, freeform_notes, event_date,
       order_items (
-        id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, picked_at,
+        id, quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, picked_at, replacement_label, replacement_quantity, replacement_unit,
         unit_type, size_label, color_key, variety_key,
         availability_items (
           id, item_id,
@@ -68,10 +70,10 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
     `)
     .eq("delivery_date", delivery_date);
 
-  const { data: deliveries } = await (admin as any)
+  const { data: deliveries, error:deliveryError } = await (admin as any)
     .from("deliveries")
     .select(`
-      id, restaurant_id,
+      id, restaurant_id, status, closed_at,
       delivery_items (
         id, item_id, quantity, unit, size_label, is_bonus,
         items ( id, name, unit_type, is_event_item, show_in_regular_menu )
@@ -79,6 +81,8 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
     `)
     .eq("delivery_date", delivery_date);
 
+  if (restaurantError || orderError || deliveryError || !restaurants || !orders || !deliveries)
+    throw new Error("Could not verify the complete receiving list. Refresh and retry.");
   return (restaurants ?? []).map((r: any) => {
     const kitchenOrders = (orders ?? []).filter((o: any) => o.restaurant_id === r.id);
     const delivery = (deliveries ?? []).find((d: any) => d.restaurant_id === r.id);
@@ -95,6 +99,7 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
         delivered: line.delivered,
         status: line.status,
         shortageReason: line.shortageReason ?? undefined,
+        substitute: line.substitute,
         isEvent: line.isEvent,
       }));
 
@@ -124,58 +129,45 @@ interface SendResult {
   error?: any;
 }
 
-/**
- * Send the receiver-daily email to every active receiver. Throttled at
- * 600ms to stay under Resend's 2 req/sec limit.
- */
+export async function receiverContacts() {
+  const admin = createAdminClient();
+  const { data: setting, error: settingError } = await admin
+    .from("farm_settings").select("value").eq("key", "email_receiver").maybeSingle();
+  if (settingError) throw new Error("Receiver settings unavailable.");
+  const addresses = new Map<string,string>();
+  function add(email:string, name:string) {
+    const key = email.trim().toLowerCase();
+    if (key && !addresses.has(key)) addresses.set(key,name);
+  }
+  const raw = (setting?.value ?? "").trim();
+  if (raw) {
+    for (const address of raw.split(",")) add(address,"Receiver");
+  } else {
+    const {data: profiles, error} = await admin.from("profiles").select("id,full_name")
+      .eq("role","receiver").eq("is_active",true);
+    if (error || !profiles) throw new Error("Receiver profiles unavailable.");
+    // Resolve only the active receivers, including accounts beyond the first auth page.
+    for (const profile of profiles) {
+      const { data, error: lookupError } = await admin.auth.admin.getUserById(profile.id);
+      if (lookupError || !data?.user?.email) throw new Error("Receiver address unavailable.");
+      add(data.user.email,profile.full_name ?? "Receiver");
+    }
+  }
+  return Array.from(addresses, ([email,full_name])=>({email,full_name}));
+}
+
 export async function sendToReceivers(
   delivery_date: string,
   blocks: ReceiverBlock[],
+  scheduled = false,
 ): Promise<SendResult[]> {
-  const admin = createAdminClient();
-
-  // Settings override — if email_receiver is set in farm_settings, that's
-  // the canonical recipient list (comma-separated supported). Otherwise
-  // fall back to whatever email is on the active receiver profile(s).
-  const { data: overrideSetting } = await (admin as any)
-    .from("farm_settings")
-    .select("value")
-    .eq("key", "email_receiver")
-    .maybeSingle();
-  const overrideRaw = (overrideSetting?.value ?? "").trim();
-  const overrideEmails = overrideRaw
-    ? overrideRaw.split(",").map((s: string) => s.trim()).filter(Boolean)
-    : [];
-
-  let profiles: Array<{ id: string; full_name: string | null; email?: string }> = [];
-
-  if (overrideEmails.length > 0) {
-    // Synthetic profiles — one per override email so the loop below
-    // iterates over them like real receivers.
-    profiles = overrideEmails.map((email: string) => ({ id: email, full_name: "Receiver", email }));
-  } else {
-    const { data: receiverProfiles } = await (admin as any)
-      .from("profiles")
-      .select("id, full_name")
-      .eq("role", "receiver")
-      .eq("is_active", true);
-    profiles = (receiverProfiles ?? []) as Array<{ id: string; full_name: string | null }>;
-    if (profiles.length === 0) return [];
-  }
-
-  const { data: authUsers } = await admin.auth.admin.listUsers();
-  const emailMap = new Map<string, string>();
-  for (const u of authUsers?.users ?? []) {
-    if (u.email) emailMap.set(u.id, u.email);
-  }
-
+  const profiles = await receiverContacts();
   const results: SendResult[] = [];
 
   for (const recv of profiles) {
-    // Synthetic override-mode profiles already carry their own email;
-    // real profiles look up by id from the auth.users map.
-    const email = (recv as any).email ?? emailMap.get(recv.id);
-    if (!email) continue;
+    const email = recv.email;
+    // Two scheduled invocations can overlap. Manual sends may intentionally include updates.
+    const key = "receiving-"+delivery_date+"-"+createHash("sha256").update(email).digest("hex");
 
     try {
       const { data: sendData, error } = await safeResendSend({
@@ -187,8 +179,8 @@ export async function sendToReceivers(
           deliveryDate: formatDeliveryDate(delivery_date),
           restaurants: blocks,
         }) as React.ReactElement,
-      });
-      if (error) {
+      }, scheduled ? { idempotencyKey: key } : undefined);
+      if (error || !sendData?.id) {
         results.push({ receiver: email, status: "failed", error });
       } else {
         results.push({ receiver: email, status: "sent", id: sendData?.id });
@@ -200,4 +192,35 @@ export async function sendToReceivers(
   }
 
   return results;
+}
+
+/** All delivery notices use the same audit log. A failed attempt never counts as a successful send. */
+export async function sendReceiverNotice(
+  date: string, blocks: ReceiverBlock[], sentBy: string, fulfilled = 0, scheduled = false,
+) {
+  const unavailable = (error:string, status=503) => ({ok:false as const,error,status});
+  if (!process.env.RESEND_API_KEY) return unavailable("Email is unavailable. Check the delivery records before retrying.");
+  let results: SendResult[];
+  try {
+    results = await sendToReceivers(date,blocks,scheduled);
+  } catch {
+    return unavailable("Could not verify receiver addresses. No email was sent. Check settings and retry.");
+  }
+  if (!results.length) return unavailable("No receivers configured. Check receiver settings before retrying.",422);
+  const succeeded = results.filter(r=>r.status==="sent").length;
+  const failed = results.length - succeeded;
+  const counts = statusCountsFromBlocks(blocks);
+  let logged = false;
+  try {
+    const {error} = await createAdminClient().from("receiver_notify_log").insert({
+      delivery_date:date, sent_by:sentBy, recipients_count:results.length, succeeded_count:succeeded,
+      failed_count:failed, fulfilled_orders_count:fulfilled, ready_count:counts.ready,
+      short_count:counts.short, pending_count:counts.pending, extra_count:counts.extra,
+    });
+    logged = !error;
+  } catch { /* A provider success must never be reported as a failed send. */ }
+  if (!logged) console.error("[receiver-notify] Could not record notification counts for",date);
+  if (!succeeded) return unavailable("No receiver email was confirmed. Check delivery records and mail status before retrying.",502);
+  const warning = logged ? undefined : "Could not record this send. Check email history before resending.";
+  return {ok:true as const, results, succeeded, failed, warning};
 }

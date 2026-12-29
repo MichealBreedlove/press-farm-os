@@ -7,11 +7,11 @@ import { isAddedExtra } from "@/lib/delivery-write";
 
 // Run the real handlers against a private, in-memory store. There is no
 // Supabase connection, live delivery or notification client in this suite.
-const { from } = vi.hoisted(() => ({ from: vi.fn() }));
+const { from, access } = vi.hoisted(() => ({ from: vi.fn(), access: {role:"admin"} }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: () => ({}) }));
 vi.mock("@/lib/api-auth", () => ({
-  requireRole: () => ({ ok: true, role: "admin" }),
+  requireRole: () => ({ ok: true, role: access.role }),
   requireAdmin: () => ({ ok: true, role: "admin" }),
 }));
 
@@ -203,4 +203,14 @@ it("rejects stale and accepts current versions for an extra with the same line I
   expect(lines()).toHaveLength(1);
   expect((await undo(requestId)).ok).toBe(true);
   expect(lines()).toHaveLength(0);
+});
+
+it.each(["admin","harvester"])("prevents %s removing a regular line marked as bonus through extras", async role => {
+  await materializeDeliveryItems(store,date);
+  expect((await save([{...lines()[0],is_bonus:true,unit_price:0}])).ok).toBe(true);
+  access.role=role;
+  try {
+    expect((await remove(new Request("https://example.invalid/?lineId="+lines()[0].id),params)).status).toBe(403);
+    expect(lines()).toHaveLength(1);
+  } finally { access.role="admin"; }
 });

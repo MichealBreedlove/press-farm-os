@@ -19,7 +19,7 @@ function database(failure?: string) {
   const ranges: [string, number, number][] = [];
   const from = vi.fn((table: string) => {
     const q = {
-      select: () => q, in: () => q, eq: () => q, not: () => q, is: () => q,
+      select: () => q, in: () => q, eq: () => q, not: () => q, is: () => q, or: () => q,
       gte: () => q, lte: () => q, lt: () => q,
       single: () => ({ data: failure === "farms" ? null : { id: "farm" } }),
       maybeSingle: () => ({ data: null }),

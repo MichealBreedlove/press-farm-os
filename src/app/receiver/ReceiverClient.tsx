@@ -493,6 +493,7 @@ function LineRow({ line, disabled, saving, onToggle }: { line: Line; disabled: b
         {line.ordered > 0 && difference > 0 && <p className="text-sm font-semibold text-blue-700 mt-1">+{difference} {line.unit} extra above order</p>}
         {line.status === "short" && difference < 0 && <p className="text-sm font-semibold text-pf-master-orange mt-1">{Math.abs(difference)} {line.unit} short</p>}
         {saving && <p role="status" className="text-xs text-farm-muted">Saving verification…</p>}
+        {line.substitute && <p className="text-sm font-semibold break-words text-farm-dark">Substitute: {line.substitute}</p>}
         {line.shortageReason && (
           <p className="text-xs text-pf-master-orange mt-0.5 italic">Reason: {line.shortageReason}</p>
         )}

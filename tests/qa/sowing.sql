@@ -9,6 +9,7 @@ do $$ begin
   if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated; end if;
   if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role; end if;
 end $$;
+\ir demand-units.sql
 create table profiles(id uuid primary key, role text, is_active boolean);
 create table items(id uuid primary key, farm_id uuid, name text, category text, unit_type text,
   seasonal_months integer[], standard_tasks jsonb, is_archived boolean,
@@ -30,6 +31,8 @@ create table farm_tasks(id uuid primary key default gen_random_uuid(), farm_id u
   microgreen_crop_id uuid, assignee_ids uuid[], assigned_to uuid);
 grant all on all tables in schema public to service_role;
 \ir ../../supabase/migrations/127_sowing_approval.sql
+\ir ../../supabase/migrations/130_task_due_kind.sql
+\ir ../../supabase/migrations/132_sowing_task_windows.sql
 set local role service_role;
 do $$
 declare
@@ -71,6 +74,12 @@ begin
   insert into farm_tasks(farm_id,item_id,title,type,source,status,due_date)
     values(farm_id,item_id,'Another sowing','sow','manual','open',day0);
   if approve_sowing_plan_v1(plan) then raise exception 'Concurrent sow task was ignored'; end if;
+  -- Same job and deadline as the reviewed state, changed from one day to a week.
+  update farm_tasks set due_date=day0+3,due_kind='week' where title='Another sowing';
+  if approve_sowing_plan_v1(jsonb_set(plan,'{snapshot,fieldTasks}',
+     (select jsonb_agg(jsonb_build_object('id',id,'due_date',due_date)) from farm_tasks))) then
+    raise exception 'Week overlapping the scheduled sowing was ignored';
+  end if;
   delete from farm_tasks where title='Another sowing';
   update items set recurring_sow_active=true, recurring_sow_interval_days=7;
   if approve_sowing_plan_v1(plan) then raise exception 'Recurring schedule changed during review'; end if;
@@ -95,6 +104,14 @@ begin
   plan := plan || jsonb_build_object('trays',true,'snapshot',snapshot,'plantings','[]'::jsonb,'tasks',jsonb_build_array(job));
   if approve_sowing_plan_v1(plan) then raise exception 'Farm hand assigned tray work'; end if;
   plan := plan || jsonb_build_object('person',owner_id);
+  insert into farm_tasks(farm_id,microgreen_crop_id,title,type,source,status,due_date,due_kind)
+    values(farm_id,recipe_id,'Monthly trays','sow','manual','open',(date_trunc('month',day0)+interval '1 month - 1 day')::date,'month');
+  if approve_sowing_plan_v1(jsonb_set(plan,'{snapshot,trayTasks}',
+      (select jsonb_agg(jsonb_build_object('id',id,'due_date',due_date,'microgreen_crop_id',microgreen_crop_id))
+       from farm_tasks where title='Monthly trays'))) then
+    raise exception 'Month overlapping the scheduled tray task was ignored';
+  end if;
+  delete from farm_tasks where title='Monthly trays';
   if approve_sowing_plan_v1(plan) is not true then raise exception 'Valid owner task failed'; end if;
   if approve_sowing_plan_v1(plan) then raise exception 'Duplicate tray work'; end if;
   if (select count(*) from farm_tasks where assigned_to=owner_id and microgreen_crop_id=recipe_id) <> 1

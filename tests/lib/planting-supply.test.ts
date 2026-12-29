@@ -214,3 +214,9 @@ describe("what the kitchens have been ordering", () => {
     expect(isShortWeek(0, 0)).toBe(false);
   });
 });
+
+it("only uses explicit Corn Field lengths and counts each numbered lane once",()=>{
+  const p=row({location_quadrant:3,location_rows:"Corn Field 1–3, 2"});
+  expect(plantingRowFeet(p,LAYOUT)).toBe(15);
+  expect(plantingRowFeet({...p,bed_feet:null},LAYOUT)).toBeNull();
+});

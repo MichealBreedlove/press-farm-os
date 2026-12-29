@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { DemandGrid } from "@/components/admin/microgreens/DemandGrid";
+import { MenuVisibility } from "@/app/admin/items/MenuVisibility";
 import { AddExtraRow } from "@/app/admin/orders/[date]/AddExtraRow";
 import { ExtrasList } from "@/app/admin/orders/[date]/ExtrasList";
 import { useRouter as fixtureRouter } from "./harvest-stubs";
@@ -15,10 +17,15 @@ const item = {
 };
 
 const extrasMode = new URLSearchParams(location.search).has("extras");
-if (extrasMode) fixtureRouter().refresh = () => {};
+const catalog = new URLSearchParams(location.search).has("catalog");
+if (extrasMode || catalog) fixtureRouter().refresh = () => {};
 
 function Sample() {
   const [line, setLine] = useState(item);
+  if (catalog) return <main>
+    <MenuVisibility item={{id:"shoots",name:"Pea shoots"}} />
+    <DemandGrid crops={[{id:"pea",name:"Pea shoots"}]} restaurants={[{id:"press",name:"PRESS"}]} demand={[]} />
+  </main>;
   if (extrasMode) return <main>
     <ExtrasList orderId="kitchen" extras={[
       { id: "extra1", itemName: "Basil", quantity: 1, unit: "BU", version, locked: false },

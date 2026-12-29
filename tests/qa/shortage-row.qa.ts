@@ -81,3 +81,36 @@ test("manager can retry an extra without doubling it and cannot remove a packed 
   expect(tokens[0]).toBeTruthy();
   expect(tokens[0]).toEqual(tokens[1]);
 });
+
+test("catalog controls expose failed changes and retry only unsaved quantities", async ({page})=>{
+  const writes:string[]=[];
+  await page.route("**/api/**",async route=>{
+    const req=route.request();
+    const data=req.postDataJSON();
+    if (req.url().endsWith("/items/shoots")) {
+      expect(data).toEqual({is_event_item:true});
+      return route.fulfill({status:500,json:{error:"unavailable"}});
+    }
+    writes.push(req.method()+" "+data.target_unit);
+    if (writes.length===2) return route.fulfill({status:503,json:{error:"unavailable"}});
+    return route.fulfill({status:201,json:{demand:{...data,id:"confirmed-"+data.target_unit}}});
+  });
+  await page.goto("/tests/qa/shortage-row.html?catalog");
+  const flag=page.getByRole("button",{name:"Event for Pea shoots"});
+  await flag.click();
+  await expect(page.getByText(/Could not confirm the change/)).toBeVisible();
+  await expect(flag).toHaveAttribute("aria-pressed","false");
+  await page.getByRole("button",{name:/Pea shoots · PRESS Mon/}).click();
+  await page.getByLabel("LG",{exact:true}).fill("2");
+  await page.getByLabel("SM",{exact:true}).fill("-2");
+  const save=page.getByRole("button",{name:"Save",exact:true});
+  await save.click();
+  await expect(page.getByText(/nonnegative/)).toBeVisible();
+  expect(writes).toEqual([]);
+  await page.getByLabel("SM",{exact:true}).fill("1");
+  await save.click();
+  await expect(page.getByText(/Saved LG. Could not confirm SM/)).toBeVisible();
+  await save.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(writes).toEqual(["POST lg","POST sm","POST sm"]);
+});

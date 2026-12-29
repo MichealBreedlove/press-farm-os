@@ -1,6 +1,6 @@
 import { previewOnly } from "@/lib/operations/preview";
 import { sheetRevision } from "@/lib/field/revision";
-import { buildHandoffs } from "@/lib/field/handoffs";
+import { buildHandoffs, extraDestinations } from "@/lib/field/handoffs";
 import { createClient } from "@/lib/supabase/server";
 import { formatDeliveryDate, formatTimePacific, cn } from "@/lib/utils";
 import { laneStyle } from "@/lib/lanes";
@@ -61,7 +61,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         chef:profiles!orders_chef_id_fkey(id, full_name),
         edited_by:profiles!orders_last_edited_by_fkey(id, full_name),
         order_items(
-          id, updated_at, received_at, ${preview ? "" : "field_version, pick_credit, packed_at, dropped_at,"}
+          id, updated_at, received_at, field_version, pick_credit, packed_at, dropped_at,
           quantity_requested, quantity_fulfilled, is_shorted, shortage_reason, unit_type, size_label, color_key, variety_key, menu_section, picked_at, notes,
           replacement_item_id, replacement_label, replacement_quantity, replacement_unit,
           availability_item:availability_items(
@@ -84,7 +84,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
       .select(`
         id, restaurant_id, delivery_date, status, closed_at, closed_by_name,
         delivery_items (
-          received_at, ${preview ? "" : "field_version, packed_at, dropped_at,"}
+          received_at, field_version, packed_at, dropped_at,
           id, item_id, quantity, unit, unit_price, is_bonus,
           items ( id, name, unit_type, category )
         )
@@ -113,7 +113,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
       <Link href="/admin/orders" className="block py-4 underline">Return to orders</Link>
     </main>
   );
-  const locked = new Set(deliveriesRaw.filter((d:any) => d.closed_at || d.status === "finalized" || d.status === "closed").map((d:any) => d.restaurant_id));
+  const locked = new Set<string>(deliveriesRaw.filter((d:any) => d.closed_at || d.status === "finalized" || d.status === "closed").map((d:any) => d.restaurant_id));
   const orders: any[] = ordersRaw.map((o:any) => ({ ...o, locked:locked.has(o.restaurant?.id) }));
   const revision = sheetRevision(ordersRaw,deliveriesRaw);
   const handoffs = buildHandoffs(orders,deliveriesRaw);
@@ -128,12 +128,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
   }
 
   // Extras go to one kitchen delivery, never to every order for that kitchen.
-  const extraOrders:Record<string,string> = {};
-  for (const order of orders) {
-    const kitchen = order.restaurant?.id;
-    if (!kitchen || order.locked || !["submitted","in_progress"].includes(order.status)) continue;
-    if (!extraOrders[kitchen] || order.id < extraOrders[kitchen]) extraOrders[kitchen] = order.id;
-  }
+  const extraOrders = extraDestinations(orders, locked);
 
   // ── Combined harvest grid + pick progress ──
   // Roll up every order_item across every restaurant into (item, container)

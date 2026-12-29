@@ -275,7 +275,7 @@ test("manager sends an extra to the chosen kitchen only and removes it at the sa
     if (req.method() !== "POST") return route.fallback();
     const body = req.postDataJSON();
     posts.push(body);
-    const line = {id:body.request_id, itemName:"Basil", quantity:body.quantity, unit:body.unit, version:chefVersion};
+    const line = {id:"50464558-abcd-8123-a456-789abcdef012", itemName:"Basil", quantity:body.quantity, unit:body.unit, version:chefVersion};
     if (!state.extras!.some(x=>x.id===line.id)) state.extras!.push(line);
     if (posts.length === 1) return route.abort("connectionfailed");
     return route.fulfill({json:{line}});
@@ -285,23 +285,34 @@ test("manager sends an extra to the chosen kitchen only and removes it at the sa
   await kitchen.selectOption({label:"PRESS"});
   await kitchen.selectOption({label:"Understudy"});
   await page.getByRole("button",{name:/^Basil/}).click();
-  await page.getByRole("button",{name:"LB",exact:true}).click();
+  await page.getByRole("button",{name:"LBS",exact:true}).click();
   await page.getByLabel("Qty").fill("2.5");
   const submit = page.getByRole("button",{name:"Add to Delivery"});
   await submit.click();
   await expect(page.getByText(/Could not confirm this extra/)).toBeVisible();
   await submit.click();
-  await expect(page.getByText("Added 2.5 LB of Basil for Understudy")).toBeVisible();
+  await expect(page.getByText("Added 2.5 LBS of Basil for Understudy")).toBeVisible();
   await page.getByRole("article").filter({hasText:"Basil"}).getByRole("button",{name:/^More for/}).click();
   const extra = page.getByRole("group",{name:"Understudy extra"});
   await expect(extra).toHaveCount(1);
   await expect(page.getByRole("group",{name:"PRESS extra"})).toHaveCount(0);
   expect(posts).toHaveLength(2);
-  expect(posts[0]).toMatchObject({item_id:"00000000-0000-4000-8000-000000000050",quantity:2.5,unit:"lb"});
+  expect(posts[0]).toMatchObject({item_id:"00000000-0000-4000-8000-000000000050",quantity:2.5,unit:"lbs"});
   expect(posts[1]).toEqual(posts[0]);
   await extra.getByRole("button",{name:"Remove Basil"}).click();
   await expect(extra).toHaveCount(0);
-  expect(deletes).toEqual([url+"?lineId="+posts[0].request_id+"&version="+chefVersion]);
+  expect(deletes).toEqual([url+"?lineId=50464558-abcd-8123-a456-789abcdef012&version="+chefVersion]);
   expect(requests).toEqual([]);
   expect(rejected).toEqual([]);
+});
+
+test("one signed kitchen stays locked and named while the other kitchen finishes picking",async ({page})=>{
+  await page.setViewportSize({width:320,height:800});
+  await page.goto(fixture+"?admin&signed");
+  await expect(page.getByText(/Signed by Casey/)).toHaveCount(1);
+  await expect(press(page)).toHaveCount(0);
+  await page.getByRole("button",{name:"To do",exact:true}).click();
+  await other(page).click();
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await expect(page.getByText(/Signed by Casey/)).toBeVisible();
 });
