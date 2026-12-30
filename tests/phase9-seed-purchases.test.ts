@@ -7,6 +7,7 @@ const plant:PlantingRow={
   id:"a",crop_name:"Mustard",variety:" Red Frills ",category:"leaf",item_id:"m",status:"planned",planting_stock:"seeds",
   sow_date:"2027-01-03",transplant_date:null,harvest_start:null,harvest_end:null,termination_date:null,
   days_to_maturity:null,quantity:6,quantity_unit:"row_ft",location:null,notes:null,
+  location_place:"farm",location_quadrant:1,location_rows:"2",
 };
 const lines=seedOrderList([plant,{...plant,id:"b",quantity:14,sow_date:"2027-01-13"}],
   new Map([["m",{name:"Mustard",seeds_per_cell:null,seeds_per_row_ft:10}]]),

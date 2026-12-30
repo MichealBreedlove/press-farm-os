@@ -19,7 +19,7 @@ async function loadZones():Promise<Zone[]|null|undefined>{
       .eq("farm_id",farm.data.id).eq("key",zoneKey).maybeSingle();
     if(result.error)return;
     if(!result.data)return null;
-    return zones(JSON.parse(result.data.value))??undefined;
+    return zones(JSON.parse(result.data.value??"null"))??undefined;
   }catch{return;}
 }
 

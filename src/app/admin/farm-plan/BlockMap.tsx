@@ -34,7 +34,7 @@ function BlockDetails({plan}:{plan:MappedPlan}) {
       </div>
       <div className="min-w-0 space-y-3">
         <label className="block font-semibold">Trial block
-          <select value={selected} className={control} onChange={e=>setSelected(Number(e.target.value))}>
+          <select aria-label="Trial block" value={selected} className={control} onChange={e=>setSelected(Number(e.target.value))}>
             {plan.blocks.map((b,i)=><option key={b.id} value={i}>{b.id} · {b.rows} rows{notes[b.id]?.trim()?" · noted":""}</option>)}
           </select></label>
         <p className="rounded-xl bg-farm-green-light p-3"><b>{active.id} · {fmt(active.rows*active.length)} row ft</b>

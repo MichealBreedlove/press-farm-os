@@ -112,7 +112,7 @@ for(const width of [320,1280]) {
     await page.getByLabel("Ground row").selectOption("3-corn-1");
     await expect(page.getByText("Test depth")).toHaveCount(0);
     const map=page.getByRole("region",{name:"Trial block map"});
-    await map.getByLabel("Trial block",{exact:true}).selectOption("1");
+    await map.getByRole("combobox",{name:"Trial block",exact:true}).selectOption("1");
     await map.getByLabel("Trial crop or note").fill("Basil");
     expect(decodeURIComponent(await map.getByRole("link",{name:"Download block plan"}).getAttribute("href")??"")).toContain("Basil");
     await check();
