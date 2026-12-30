@@ -1,6 +1,6 @@
 "use client";
 
-import type { ExecutiveData } from "./page";
+import type { ExecutiveData } from "./View";
 
 // ── Formatting ──────────────────────────────────────
 function fmt(n: number) {

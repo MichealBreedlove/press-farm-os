@@ -77,11 +77,11 @@ export default async function YoYReportPage() {
 
   return (
     <main className="pb-24">
-      <header className="page-header">
+      <header className="mx-auto max-w-5xl px-4 pt-3 text-farm-dark">
         <div className="flex items-center gap-3">
           <div className="flex-1">
-            <h1 className="page-title">Year over Year</h1>
-            <p className="text-xs text-white/60">{prevYear} vs {currYear}</p>
+            <h2 className="font-display text-xl">Year over Year</h2>
+            <p className="text-xs text-stone-600">{prevYear} vs {currYear}</p>
           </div>
           <div className="ml-auto"><PrintButton /></div>
         </div>

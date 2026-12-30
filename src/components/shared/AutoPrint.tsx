@@ -25,7 +25,7 @@ export function AutoPrint() {
 
   if (!fromMeeting) return null;
   return (
-    <Link href="/admin/meeting" className="print-hide mx-4 inline-flex min-h-[44px] items-center text-sm font-medium text-farm-green">
+    <Link href="/admin/reports?section=meeting" className="print-hide mx-4 inline-flex min-h-[44px] items-center text-sm font-medium text-farm-green">
       ← Meeting documents
     </Link>
   );

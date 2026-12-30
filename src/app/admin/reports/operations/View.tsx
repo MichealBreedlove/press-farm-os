@@ -72,7 +72,7 @@ export default async function FieldReportPage({ searchParams }: Props) {
   const date = (iso: string) => new Date(iso + "T12:00:00Z")
     .toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
   return <main id="main" className="pb-24 text-sm text-stone-900 [overflow-wrap:anywhere]">
-    <header className="page-header"><h1 className="page-title">Operations report</h1></header>
+    <h2 className="sr-only print:not-sr-only">Operations report</h2>
     <div className="mx-auto max-w-3xl space-y-4 px-3 pt-4 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <div>

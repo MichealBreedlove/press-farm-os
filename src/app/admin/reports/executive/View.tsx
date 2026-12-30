@@ -379,10 +379,10 @@ export default async function AdminExecutiveReportsPage() {
 
   return (
     <main className="pb-24 bg-farm-cream min-h-screen print:min-h-0 print:pb-0">
-      <header className="page-header no-wordmark print-hide">
-        <div className="flex items-center justify-between">
+      <header className="mx-auto max-w-5xl px-4 pt-3 text-farm-dark print-hide">
+        <div className="flex flex-wrap items-center justify-between">
           <div className="flex items-center gap-2">
-            <h1 className="page-title">Executive Summary</h1>
+            <h2 className="font-display text-xl">Executive Summary</h2>
           </div>
           <PrintButton label="Download PDF" />
         </div>
