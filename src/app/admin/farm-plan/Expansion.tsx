@@ -18,7 +18,7 @@ export default function Expansion({value,setValue,crop,setCrop,unit,setUnit,rate
   return <>
     <section className={card}>
       <h2 className="font-display text-xl">From half an acre to five</h2>
-      <p>Compare two layouts with the same crop and spacing. These are editable trial inputs. They never change the field map or create jobs.</p>
+      <p>Compare two area estimates with the same crop and spacing. Below, the block map and season budget account for parcel shape, lanes and end clearances. These are editable trial inputs. They never change the field map or create jobs.</p>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {fields.map(([key,label])=><label key={key} className="flex min-w-0 flex-col justify-between">{label}
           <input type="number" inputMode="decimal" step="any" min="0" className={control} value={Number.isFinite(value[key])?value[key]:""}
@@ -49,6 +49,6 @@ export default function Expansion({value,setValue,crop,setCrop,unit,setUnit,rate
         </article>)}
         <p className="sm:col-span-2">This area estimate rounds down to full rows. Check the actual shape, water, crop rotation, market demand and growing season before committing. Labor scales with planted feet.</p>
       </section>}
-    {result && <BlockMap scenario={value}/>}
+    <BlockMap validScenario={!!result} scenario={{...value,rate:selected?.rate??value.rate}} unit={pack} crop={selected?.name??"Trial yield"}/>
   </>;
 }

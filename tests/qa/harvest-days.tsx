@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import "@/app/globals.css";
 import "@/app/pressfarm-tokens.css";
+import { crewTask } from "../crew-day-fixture";
 import { HarvestClient } from "@/app/harvest/HarvestClient";
 import { aggregateHarvest, crewSubstitutions } from "@/lib/harvest";
 
@@ -46,6 +47,7 @@ createRoot(document.getElementById("root")!).render(
     restaurants={sheet.restaurantsInPlay.map(r => ({...r, orderId:"sample-" + r.id}))}
     categories={sheet.categories} substitutions={crewSubstitutions(orders,date)} preview={mixed || replaced}
     itemCount={sheet.itemCount} containers={sheet.containers} extrasByRestaurant={{}} catalog={[]}
-    todayTasks={[]} upcomingTasks={[]} doneTasks={[]} meId="crew"
+    todayTasks={sample==="crew" ? [crewTask("row",{due_date:today})] : []} upcomingTasks={[]}
+    doneTasks={sample==="crew" ? [crewTask("micro",{title:"Microgreens",is_microgreen:true,completed_at:today+"T16:00:00Z"})] : []} meId="crew"
   />,
 );

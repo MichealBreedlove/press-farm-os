@@ -1,5 +1,6 @@
 "use client";
 
+import SeasonCosts from "./SeasonCosts";
 import { useMemo,useState } from "react";
 import { blockPlan,blocksCsv,trialDimensions,type Dimensions,type MappedPlan } from "@/lib/farm-plan/blocks";
 import { fmt } from "@/lib/farm-plan/answers";
@@ -50,12 +51,12 @@ function BlockDetails({plan}:{plan:MappedPlan}) {
   </>;
 }
 
-export default function BlockMap({scenario}:{scenario:Scenario}) {
+export default function BlockMap({scenario,unit,crop,validScenario=true}:{scenario:Scenario;unit:string;crop:string;validScenario?:boolean}) {
   const [dimensions,setDimensions]=useState(trialDimensions);
   const {plan,error}=useMemo(()=>blockPlan(scenario,dimensions),[scenario,dimensions]);
   const fields:[keyof Dimensions,string][]=[["width","Parcel width (ft)"],["headland","Clearance at each end (ft)"],
     ["lane","Lane between blocks (ft)"],["group","Rows per block"]];
-  return <section className={card} aria-label="Trial block map">
+  return <><section className={card} aria-label="Trial block map">
     <h2 className="font-display text-xl">Trial block map</h2>
     <p>Lay out a rectangular parcel using the proposed acreage, row length and bed spacing above. Depth follows from the width. The usable percentage caps the total rows. This sketch never changes the measured field.</p>
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{fields.map(([key,title])=>
@@ -65,7 +66,10 @@ export default function BlockMap({scenario}:{scenario:Scenario}) {
           onChange={e=>setDimensions({...dimensions,[key]:e.target.valueAsNumber})}/>
       </label>)}</div>
     {plan?<BlockDetails key={JSON.stringify([scenario.acres,scenario.usable,scenario.length,scenario.pitch,dimensions])} plan={plan}/>:
-      <p className="font-semibold text-amber-950" role="alert">{error}</p>}
+      validScenario ? <p className="font-semibold text-amber-950" role="alert">{error}</p> :
+      <p>Correct the acreage and row inputs above to update the map.</p>}
     <button type="button" className="min-h-11 font-semibold text-farm-green-dark underline" onClick={()=>setDimensions(trialDimensions)}>Reset block spacing</button>
-  </section>;
+  </section>
+    <SeasonCosts layoutReady={validScenario && !!plan} scenario={scenario} dimensions={dimensions} unit={unit} crop={crop}/>
+  </>;
 }

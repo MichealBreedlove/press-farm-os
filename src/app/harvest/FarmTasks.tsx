@@ -4,9 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CrewToday, CropUnit } from "@/components/shared/CrewToday";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Check, MapPin, RotateCcw, X } from "lucide-react";
+import { CrewFinish } from "../farm-tasks/CrewFinish";
+import { crewRequest } from "@/lib/tasks/crew-mobile";
+import { MapPin, RotateCcw, X } from "lucide-react";
 import { cn, todayPacific } from "@/lib/utils";
-import { groupWorkday, needsEarlyConfirmation, taskActionOutcome } from "@/lib/tasks/workday";
+import { groupWorkday, taskActionOutcome } from "@/lib/tasks/workday";
 import { addDaysISO } from "@/lib/utils";
 import { TASK_TYPE_ICONS } from "@/lib/tasks/constants";
 import { localizeTaskDescription, localizeTaskTitle } from "@/lib/tasks/localize";
@@ -67,17 +69,17 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [router]);
 
-  async function act(id: string, action: "complete" | "reopen") {
-    if (saving.current || preview) return;
+  async function act(id: string, action: "complete" | "reopen",note?:string) {
+    if (saving.current || preview) return false;
     saving.current = true;
     setBusyId(id);
     setError(false);
     setNotice(null);
     try {
-      const res = await fetch(`/api/tasks/${id}/${action}`, { method: "POST" });
+      const res = await fetch(`/api/tasks/${id}/${action}`, crewRequest(action,note));
       const body = res.ok ? await res.json().catch(() => null) : null;
       const outcome = taskActionOutcome(action, res.status, body?.task?.status);
-      if (outcome === "error") throw new Error();
+      if (outcome === "error" || (note && outcome==="saved" && (body?.task?.id!==id || body?.task?.completion_notes!==note))) throw new Error();
       if (outcome === "saved") {
         setChanges((previous) => {
           const sameList = previous?.list === list ? previous : null;
@@ -90,8 +92,11 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
         setNotice(action === "complete" ? "saved" : "reopened");
       } else setNotice("refresh");
       router.refresh();
+      return outcome==="saved";
     } catch {
-      setError(true);
+      // CrewFinish reports completion failures beside the affected task.
+      if (action === "reopen") setError(true);
+      return false;
     } finally {
       saving.current = false;
       setBusyId(null);
@@ -114,11 +119,11 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
   const dateHeading = (d: string) =>
     d === tomorrow ? `${t.taskTomorrow} · ${formatHarvestDate(d, lang)}` : formatHarvestDate(d, lang);
 
-  const cardProps = { lang, today, busyId:preview ? "preview" : busyId, onPhoto: setLightbox };
+  const cardProps = { lang, today, meId, preview, busyId:preview ? "preview" : busyId, onPhoto: setLightbox };
 
   return (
     <div className="space-y-7">
-      <CrewToday rows={[...openToday,...openUpcoming]} today={today} me={meId} lang={lang} />
+      <CrewToday browse rows={[...openToday,...openUpcoming]} today={today} me={meId} lang={lang} />
       <div className="grid grid-cols-2 gap-2" role="group" aria-label={t.taskShowing}>
         {(["mine", "all"] as const).map((key) => (
           <button
@@ -181,7 +186,7 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
                 <h3 className="text-sm font-bold text-farm-dark mb-2">{group.label} · {group.items.length}</h3>
                 <ul className="space-y-3">
                   {group.items.map((task) => (
-                    <TaskCard key={task.id} task={task} {...cardProps} onAction={() => act(task.id, "complete")} />
+                    <TaskCard key={task.id} task={task} {...cardProps} onAction={note => act(task.id, "complete",note)} />
                   ))}
                 </ul>
               </div>
@@ -204,7 +209,7 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
                 <h3 className={cn("text-sm font-semibold text-farm-dark mb-2", !windowLabel(g.due) && "capitalize")}>{windowLabel(g.due, lang) ?? dateHeading(g.due.due_date)}</h3>
                 <ul className="space-y-3">
                   {g.tasks.map((task) => (
-                    <TaskCard key={task.id} task={task} {...cardProps} onAction={() => act(task.id, "complete")} />
+                    <TaskCard key={task.id} task={task} {...cardProps} onAction={note => act(task.id, "complete",note)} />
                   ))}
                 </ul>
               </div>
@@ -257,6 +262,8 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
 function TaskCard({
   task,
   lang,
+  meId,
+  preview,
   today,
   busyId,
   variant = "open",
@@ -264,11 +271,13 @@ function TaskCard({
   onPhoto,
 }: {
   task: FarmHandTask;
+  meId: string;
+  preview: boolean;
   lang: HarvestLang;
   today: string;
   busyId: string | null;
   variant?: "open" | "done";
-  onAction: () => void;
+  onAction: (note?:string) => Promise<boolean>;
   onPhoto: (url: string) => void;
 }) {
   const t = HARVEST_STRINGS[lang];
@@ -278,7 +287,6 @@ function TaskCard({
   const overdue = !isDone && task.due_date < today;
   const busy = busyId === task.id;
   const disabled = busyId !== null;
-  const [confirmEarly, setConfirmEarly] = useState(false);
   const place = formatLocation(task, lang);
   const photos = task.crop?.photo && !task.photo_urls.includes(task.crop.photo)
     ? [...task.photo_urls, task.crop.photo] : task.photo_urls;
@@ -352,31 +360,18 @@ function TaskCard({
             {task.completed_at ? formatHarvestDate(todayPacific(new Date(task.completed_at)), lang) : ""}
             {task.completed_by_name ? ` · ${t.taskDoneBy} ${task.completed_by_name}` : ""}
           </p>
-          <button
+          {!preview && !task.is_microgreen && <button
             type="button"
-            onClick={onAction}
+            onClick={()=>void onAction()}
             disabled={disabled}
             className="flex-shrink-0 min-h-[44px] px-3 rounded-lg text-sm font-medium text-farm-dark border border-farm-dark/15 bg-white hover:bg-farm-cream/60 disabled:opacity-50 inline-flex items-center gap-1.5"
           >
             <RotateCcw className="w-4 h-4" aria-hidden="true" /> {busy ? t.taskSaving : t.taskUndo}
-          </button>
+          </button>}
         </div>
-      ) : confirmEarly ? (
-        <div className="mt-3 rounded-xl border border-farm-dark/15 bg-farm-cream p-3 space-y-2">
-          <p className="text-sm font-medium">{t.taskEarlyQuestion}</p>
-          <button type="button" disabled={disabled} onClick={() => { setConfirmEarly(false); onAction(); }} className="w-full min-h-[48px] rounded-xl bg-farm-green text-white font-semibold disabled:opacity-50">{t.taskConfirmEarly}</button>
-          <button type="button" onClick={() => setConfirmEarly(false)} className="w-full min-h-[44px] rounded-xl border border-farm-dark/20 bg-white font-semibold">{t.cancel}</button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => needsEarlyConfirmation("complete", dueStart(task), today) ? setConfirmEarly(true) : onAction()}
-          disabled={disabled}
-          aria-label={`${t.taskDoneAria}: ${title}`}
-          className="mt-3 w-full min-h-[48px] rounded-xl bg-farm-green text-white text-base font-semibold hover:bg-farm-green/90 disabled:opacity-50 inline-flex items-center justify-center gap-2"
-        >
-          <Check className="w-5 h-5" aria-hidden="true" /> {busy ? t.taskSaving : t.taskMarkDone}
-        </button>
+      ) : !preview && !task.is_microgreen && (
+        <CrewFinish key={meId+":"+task.id} actor={meId} taskId={task.id} lang={lang} title={title}
+          startsOn={dueStart(task)} today={today} busy={busy} disabled={disabled} onFinish={onAction}/>
       )}
     </li>
   );

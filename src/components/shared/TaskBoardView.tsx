@@ -28,7 +28,9 @@ export function TaskBoardView({
   whoHasWhat = false,
   canComplete: finishOnly = false,
   manageBase,
+  crew,
 }: {
+  crew?: {actor:string;preview:boolean};
   board: TaskBoard;
   today: string;
   bilingual?: boolean;
@@ -96,7 +98,7 @@ export function TaskBoardView({
             ].filter((group) => group.rows.length > 0).map((group) => (
               <div key={group.title}>
                 <h3 className="text-sm font-bold text-farm-dark mb-2">{group.title} · {group.rows.length}{bilingual && <span lang="es" className="block font-normal text-farm-muted">{group.es}</span>}</h3>
-                <ul className="space-y-3">{group.rows.map((t) => <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} manageBase={manageBase} />)}</ul>
+                <ul className="space-y-3">{group.rows.map((t) => <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} manageBase={manageBase} crew={crew} />)}</ul>
               </div>
             ))}
           </div>
@@ -114,7 +116,7 @@ export function TaskBoardView({
                 <h3 className="text-sm font-semibold text-farm-dark mb-2">{windowLabel(g.due) ?? formatDeliveryDate(g.due.due_date)}{bilingual && windowLabel(g.due) && <span lang="es" className="block font-normal text-farm-muted">{windowLabel(g.due, "es")}</span>}</h3>
                 <ul className="space-y-3">
                   {g.tasks.map((t) => (
-                    <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} manageBase={manageBase} />
+                    <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} manageBase={manageBase} crew={crew} />
                   ))}
                 </ul>
               </div>
@@ -130,7 +132,7 @@ export function TaskBoardView({
         ) : (
           <ul className="space-y-2">
             {board.done.map((t) => (
-              <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} manageBase={manageBase} done />
+              <TaskRow key={t.id} task={t} today={today} bilingual={bilingual} canComplete={canComplete} manageBase={manageBase} crew={crew} done />
             ))}
           </ul>
         )}
@@ -155,7 +157,9 @@ function TaskRow({
   canComplete,
   manageBase,
   done = false,
+  crew,
 }: {
+  crew?: {actor:string;preview:boolean};
   task: BoardTask;
   today: string;
   bilingual: boolean;
@@ -254,7 +258,8 @@ function TaskRow({
               ))}
             </ul>
           )}
-          {canComplete && <TaskActionButton taskId={task.id} action={done ? "reopen" : "complete"} startsOn={dueStart(task)} today={today} bilingual={bilingual} />}
+          {canComplete && !crew?.preview && (!crew || !task.is_microgreen) && <TaskActionButton key={crew?.actor}
+            crew={crew ? {actor:crew.actor,title:en.title} : undefined} taskId={task.id} action={done ? "reopen" : "complete"} startsOn={dueStart(task)} today={today} bilingual={bilingual} />}
           {manageBase && <TaskManageButtons taskId={task.id} title={en.title} editHref={`${manageBase}/${task.id}/edit`} canDelete={!done} bilingual={bilingual} />}
         </div>
       </div>

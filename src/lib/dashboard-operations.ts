@@ -6,6 +6,7 @@ import type { TaskPerson } from "@/lib/tasks/people";
 import type { TaskLocation } from "@/lib/tasks/location";
 
 export interface DashboardTask extends TaskLocation {
+  type?: string;
   id: string;
   title: string;
   status: string;

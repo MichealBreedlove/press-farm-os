@@ -32,6 +32,23 @@ async function selected(page:Page,date:string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
 
+test("checking Harvest preserves an unsent task note and keeps microgreens read-only", async ({page}) => {
+  const writes = await isolate(page,"en");
+  await page.goto("/harvest?sample=crew");
+  const micro = page.locator("#crew-task-micro");
+  await expect(micro).toBeVisible();
+  await expect(micro.getByRole("button",{name:"Undo"})).toHaveCount(0);
+  await page.getByRole("button",{name:"Field note"}).click();
+  const note = page.getByRole("textbox",{name:"Observation"});
+  await note.fill("Check row 8");
+  await page.getByRole("tab",{name:"Harvest"}).click();
+  await expect(note).toHaveCount(0);
+  await page.getByRole("tab",{name:"Tasks"}).click();
+  await expect(note).toHaveValue("Check row 8");
+  expect(await page.evaluate(()=>localStorage.getItem("pressfarm:task-note:1:crew:row"))).toBeNull();
+  expect(writes).toEqual([]);
+});
+
 for (const lang of ["en","es"] as const) {
   const es = lang === "es";
   const empty = es ? /^No hay pedidos para el .*21.*dic/i : /^No orders for .*Dec 21/i;

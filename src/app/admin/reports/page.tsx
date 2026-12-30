@@ -131,6 +131,16 @@ export default async function AdminReportsPage() {
       />
 
       <ReportTabs active="overview" />
+      <div className="mx-auto grid max-w-5xl gap-3 px-4 pt-3 sm:grid-cols-2 print:hidden">
+        <Link prefetch={false} href="/admin/reports/performance" className="block rounded-xl border bg-white p-4">
+          <strong className="text-farm-green-dark">Farm performance →</strong>
+          <span className="block text-sm">Measured harvests, work deadlines and stock waste.</span>
+        </Link>
+        <Link prefetch={false} href="/admin/forecast-review" className="block rounded-xl border bg-white p-4">
+          <strong className="text-farm-green-dark">Forecast review →</strong>
+          <span className="block text-sm">Field yields and demand by kitchen.</span>
+        </Link>
+      </div>
       <div className="mx-auto max-w-5xl px-4 py-3 print:hidden">
         <Link prefetch={false} href="/admin/reports/weekly" className="block rounded-xl bg-farm-green-dark px-4 py-3 text-white">
           <strong>Weekly management report →</strong>
