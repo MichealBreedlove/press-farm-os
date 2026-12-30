@@ -17,6 +17,7 @@ import {
   findRowOverflows,
   freeRowsOn,
   greenhouseBatches,
+  greenhouseCapacity,
   groundRotations,
   harvestWindow,
   latestMove,
@@ -545,6 +546,7 @@ export function PlantingCalendar({
   // The greenhouse: starts are read from the whole calendar, then narrowed to what the filters show.
   const allBatches = useMemo(() => greenhouseBatches(live, greenhouseRules,
     hasMeasuredRows ? layout : {quadrants:{}}), [live, greenhouseRules, layout, hasMeasuredRows]);
+  const capacityBatches = useMemo(() => greenhouseCapacity(live, allBatches, todayIso), [live, allBatches, todayIso]);
   const batches = useMemo(() => allBatches.filter((b) => b.plantingIds.some((id) => shownIds.has(id))), [allBatches, shownIds]);
   /** The starts, then trays in the greenhouse that have no planting-out date and so no start to show. */
   const startLanes = useMemo((): TimelineLane[] => {
@@ -930,7 +932,7 @@ export function PlantingCalendar({
       {view === "greenhouse" && (
         <GreenhouseView
           batches={batches}
-          allBatches={allBatches}
+          allBatches={capacityBatches}
           racks={greenhouseRacks}
           microgreens={microgreenTrays}
           rackPractice={rackPractice}

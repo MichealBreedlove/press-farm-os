@@ -1,5 +1,5 @@
 import { describe,expect,it } from "vitest";
-import { greenhouseBatches, greenhouseDay, greenhouseWeeks, type GreenhouseRack } from "@/lib/planting-calendar/greenhouse";
+import { greenhouseBatches, greenhouseCapacity, greenhouseDay, greenhouseWeeks, type GreenhouseRack } from "@/lib/planting-calendar/greenhouse";
 import type { PlantingRow } from "@/lib/planting-calendar/types";
 import { shelfOutlook,shelfPlan } from "@/lib/operations/shelves";
 
@@ -7,7 +7,7 @@ const today="2026-12-29";
 const plant:PlantingRow={
   id:"a",crop_name:"Basil",variety:null,category:"herbs",item_id:"b",status:"planned",planting_stock:"seeds",
   sow_date:today,transplant_date:"2027-01-19",harvest_start:null,harvest_end:null,termination_date:null,
-  days_to_maturity:null,quantity:76,quantity_unit:"plants",location:null,notes:null,
+  days_to_maturity:null,quantity:76,quantity_unit:"plants",location:null,location_place:"farm",location_quadrant:null,location_rows:null,notes:null,
 };
 const rack:GreenhouseRack[]=[
   {shelves:2,dark:1,trays:2},
@@ -61,5 +61,56 @@ describe("daily greenhouse shelf plan",()=>{
     const pots={date:"2027-01-04",inch:4,count:13,outside:false};
     expect(greenhouseDay([{...start,pots}],pots.date).lit).toBe(2);
     expect(greenhouseDay([{...start,pots:{...pots,outside:true}}],pots.date)).toMatchObject({outside:13,lit:0,dark:0});
+  });
+});
+
+describe("standing greenhouse trays",()=>{
+  const tray:PlantingRow={...plant,id:"tray",status:"planted",location_place:"greenhouse",
+    quantity:6,quantity_unit:"trays",transplant_date:null};
+  const starts=(rows:PlantingRow[])=>greenhouseBatches(rows,[rule],{quadrants:{}});
+  const capacity=(rows:PlantingRow[])=>greenhouseCapacity(rows,starts(rows),today);
+
+  it("reserves standalone trays in both projections without inventing calendar starts",()=>{
+    const rows=[tray,{...tray,id:"off",status:"cancelled"},{...tray,id:"done",status:"terminated"}];
+    expect(starts(rows)).toEqual([]);
+    const all=capacity(rows);
+    expect(shelfPlan(rack,all,null,today).needs.dark).toBe(6);
+    expect(shelfPlan(rack,all,null,today).pending[0].count).toBe(2);
+    const days=shelfOutlook(rack,all,null,today);
+    expect(days[41]).toMatchObject({over:4,unknown:1});
+    expect(greenhouseWeeks(all,today,{lit:2,dark:2})[1]).toMatchObject({lit:6,over:4});
+    expect(tray.transplant_date).toBeNull();
+  });
+
+  it("releases on a known exit, uses lights for missing sow dates and flags missing quantities",()=>{
+    const all=capacity([{...tray,sow_date:null,termination_date:"2027-01-03"}]);
+    expect(greenhouseDay(all,today).lit).toBe(6);
+    expect(greenhouseDay(all,"2027-01-03")).toMatchObject({lit:0,unknown:[]});
+    expect(greenhouseDay(capacity([{...tray,quantity:null}]),today).unknown).toHaveLength(1);
+    expect(greenhouseDay(capacity([{...tray,sow_date:"2027-01-01"}]),today).dark).toBe(0);
+  });
+
+  it("only claims a matching variety and releases its trays on that row's transfer day",()=>{
+    const a={...plant,variety:"Thai",transplant_date:"2027-01-10"};
+    const b={...plant,id:"b",variety:"Lemon"};
+    for(const rows of [[a,b],[b,a]]) {
+      const all=capacity([...rows,{...tray,variety:"lemon"}]);
+      expect(all).toHaveLength(2);
+      expect(all.find(x=>x.traysNow)?.plantingIds).toEqual(["b"]);
+      expect(greenhouseDay(all,today).dark).toBe(8);
+      expect(greenhouseDay(all,"2027-01-10").lit).toBe(6);
+      expect(greenhouseDay(all,"2027-01-19").lit).toBe(0);
+    }
+  });
+
+  it("keeps conflicting IDs and ambiguous destinations separate, even with equal dates",()=>{
+    const other={...plant,id:"other",variety:"Thai"};
+    expect(greenhouseDay(capacity([plant,other,tray]),today).dark).toBe(10);
+    const unmatched={...tray,item_id:"different",transplant_date:plant.transplant_date};
+    expect(greenhouseDay(capacity([plant,unmatched]),today).dark).toBe(8);
+    expect(greenhouseDay(capacity([plant,tray]),today).dark).toBe(6);
+    const later={...plant,id:"later",transplant_date:"2027-01-25"};
+    const dated={...tray,transplant_date:later.transplant_date};
+    expect(capacity([plant,later,dated]).find(b=>b.traysNow)?.plantingIds).toEqual(["later"]);
   });
 });

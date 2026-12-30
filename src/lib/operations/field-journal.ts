@@ -71,7 +71,14 @@ export function indexGround(data:FieldGuideData,journal:GroundData) {
     entries.set(entry.row,list);
   }
   for (const list of entries.values()) list.sort((a,b)=>b.day.localeCompare(a.day));
-  return {lanes,byRow,entries,unplaced};
+  const unmapped=journal.entries.filter(e=>!byRow.has(e.row)).sort((a,b)=>b.day.localeCompare(a.day));
+  return {lanes,byRow,entries,unplaced,unmapped};
+}
+
+// An in-progress observation belongs to exactly one row, even after the layout changes.
+export function journalLane(lanes:Lane[],requested:string|undefined,draftRow?:string):Lane|undefined {
+  if (draftRow!==undefined) return lanes.find(l=>l.id===draftRow);
+  return lanes.find(l=>l.id===requested)??lanes[0];
 }
 
 /** Look through intervening crops. Only a recorded pull confirms the gap.
@@ -90,9 +97,11 @@ export function rotationCheck(crops:GroundCrop[],family:string,day:string) {
     if (!p.end || p.end>=day) {
       if (p.status==="terminated" && !p.end) incomplete.push(p);
       else conflicts.push(p);
+    } else if (p.status!=="terminated") {
+      incomplete.push(p);
     } else if (daysBetween(p.end,day)-1<=ROTATION_DAYS) {
-      if (!p.family || p.status!=="terminated") incomplete.push(p);
-      if (p.family===family) repeats.push(p);
+      if (!p.family) incomplete.push(p);
+      else if (p.family===family) repeats.push(p);
     }
   }
   return {repeats,conflicts,incomplete};

@@ -204,12 +204,12 @@ export function Room({
     return Array.from(out.values());
   }, [alone, shared]);
   const scale = Math.max(all, 1, ...months.map((m) => m.lit + m.dark + others));
-  const incomplete=batches.some(b=>b.out>todayIso && !b.traysNow && !(b.rule && b.sowCells));
+  const incomplete=batches.some(b=>b.out>todayIso && (b.review || (!b.traysNow && !(b.rule && b.sowCells))));
   const line = (label: string, weeks: GreenhouseWeek[], by: (over: number) => string) => {
     const over = weeks.filter((w) => w.over > 0);
     return (
       <p className={cn("mt-1 text-xs", over.length > 0 ? "text-red-700" : "text-farm-dark")}>
-        <strong>{label}:</strong> {over.length === 0 ? incomplete ? "check missing counts before relying on this estimate." : "every week fits." : `too full in ${plural(over.length, "week")}: ${weekList(over, year, by)}.`}
+        <strong>{label}:</strong> {over.length === 0 ? incomplete ? "check missing counts and dates before relying on this estimate." : "every week fits." : `too full in ${plural(over.length, "week")}: ${weekList(over, year, by)}.`}
       </p>
     );
   };

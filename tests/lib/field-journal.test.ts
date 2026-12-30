@@ -2,7 +2,7 @@ import { describe,it,expect } from "vitest";
 import { addDays } from "@/lib/forecasting/dates";
 import { ROTATION_DAYS } from "@/lib/planting-calendar/rotation";
 import { sampleFieldGuide } from "@/lib/operations/field-guide";
-import { groundLanes,indexGround,readSoil,rotationCheck } from "@/lib/operations/field-journal";
+import { groundLanes,indexGround,journalLane,readSoil,rotationCheck } from "@/lib/operations/field-journal";
 
 const field=sampleFieldGuide();
 const today=field.today;
@@ -20,6 +20,22 @@ describe("soil history",()=>{
     expect(readSoil({...entry,organic:0,ph:null,notes:""},today)).toMatchObject({organic:0,ph:null});
     expect(readSoil({...entry,organic:null,ph:null,notes:"  drains slowly  "},today)?.notes).toBe("drains slowly");
     expect(readSoil({...entry,actor:"other",farm_id:"another"},today)).toEqual(entry);
+  });
+  it("keeps removed rows readable without redirecting a draft to a different row",()=>{
+    const removed={...entry,id:"f0d355df-db98-40e6-89a6-70d1ba0bad77",row:"1-regular-3",day:addDays(today,-1)};
+    const journal={entries:[removed,entry],families:{},past:[]};
+    const reduced={...field,setting:{value:JSON.stringify({quadrants:{1:{rows:2,rowFeet:20},3:{rows:4,rowFeet:null}}})}};
+    const before=indexGround(field,journal);
+    expect(before.unmapped).toEqual([]);
+    expect(journalLane(before.lanes,entry.row,removed.row)?.id).toBe(removed.row);
+    const after=indexGround(reduced,journal);
+    expect(after.unmapped).toEqual([removed]);
+    expect(after.entries.get(entry.row)).toEqual([entry]);
+    expect(journalLane(after.lanes,entry.row,removed.row)).toBeUndefined();
+    expect(journalLane(after.lanes,entry.row)?.id).toBe(entry.row);
+    const missing=indexGround({...field,setting:null},journal);
+    expect(missing.unmapped).toEqual([entry,removed]);
+    expect(journalLane(missing.lanes,entry.row,removed.row)).toBeUndefined();
   });
   it("orders independent row histories by sample day and never infers a layout",()=>{
     for (const setting of [null,{value:"broken"}]) expect(groundLanes({...field,setting})).toEqual([]);
@@ -48,6 +64,18 @@ describe("family review by field date",()=>{
     expect(rotationCheck(crops,"nightshade",addDays(boundary,1)).repeats).toEqual([]);
     expect(rotationCheck(crops,"nightshade",old.termination_date).conflicts).toHaveLength(1);
     expect(byRow.get("1-regular-3")).toEqual([]);
+  });
+  it.each(["growing","harvesting"])("requires confirmation for overdue %s crops even after two years",status=>{
+    const {byRow}=indexGround({...field,plantings:[{...old,status}]},{past:[],families,entries:[]});
+    const crops=byRow.get("1-regular-1")!;
+    for (const offset of [1,ROTATION_DAYS+2]) {
+      const day=addDays(old.termination_date,offset);
+      const check=rotationCheck(crops,"nightshade",day);
+      expect(check.repeats).toEqual([]);
+      expect(check.incomplete.map(c=>c.id)).toEqual(["old"]);
+      expect(rotationCheck(crops,"brassica",day).incomplete.map(c=>c.id)).toEqual(["old"]);
+    }
+    expect(rotationCheck(crops,"nightshade",old.termination_date).conflicts).toHaveLength(1);
   });
   it("keeps incomplete crops and future plans separate from confirmed rotation history",()=>{
     const {byRow,unplaced}=indexGround(field,{past:[

@@ -1,6 +1,6 @@
 import { addDays } from "@/lib/forecasting/dates";
 
-export type WeatherDay = { day: string; low: number; high: number; rain: number; gust: number };
+export type WeatherDay = { day: string; low: number; high: number; rain: number; gust: number; referenceInches?: number };
 export type Outlook = { town: string; days: WeatherDay[] };
 export type WeatherFlag = "cold" | "heat" | "rain" | "wind";
 
@@ -23,7 +23,7 @@ export function flags(d: WeatherDay): WeatherFlag[] {
 
 type Payload = {
   daily?: { time?: string[]; temperature_2m_min?: number[]; temperature_2m_max?: number[];
-    precipitation_sum?: number[]; wind_gusts_10m_max?: number[] };
+    precipitation_sum?: number[]; et0_fao_evapotranspiration?: number[]; wind_gusts_10m_max?: number[] };
   daily_units?: Record<string,string>;
 };
 
@@ -42,7 +42,12 @@ export function parseDays(payload: Payload, today: string): WeatherDay[] {
     const rain = d.precipitation_sum?.[i], gust = d.wind_gusts_10m_max?.[i];
     if (low == null || high == null || rain == null || gust == null ||
       ![low,high,rain,gust].every(Number.isFinite) || high < low || rain < 0 || gust < 0) continue;
-    result.push({ day, low, high, rain, gust });
+    const et = d.et0_fao_evapotranspiration?.[i];
+    const scale = u.et0_fao_evapotranspiration === "mm" ? 1/25.4 :
+      ["inch","in"].includes(u.et0_fao_evapotranspiration) ? 1 : null;
+    // Open-Meteo may use a different unit for reference ET than for precipitation.
+    const referenceInches = scale && typeof et==="number" && Number.isFinite(et) && et>=0 ? et*scale : null;
+    result.push({ day, low, high, rain, gust, ...(referenceInches!==null && {referenceInches}) });
   }
   return result;
 }

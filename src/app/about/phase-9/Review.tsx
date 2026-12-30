@@ -2,15 +2,19 @@
 
 import {lazy,Suspense} from "react";
 import Link from "next/link";
-import {Sprout, Warehouse, Map, ArrowRight} from "lucide-react";
+import {Sprout, Warehouse, Map, ArrowRight, Droplets, FileText} from "lucide-react";
 
 const screens=[
   {id:"planning",title:"Planting & crew",icon:Sprout,view:lazy(()=>import("./PlanningSample")),
     tip:"A smaller basil run fits the available row. Review the suggestion or open Crew to balance daily work."},
   {id:"greenhouse",title:"Trays & seed",icon:Warehouse,view:lazy(()=>import("./GreenhouseSample")),
     tip:"Find the first shelf shortage. Try a new rack capacity or change packet size and delivery time."},
+  {id:"water",title:"Irrigation",icon:Droplets,view:lazy(()=>import("./WaterSample")),
+    tip:"Try a dry root zone with zero inches received. Switch to restaurant beds or the greenhouse to compare advice."},
   {id:"field",title:"Soil & expansion",icon:Map,view:lazy(()=>import("./FieldSample")),
     tip:"Check the last crop family, add a soil reading or sketch an expansion without changing the farm map."},
+  {id:"weekly",title:"Weekly report",icon:FileText,view:lazy(()=>import("./ReportSample")),
+    tip:"Compare the last two completed weeks, inspect work needing attention, or download the sample report."},
 ];
 
 export default function Review({view}:{view?:string}) {

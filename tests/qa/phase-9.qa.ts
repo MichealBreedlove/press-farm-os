@@ -62,6 +62,40 @@ for(const width of [320,1280]) {
     await check();
   });
 
+  test("irrigation checks require local observations and reset between zones at "+width,async({page})=>{
+    const {check}=await start(page,width,"water");
+    const decision=page.getByRole("region",{name:"Watering decision"});
+    const site=page.getByLabel("Select a zone");
+    await expect(decision).toContainText("Check moisture at root depth");
+    await page.getByLabel("Root-zone moisture").selectOption("dry");
+    await page.getByLabel("Water reaching roots today").fill("0");
+    await expect(decision).toContainText("24 min · 0.16 in remaining");
+    await page.getByLabel("Water reaching roots today").fill("0.08");
+    await expect(decision).toContainText("12 min · 0.08 in remaining");
+    await check();
+    await site.selectOption("1");
+    await expect(page.getByLabel("Water reaching roots today")).toHaveValue("");
+    await page.getByLabel("Root-zone moisture").selectOption("dry");
+    await expect(decision).toContainText("Rain is forecast");
+    await site.selectOption("2");
+    await expect(decision).toContainText("Check tray moisture");
+    await expect(decision).not.toContainText("min ·");
+    await check();
+  });
+
+  test("weekly management report compares closed weeks at "+width,async({page})=>{
+    const {click,check}=await start(page,width,"weekly");
+    await expect(page.getByRole("heading",{name:"Weekly management report"})).toBeVisible();
+    await expect(page.getByText(/Dec 21 – Dec 27, 2026/).first()).toBeVisible();
+    const [download]=await Promise.all([page.waitForEvent("download"),click("Weekly CSV")]);
+    expect(download.suggestedFilename()).toBe("sample-weekly-2026-12-21.csv");
+    await check();
+    await click("Previous week");
+    await expect(page.getByText(/Dec 14 – Dec 20, 2026/).first()).toBeVisible();
+    await click("Newer week");
+    await check();
+  });
+
   test("soil history, crop rotation and trial acreage stay separate at "+width,async({page})=>{
     const {click,check}=await start(page,width,"field");
     await page.getByLabel("Next crop family").selectOption("nightshade");

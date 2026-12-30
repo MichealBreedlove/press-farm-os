@@ -36,7 +36,9 @@ export default function FarmPlan({data,practice=false,rehearse,simulate=false}:{
   const guide=practice?"/about/phase-8?view=field":"/admin/field-guide";
   const checks=practice?"/about/phase-8?view=counts":"/admin/reconciliation";
   const stock=practice?"/about/phase-8?view=supplies":"/admin/supplies";
-  const links=[[guide,"Field map","Measure rows"],[checks,"Yield & stock","Check counts"],[stock,"Supplies","Review orders"]];
+  const links=[[guide,"Field map","Measure rows"],[checks,"Yield & stock","Check counts"],[stock,"Supplies","Review orders"],
+    ["/admin/operations/irrigation","Irrigation","Check moisture"],["/admin/crop-plan?view=greenhouse","Greenhouse","Check shelves"],
+    ["/admin/reports/weekly","Weekly report","Closed weeks"]];
   return <main id="main" className="mx-auto max-w-5xl space-y-4 px-4 pb-28 pt-5 text-sm text-stone-900 [overflow-wrap:anywhere] sm:px-6">
     <header className="rounded-3xl bg-farm-green-dark p-5 text-white sm:p-7">
       <div className="flex flex-wrap justify-between gap-2 text-xs font-medium text-white/85">
@@ -71,7 +73,7 @@ export default function FarmPlan({data,practice=false,rehearse,simulate=false}:{
         <p>Confirmed demand gets first use of measured space. If the full run cannot fit, the planner checks shorter runs and smaller amounts. Only approval reserves rows.</p>
         {!!runs.length&&<p className="rounded-xl bg-farm-cream p-3 font-semibold text-farm-green-dark">
           {proposed} proposed field {proposed===1?"sowing":"sowings"}{smaller>0&&" · "+smaller+(smaller===1?" smaller run":" smaller runs")}
-        </p>
+        </p>}
         {!estimates && (data.estimated?.skipped??0)>plan.skipped&&<p className="text-stone-600">Some past orders are incomplete. History-based suggestions are paused.</p>}
         {!!plan.skipped&&<p role="alert" className="text-amber-950">{plan.skipped} order lines need review. Repeat suggestions are paused.</p>}
         {(!plan.rows||!!plan.unresolved)&&<p className="rounded-xl bg-amber-50 p-3 text-amber-950">

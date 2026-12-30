@@ -5,7 +5,7 @@ import { isIsoDate } from "@/lib/planting-calendar/compute";
 import { plantFamilyLabel, PLANT_FAMILIES } from "@/lib/planting-calendar/growing";
 import { ROTATION_DAYS } from "@/lib/planting-calendar/rotation";
 import type { FieldGuideData } from "@/lib/operations/field-guide";
-import { indexGround, readSoil, rotationCheck, type GroundData, type SoilEntry } from "@/lib/operations/field-journal";
+import { indexGround, journalLane, readSoil, rotationCheck, type GroundData, type SoilEntry } from "@/lib/operations/field-journal";
 import { button, control } from "../farm-plan/style";
 
 function Metric({entries,field,title}:{entries:SoilEntry[];field:"ph"|"organic";title:string}) {
@@ -19,6 +19,21 @@ function Metric({entries,field,title}:{entries:SoilEntry[];field:"ph"|"organic";
       {prior && <p className="mt-2 text-xs">Previous {prior[field]}{unit} · {prior.day}</p>}</>:
       <p className="mt-1 text-sm">No reading</p>}
   </div>;
+}
+
+function rowName(id:string) {
+  const [quadrant,kind,row]=id.split("-");
+  return "Q"+quadrant+" · "+(kind==="corn"?"Corn Field ":"Row ")+row;
+}
+
+function Observations({entries,unmapped=false}:{entries:SoilEntry[];unmapped?:boolean}) {
+  return <ol aria-label={unmapped?"Unmapped soil observations":"Soil observations"}
+    className="max-h-64 divide-y divide-stone-200 overflow-auto">
+    {entries.map(e=><li key={e.id} className="py-2">
+      {unmapped && <p className="font-semibold">{rowName(e.row)}</p>}
+      <b>{e.day}</b>{e.ph!==null && " · pH "+e.ph}{e.organic!==null && " · "+e.organic+"% organic matter"}
+      {e.notes && <p className="whitespace-pre-wrap">{e.notes}</p>}</li>)}
+  </ol>;
 }
 
 type Draft={id:string;row:string;day:string;ph:string;organic:string;notes:string};
@@ -37,8 +52,22 @@ export default function GroundJournal({data,journal,practice,focus}:{data:FieldG
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const requested=selection.focus===focus?selection.row:focus?.id;
-  const lane=indexed.lanes.find(l=>l.id===(draft?.row??requested))??indexed.lanes[0];
-  if (!lane) return <p>No numbered rows on the saved map. Check field measurements first.</p>;
+  const lane=journalLane(indexed.lanes,requested,draft?.row);
+  const archive=indexed.unmapped.length>0 && <details className="rounded-xl border border-stone-200 px-3">
+    <summary className="cursor-pointer py-3 font-semibold">Soil observations outside the current map ({indexed.unmapped.length})</summary>
+    <p>These readings remain under their original row numbers. This history is read-only.</p>
+    <Observations entries={indexed.unmapped} unmapped/>
+  </details>;
+  if (!lane) return <section aria-label="Rotation and soil" className="space-y-3 text-sm [overflow-wrap:anywhere]">
+    {draft ? <div className="space-y-2 rounded-xl bg-amber-50 p-3">
+      <p role="alert">{rowName(draft.row)} is no longer on the map. Copy your draft before cancelling it.</p>
+      <p>{draft.day} · pH {draft.ph||"—"} · Organic matter (%) {draft.organic||"—"}</p>
+      <p className="whitespace-pre-wrap">{draft.notes}</p>
+      {error && <p role="alert" className="text-red-800">{error}</p>}
+      <button disabled={busy} className={button} onClick={()=>{setDraft(null);setError("");}}>Cancel observation</button>
+    </div> : <p>No numbered rows on the saved map. Check field measurements first.</p>}
+    {archive}
+  </section>;
   const crops=indexed.byRow.get(lane.id)??[];
   const entries=indexed.entries.get(lane.id)??[];
   const ready=family && isIsoDate(when) && when>=data.today;
@@ -46,7 +75,7 @@ export default function GroundJournal({data,journal,practice,focus}:{data:FieldG
   const proposed=draft?readSoil({...draft,ph:value(draft.ph),organic:value(draft.organic)},data.today):null;
 
   async function save(entry:SoilEntry) {
-    if (busy || entry.row!==lane.id) return;
+    if (busy || entry.row!==lane?.id) return;
     setBusy(true);setError("");
     try {
       if (!practice) {
@@ -133,11 +162,8 @@ export default function GroundJournal({data,journal,practice,focus}:{data:FieldG
     </div>
     {!!entries.length && <>
       <p className="text-xs text-stone-700">Compare readings from similar depths and test methods.</p>
-      <ol aria-label="Soil observations" className="max-h-64 divide-y divide-stone-200 overflow-auto">
-        {entries.map(e=><li key={e.id} className="py-2">
-          <b>{e.day}</b>{e.ph!==null && " · pH "+e.ph}{e.organic!==null && " · "+e.organic+"% organic matter"}
-          {e.notes && <p className="whitespace-pre-wrap">{e.notes}</p>}</li>)}
-      </ol>
+      <Observations entries={entries}/>
     </>}
+    {archive}
   </section>;
 }

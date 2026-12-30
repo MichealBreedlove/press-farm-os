@@ -130,6 +130,10 @@
     {
       "path": "/api/cron/harvest-autocomplete?h=23",
       "schedule": "0 23 * * *"
+    },
+    {
+      "path": "/api/cron/management-weekly",
+      "schedule": "15 12 * * *"
     }
   ]
 }

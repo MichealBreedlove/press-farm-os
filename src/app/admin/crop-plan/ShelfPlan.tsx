@@ -50,16 +50,16 @@ export default function ShelfPlan({batches,racks,microgreens,todayIso}:{
       <strong>Needs more space on {date}</strong>
       <ul>{plan.pending.map((p,i)=><li key={i}>{p.stage} · {p.count} more {p.count===1?"space":"spaces"} · {p.label}</li>)}</ul>
     </div>}
-    {!!plan.unknown.length && <p className="font-semibold text-amber-900">Missing plant count or tray size · {plan.unknown.join(", ")}. Verify before using available space.</p>}
+    {!!plan.unknown.length && <p className="font-semibold text-amber-900">Check quantities and dates · {plan.unknown.join(", ")}. Verify before using available space.</p>}
     {!!plan.potsOutside && <p>{plan.potsOutside} pots outside</p>}
-    <p className="text-stone-700">Next 42 days · {shortages} days over growing capacity{unverified>0?" · "+unverified+" days with incomplete counts":""}. Current microgreen counts stay reserved through this projection. Check future batches separately.</p>
+    <p className="text-stone-700">Next 42 days · {shortages} days over growing capacity{unverified>0?" · "+unverified+" days with incomplete counts or dates":""}. Current microgreen counts stay reserved through this projection. Check future batches separately.</p>
     <details className="rounded-xl border border-stone-200 px-3">
       <summary className="cursor-pointer py-3 font-semibold">View shelves · {active.length} usable</summary>
       <p className="pb-2 text-stone-600">Read from the bottom up. Sprouting trays can use spare lighted space. Equipment and holding racks stay separate.</p>
       {racks.map((r,i)=><div key={i} className="border-t border-stone-200 py-2">
         <strong>Rack {i+1}{r.use==="spare"?" · Reserved for equipment":""}</strong>
         {active.filter(s=>s.rack===i+1).map(s=><div key={s.tier} className="mt-2 border-l-2 border-farm-green pl-2">
-          <p className="font-medium">Shelf {s.tier} · {s.stage} · {s.free} of {s.capacity} free</p>
+          <p className="font-medium">Shelf {s.tier} · {s.stage} · {s.free} of {s.capacity} {plan.unknown.length || !microgreens ? "unallocated · verify" : "free"}</p>
           {s.items.map((p,j)=><p key={j}>{p.count} × {p.label}</p>)}
         </div>)}
       </div>)}
