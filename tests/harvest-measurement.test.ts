@@ -52,6 +52,13 @@ beforeEach(() => {
 });
 
 describe("optional harvest measurements", () => {
+  it("keeps valid small measurements and prevents precision loss in storage totals",async()=>{
+    const client=fixture();
+    expect((await correctHarvest(request({quantity:0.0001}),calendar)).status).toBe(400);
+    expect(client._data.planting_harvests[0].quantity).toBe(5);
+    expect((await correctHarvest(request({quantity:0.001}),calendar)).status).toBe(200);
+    expect(client._data.planting_harvests[0].quantity).toBe(0.001);
+  });
   it("refuses a stale calendar amount after another manager has edited the harvest",async()=>{
     const client=fixture();
     expect((await correctHarvest(request({quantity:6,version:"stale"}),calendar)).status).toBe(409);
@@ -168,7 +175,7 @@ describe("optional harvest measurements", () => {
   });
 
   it("validates dates, identifiers and positive quantities before querying", async () => {
-    for (const quantity of [null,"2",0,-5,1000001]) expect((await PATCH(request({...measurement,quantity}))).status).toBe(400);
+    for (const quantity of [null,"2",0,-5,1000001,1.0001]) expect((await PATCH(request({...measurement,quantity}))).status).toBe(400);
     expect((await GET(new Request(url.replace(date,"2027-02-29")))).status).toBe(400);
     expect((await GET(new Request(url.replace(id,"invalid")))).status).toBe(400);
     expect(createAdminClient).not.toHaveBeenCalled();

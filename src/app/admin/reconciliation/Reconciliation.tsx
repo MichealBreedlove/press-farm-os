@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { StockForm } from "@/app/admin/produce/Produce";
 import { parseQuantity, practice as applyPractice, type StockChange } from "@/lib/produce";
 import { harvestSummary, practiceMeasurement, reconcile, type ReconciliationData, type FieldRow, type Cut, type PendingPick, type HarvestSummary } from "@/lib/reconciliation";
-import { formatDateShort } from "@/lib/utils";
+import { formatDateTimePacific, formatDateShort } from "@/lib/utils";
 
 const panel="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5";
 const quiet="text-sm text-stone-600";
@@ -35,12 +35,12 @@ export function sampleReconciliation():ReconciliationData {
   for (const [i,kitchen] of ["Garden kitchen","Cafe"].entries()) {
     records.push({id:"sample0"+(i+1),planting_id:"5",quantity:2,unit:"bu",source:"pick",
       harvested_on:today,field_estimate:i===0 ? true : null,order_item_id:"line"+i,updated_at:stamp,
-      order_items:{orders:{restaurants:{name:kitchen}}}});
+      order_items:{picked_at:i===0?"2027-01-12T17:15:00Z":"2027-01-12T17:30:00Z",orders:{restaurants:{name:kitchen}}}});
   }
   const harvests=harvestSummary(today,fields,records,{quadrants:{3:{rows:10,rowFeet:25}}});
   return {harvests,produce:{
     today,since:"2027-01-06",crops:[{id,name,unit_type:"lg,sm",yield_unit:null,is_archived:false},
-      {id:second,name:"Rainbow chard",unit_type:"bu",yield_unit:null,is_archived:false}],
+      {id:second,name:"Chard mix",unit_type:"bu",yield_unit:null,is_archived:false}],
     balances:[{item_id:id,item_name:name,unit:"lg",revision:1,amount:4,updated_at:stamp}],
     movements:[{id:"first-count",item_id:id,unit:"lg",action:"count",quantity:4,before_qty:null,
       after_qty:4,revision:1,created_at:stamp,note:"",actor_name:"Practice"}],
@@ -121,10 +121,13 @@ export default function Reconciliation(props:
   const data=current.produce;
   const all=useMemo(()=>reconcile(data,current.harvests),[data,current.harvests]);
   const filter=query.trim().toLowerCase();
-  const matching=all.filter(r=>r.crop.name.toLowerCase().includes(filter));
+  const names=useMemo(()=>new Map(data.crops.map(c=>[c.id,c.name])),[data.crops]);
+  const matches=current.harvests.filter(h=>[h.name,h.variety,h.where,h.item && names.get(h.item)]
+    .join(" ").toLowerCase().includes(filter));
+  const matchingItems=new Set(matches.map(h=>h.item));
+  const matching=all.filter(r=>r.crop.name.toLowerCase().includes(filter) || matchingItems.has(r.crop.id));
   const uncounted=matching.filter(r=>r.status==="count");
   const rows=uncountedOnly ? uncounted : matching;
-  const matches=current.harvests.filter(h=>[h.name,h.variety,h.where].join(" ").toLowerCase().includes(filter));
   const cuts=pendingOnly ? matches.filter(h=>h.estimates>0) : matches;
   const estimates=matches.reduce((n,h)=>n+h.estimates,0);
   const measured=matches.reduce((n,h)=>n+h.measured,0);
@@ -200,6 +203,8 @@ export default function Reconciliation(props:
               <strong>{h.name}{h.variety && " · "+h.variety}</strong>
               <span className="font-semibold tabular-nums">{h.measured ? show(h.quantity,h.unit) : "Awaiting measurement · "+h.unit.toUpperCase()}</span>
             </div>
+            {h.item && names.has(h.item) && names.get(h.item)!==h.name &&
+              <p className="text-sm font-medium text-farm-green-dark">Catalog · {names.get(h.item)}</p>}
             <p className={quiet}>{h.where} · {h.size} · {h.finished ? "Finished" : "In progress"} · Last cut {h.date}</p>
             <p className={quiet}>{h.feet ? h.feet+" planted ft" : h.rowLength ? h.rowLength+" ft per field row · planted feet unknown" : "Add planted feet"} · {h.measured} measured · {h.estimates} unconfirmed</p>
             {h.pending.map(pick=>{
@@ -211,7 +216,7 @@ export default function Reconciliation(props:
                   <span>Estimate · {show(pick.estimate,h.unit)}</span>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-x-2">
-                  <span className="text-xs">Pick {reference}</span>
+                  <span className="text-xs">Pick {reference}{pick.checkedAt && " · Checked "+formatDateTimePacific(pick.checkedAt)+" PT"}</span>
                   {pick.version ? <button type="button" disabled={locked} aria-expanded={open}
                     aria-label={(open?"Cancel":"Measure")+" pick "+reference}
                     className="min-h-11 font-semibold text-farm-green-dark underline"
@@ -251,7 +256,7 @@ export default function Reconciliation(props:
             <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
               {([["Measured",r.picked],["Delivered",r.delivered],["Stored",r.stored],["Used",r.used],["Waste",r.waste]] as const)
                 .map(([title,n])=><div key={title} className="rounded-lg bg-stone-100 p-2">
-                  <dt className={quiet}>{title}</dt><dd className="font-medium tabular-nums">{show(n,r.unit)}</dd>
+                  <dt className={quiet}>{title}</dt><dd className="font-medium tabular-nums">{title==="Measured" && n===0 && r.pending>0 ? "Unconfirmed" : show(n,r.unit)}</dd>
                 </div>)}
             </dl>
             {r.status==="check" ? <p role="alert" className="text-sm text-red-800">Recent movements do not match the saved balance. Refresh and review storage history before changing this unit.</p>

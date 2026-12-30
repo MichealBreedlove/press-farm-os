@@ -55,7 +55,7 @@ describe("confirm a historical pick",()=>{
     }
   });
   it("rejects new units, quantities outside limits, missing versions and invalid requests",async()=>{
-    for (const patch of [{unit:"sm"},{quantity:0},{quantity:"2"},{quantity:1000001},{quantity:-1},
+    for (const patch of [{unit:"sm"},{quantity:0},{quantity:"2"},{quantity:1000001},{quantity:0.0001},{quantity:-1},
       {version:""},{id:""},{plantingId:null},{source:"manual"},{notes:"replace"}])
       expect((await submit(patch)).status).toBe(400);
     expect((await submit({},"text/plain")).status).toBe(415);

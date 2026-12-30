@@ -21,7 +21,7 @@ interface Props {
 }
 
 const unitLabel = (unit: string) => UNIT_TYPES.find((u) => u.value === unit)?.label ?? unit.toUpperCase();
-const amount = (n: number) => String(Number(n.toFixed(2)));
+const amount = (n: number) => String(Number(n.toFixed(3)));
 const sectionTitle = "text-[11px] tracking-[0.18em] uppercase text-farm-muted font-semibold";
 
 /**

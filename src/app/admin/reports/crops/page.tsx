@@ -31,7 +31,7 @@ function fmtUnit(n: number) {
   }).format(n);
 }
 
-const yieldAmount = (n: number) => String(Number(n.toFixed(1)));
+const yieldAmount = (n: number) => String(Number(n.toFixed(3)));
 const unitText = (unit: string | null) => (unit ? ((UNIT_LABELS as Record<string, string>)[unit] ?? unit).toString().toUpperCase() : "");
 
 /**

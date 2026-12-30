@@ -12,7 +12,7 @@
  * Pure; tested in tests/lib/planting-harvest-record.test.ts.
  */
 
-import { isMeasuredHarvest } from "@/lib/yield-capture/measurement";
+import { isMeasuredHarvest, validAmount } from "@/lib/yield-capture/measurement";
 import { STATUS_RANK, harvestWindow, plantingLabel, plantingWhere, plantingWhereShort } from "./compute";
 import type { GrowingDefaults } from "./growing";
 import type { FieldLayout } from "./layout";
@@ -200,7 +200,7 @@ export function sanitizeHarvestInput(
   const values: { harvested_on?: string; quantity?: number; unit?: string; notes?: string | null } = {};
   if ("quantity" in b || !opts.partial) {
     const n = typeof b.quantity === "number" ? b.quantity : Number(b.quantity);
-    if (!Number.isFinite(n) || n <= 0 || n > 1_000_000) return { values: {}, error: "The amount must be a number above zero." };
+    if (!validAmount(n)) return { values: {}, error: "Use a positive amount up to 1,000,000 with at most three decimal places." };
     values.quantity = n;
   }
   if ("unit" in b || !opts.partial) {

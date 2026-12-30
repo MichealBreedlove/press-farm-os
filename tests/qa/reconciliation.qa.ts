@@ -18,6 +18,12 @@ for (const width of [320,1280]) {
     await expect(yieldSection).toContainText("0 measured · 2 unconfirmed");
     await expect(yieldSection).toContainText("Garden kitchen");
     await expect(yieldSection).toContainText("Cafe");
+    await expect(yieldSection).toContainText("Catalog · Chard mix");
+    await expect(yieldSection).toContainText(/9:15\s*AM PT/i);
+    await expect(yieldSection).toContainText(/9:30\s*AM PT/i);
+    await expect(cooler).toContainText("Chard mix · BU");
+    await page.getByRole("searchbox").fill("Chard mix");
+    await expect(yieldSection).toContainText("Rainbow chard");
     await expect(yieldSection).toContainText("25 ft per field row");
     await expect(cooler.getByRole("article")).toHaveCount(1);
     await expect(cooler).toContainText("Not counted");
@@ -38,7 +44,7 @@ for (const width of [320,1280]) {
     await expect(cooler).toContainText("Not counted");
     const needs=cooler.getByRole("checkbox",{name:/Needs an opening count/});
     await needs.check();
-    await cooler.getByRole("button",{name:"Check stock · Rainbow chard · BU"}).click();
+    await cooler.getByRole("button",{name:"Check stock · Chard mix · BU"}).click();
     const starting=cooler.getByLabel("Quantity (BU)");
     await expect(starting).toHaveValue("");
     await starting.fill("0");

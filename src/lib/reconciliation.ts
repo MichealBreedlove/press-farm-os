@@ -5,14 +5,14 @@ import type { Field, Picked } from "./planning/supply";
 import { plantingWhere, parseRows } from "./planting-calendar/compute";
 import { plantingRowFeet } from "./planting-calendar/supply";
 import { DEFAULT_FIELD_LAYOUT, type FieldLayout } from "./planting-calendar/layout";
-import { isMeasuredHarvest } from "./yield-capture/measurement";
+import { isMeasuredHarvest, validAmount } from "./yield-capture/measurement";
 
 export type Cut = Picked & {
   id:string; harvested_on:string; updated_at?:string; order_item_id?:string|null;
-  order_items?:{orders?:{restaurants?:{name:string}|null}|null}|null;
+  order_items?:{picked_at?:string|null;orders?:{restaurants?:{name:string}|null}|null}|null;
 };
 export type PendingPick = {
-  id:string; date:string; estimate:number; kitchen:string; version:string|null;
+  id:string; date:string; estimate:number; kitchen:string; checkedAt:string|null; version:string|null;
 };
 export type FieldRow = Field & { location:string | null };
 export type HarvestSummary = {
@@ -67,6 +67,7 @@ export function harvestSummary(today:string, fields:FieldRow[], records:Cut[], l
         card.estimates++;
         card.pending.push({
           id:cut.id, date:cut.harvested_on, estimate:cut.quantity,
+          checkedAt:cut.order_items?.picked_at ?? null,
           kitchen:cut.order_items?.orders?.restaurants?.name?.trim() || "",
           version:cut.source==="pick" && cut.order_item_id && cut.updated_at ? cut.updated_at : null,
         });
@@ -154,7 +155,7 @@ export function reconcile(data:ProduceData, harvests:HarvestSummary[]=[]): Stock
 export function practiceMeasurement(data:ReconciliationData, id:string, amount:number):ReconciliationData {
   const group=data.harvests.find(h=>h.pending.some(p=>p.id===id));
   const pick=group?.pending.find(p=>p.id===id);
-  if (!group || !pick?.version || !(amount>0 && amount<=1_000_000)) return data;
+  if (!group || !pick?.version || !validAmount(amount)) return data;
   const harvests=data.harvests.map(h=>h!==group ? h : {
     ...h, measured:h.measured+1, estimates:h.estimates-1, quantity:h.quantity+amount,
     pending:h.pending.filter(p=>p.id!==id),
