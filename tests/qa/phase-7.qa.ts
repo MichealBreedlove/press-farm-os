@@ -52,6 +52,8 @@ for (const width of [320, 1280]) {
     await check.click();
     await expect(review).toContainText("Q1 · Row 15 · 12 ft");
     await expect(review).toContainText("extends 7 days past your target");
+    await review.getByText("View 3 tasks").click();
+    await expect(review.getByText(/Plan for 12 row feet at transplanting/)).toBeVisible();
     await expect(page.getByRole("button",{ name:"Simulate approval" })).toBeDisabled();
     await page.getByLabel("Who will do this work?").selectOption("hand");
     await page.getByLabel(/I checked the quantities/).check();

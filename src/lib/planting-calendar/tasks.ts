@@ -117,6 +117,11 @@ function howMuch(p: PlantingRow, step: PlantingStep, lang: "en" | "es"): string 
   if (step === "pull") return null;
   const parts: string[] = [];
   const qty = amount(p, lang);
+  if (step === "sow" && hasTrayStage(p) && p.quantity_unit === "row_ft" && qty) {
+    return lang === "es"
+      ? `El trasplante ocupará ${qty}. Confirma cuántas plántulas se necesitan antes de sembrar.`
+      : `Plan for ${qty} at transplanting. Confirm the seedling count before sowing.`;
+  }
   if (qty) parts.push(qty);
   const feet = feetPerRow(p);
   // Feet of row mean nothing while it is still in trays, and an amount already in row feet says it once.
