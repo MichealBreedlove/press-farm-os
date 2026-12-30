@@ -83,6 +83,9 @@ describe("succession review",()=>{
   });
   it("prevents overlapping proposals and leaves the measured map unchanged",()=>{
     const p=practicePlan();
+    // Keep Row 15 occupied through every run. In the interactive sample
+    // it opens on January 6, leaving space for the second crop.
+    p.succession!.rows[1].holds[0].through="2027-02-15";
     const saved=JSON.stringify(p.succession);
     const id="mint";
     p.items.push({...p.items[0],id,name:"Mint"});

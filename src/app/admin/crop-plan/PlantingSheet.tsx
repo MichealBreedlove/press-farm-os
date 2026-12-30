@@ -166,6 +166,10 @@ function rememberedAnchor(): PlanAnchor {
   }
 }
 
+// The date planner stores the offset between first and last picks. The
+// catalog, forecasts and the form count both dates, including a one-day cut.
+const harvestOffset = (days: number) => Math.max(0, days - 1);
+
 function blankForm(todayIso: string, defaults?: SheetDefaults): FormState {
   const base: FormState = {
     crop_name: "",
@@ -176,7 +180,7 @@ function blankForm(todayIso: string, defaults?: SheetDefaults): FormState {
     transplant: false,
     trayDays: 28,
     daysToMaturity: 45,
-    harvestDays: 30,
+    harvestDays: harvestOffset(30),
     transplant_date: null,
     harvest_start: null,
     harvest_end: null,
@@ -217,7 +221,7 @@ function formFromPlanting(p: PlantingRow): FormState {
     trayDays: tray ? diffDays(p.sow_date as string, p.transplant_date as string) : 28,
     daysToMaturity:
       fieldDate && p.harvest_start ? Math.max(1, diffDays(fieldDate, p.harvest_start)) : (p.days_to_maturity ?? 45),
-    harvestDays: p.harvest_start && p.harvest_end ? Math.max(0, diffDays(p.harvest_start, p.harvest_end)) : 30,
+    harvestDays: p.harvest_start && p.harvest_end ? Math.max(0, diffDays(p.harvest_start, p.harvest_end)) : harvestOffset(30),
     transplant_date: tray ? p.transplant_date : null,
     harvest_start: p.harvest_start,
     harvest_end: p.harvest_end,
@@ -345,6 +349,7 @@ export function PlantingSheet({
         }
       : blankForm(todayIso, defaults),
   );
+  const [clearingDays, setClearingDays] = useState(false);
   const [repeatOn, setRepeatOn] = useState(false);
   const [repeatEvery, setRepeatEvery] = useState(14);
   const [repeatCount, setRepeatCount] = useState(4);
@@ -440,7 +445,7 @@ export function PlantingSheet({
       next.harvestSize = null;
       if (item.days_to_maturity && item.days_to_maturity > 0) next.daysToMaturity = item.days_to_maturity;
       if (item.indoor_start_weeks && item.indoor_start_weeks > 0) next.trayDays = item.indoor_start_weeks * 7;
-      if (item.harvest_window_days && item.harvest_window_days > 0) next.harvestDays = item.harvest_window_days;
+      if (item.harvest_window_days && item.harvest_window_days > 0) next.harvestDays = harvestOffset(item.harvest_window_days);
       if (!next.transplant && next.anchor === "transplant") next.anchor = "sow";
       // The numbers changed, not a date: whichever date "Plan from" holds stays put.
       return { ...next, ...replan(next, "daysToMaturity") };
@@ -500,23 +505,29 @@ export function PlantingSheet({
   const sized = pickedItem && sizeable ? sizeFromTarget(pickedItem, { perWeek: Number(sizePerWeek), weeks: Number(sizeWeeks) }) : null;
   const rowsChosen = quadrant ? parseRows(form.where?.location_rows).length : 0;
   const sizedRows = sized ? splitOverRows(sized.feetPerSowing, rowLength, rowsChosen) : null;
+  const repeatIssue = mode === "new" && sized && sized.sowings > 1
+    ? sized.everyDays > 365 ? "These sowings are more than a year apart. Add them individually."
+      : sized.sowings > 26 ? "The calendar accepts up to 26 sowings at once. Shorten the request and plan the rest separately." : null
+    : null;
   function applySize() {
-    if (!sized || !sizedRows) return;
+    if (!sized || !sizedRows || repeatIssue) return;
     // An amount in row feet is read as feet of EACH row, so it is only filled in when one row is enough.
-    const fillAmount = form.quantity === "" && sizedRows.rows === 1;
+    const fillAmount = (form.quantity === "" || (form.quantity_unit === "row_ft" && mode === "new")) && sizedRows.rows === 1;
     setForm((f) => {
       const next = {
         ...f,
         bedFeet: feetText(sizedRows.feetEach),
-        harvestDays: sized.harvestDays,
+        harvestDays: harvestOffset(sized.harvestDays),
         ...(fillAmount ? { quantity: String(sized.feetPerSowing), quantity_unit: "row_ft" } : {}),
       };
       return { ...next, ...replan(next, "harvestDays") };
     });
-    if (mode === "new" && sized.sowings > 1) {
-      setRepeatOn(true);
-      setRepeatEvery(sized.everyDays);
-      setRepeatCount(Math.min(26, sized.sowings));
+    if (mode === "new") {
+      setRepeatOn(sized.sowings > 1);
+      if (sized.sowings > 1) {
+        setRepeatEvery(sized.everyDays);
+        setRepeatCount(sized.sowings);
+      }
     }
   }
   // Units for a harvest added by hand: the crop's own first, then every other one.
@@ -542,7 +553,7 @@ export function PlantingSheet({
 
   const repeatDates = useMemo(
     () =>
-      repeatOn && isIsoDate(form.sow_date)
+      repeatOn && Number.isInteger(repeatEvery) && repeatEvery >= 1 && repeatEvery <= 365 && isIsoDate(form.sow_date)
         ? expandSuccession({ sow_date: form.sow_date }, repeatEvery, repeatCount).map((r) => r.sow_date as string)
         : [],
     [repeatOn, form.sow_date, repeatEvery, repeatCount],
@@ -551,6 +562,11 @@ export function PlantingSheet({
   async function save() {
     if (!form.crop_name.trim()) {
       setError("Give the planting a crop name.");
+      return;
+    }
+    if (mode === "new" && repeatOn && (!Number.isInteger(repeatCount) || repeatCount < 2 || repeatCount > 26 ||
+        !Number.isInteger(repeatEvery) || repeatEvery < 1 || repeatEvery > 365)) {
+      setError("Choose 2 to 26 sowings spaced 1 to 365 days apart, or turn off repeat.");
       return;
     }
     setBusy("save");
@@ -938,9 +954,17 @@ export function PlantingSheet({
                   id="pc-hd"
                   type="number"
                   inputMode="numeric"
-                  min={0}
-                  value={form.harvestDays || ""}
-                  onChange={(e) => plan({ harvestDays: Number(e.target.value) || 0 }, "harvestDays")}
+                  min={1}
+                  max={730}
+                  step={1}
+                  value={clearingDays ? "" : form.harvestDays + 1}
+                  onBlur={() => setClearingDays(false)}
+                  onChange={(e) => {
+                    const days = e.target.valueAsNumber;
+                    const valid = Number.isSafeInteger(days) && days >= 1 && days <= 730;
+                    setClearingDays(!valid);
+                    if (valid) plan({ harvestDays: harvestOffset(days) }, "harvestDays");
+                  }}
                   className="input-field"
                 />
               </div>
@@ -1130,7 +1154,7 @@ export function PlantingSheet({
               )}
               {sizeable ? (
                 <div className="rounded-xl border border-farm-dark/10 p-3 space-y-3">
-                  <p className="text-sm text-farm-dark">Or start from what the kitchen needs:</p>
+                  <p className="text-sm text-farm-dark">Calculate row feet from kitchen demand</p>
                   <div className="grid grid-cols-2 gap-3 items-end">
                     <div>
                       <label className="form-label" htmlFor="pc-size-week">{unitLabel(pickedItem.yield_unit)} a week</label>
@@ -1173,10 +1197,12 @@ export function PlantingSheet({
                         {mode === "edit" && sized.sowings > 1 ? " This planting is one of them. Add the others as their own plantings." : ""}
                         {sizedRows.rows > Math.max(1, rowsChosen) && quadrant ? " Pick that many rows under Where." : ""}
                       </p>
+                      {repeatIssue && <p role="alert" className="text-sm text-amber-900">{repeatIssue}</p>}
                       <button
                         type="button"
+                        disabled={!!repeatIssue}
                         onClick={applySize}
-                        className="min-h-[44px] px-3 rounded-md border border-pf-master-gold/30 text-sm text-farm-dark hover:bg-farm-cream"
+                        className="min-h-[44px] px-3 rounded-md border border-pf-master-gold/30 text-sm text-farm-dark hover:bg-farm-cream disabled:opacity-50"
                       >
                         Use these numbers
                       </button>

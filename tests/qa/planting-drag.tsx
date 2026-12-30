@@ -4,7 +4,7 @@ import "@/app/pressfarm-tokens.css";
 import { CalendarHead } from "@/app/admin/crop-plan/CalendarHead";
 import { PlantingCalendar } from "@/app/admin/crop-plan/PlantingCalendar";
 import type { BoxPlanting } from "@/lib/planter-beds/calendar";
-import { DEFAULT_FIELD_LAYOUT, DEFAULT_FROST, type GreenhouseRule, type PlantingRow } from "@/lib/planting-calendar";
+import { DEFAULT_FIELD_LAYOUT, DEFAULT_FROST, growingFromItem, type GreenhouseRule, type PlantingRow } from "@/lib/planting-calendar";
 
 function planting(over: Partial<PlantingRow>): PlantingRow {
   return {
@@ -52,7 +52,10 @@ createRoot(document.getElementById("root")!).render(
   <>
   <CalendarHead liveCount={1} />
   <PlantingCalendar
-    initialPlantings={plantings} items={[]} fieldTasks={[]} plantingTasks={[]} people={[]} rowNotes={[]} orders={[]}
+    initialPlantings={plantings} items={new URLSearchParams(location.search).has("sizing") ? [{
+      id:"basil", name:"Basil", category:"herbs_leaves", unit_type:"bu", recurring_sow_active:false,
+      ...growingFromItem({days_to_maturity:21, sow_method:"direct_seed", harvest_window_days:14, yield_per_row_ft:2, yield_unit:"bu"}),
+    }] : []} fieldTasks={[]} plantingTasks={[]} people={[]} rowNotes={[]} orders={[]}
     ordersSpan={{ start: "2026-11-01", end: "2026-12-26" }} seedLots={[]} seedLogs={[]} harvests={[]}
     scheduledSowings={[]} todayIso="2026-12-26" frost={DEFAULT_FROST} layout={DEFAULT_FIELD_LAYOUT} yieldRules={[]}
     greenhouseRules={greenhouseRules} greenhouseRacks={[4, 5, 3].map((trays) => ({ shelves: 2, dark: 1, trays }))} microgreenTrays={{ lit: 2, dark: 1 }} boxCalendar={boxCalendar} locationReady leaveOff={[]}
