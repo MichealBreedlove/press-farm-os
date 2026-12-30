@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { addDays } from "@/lib/forecasting/dates";
-import { recipe, sowings, type Balance, type PlanningData } from "@/lib/planning/plan";
+import { extendedHarvest, recipe, sowings, type Balance, type PlanningData } from "@/lib/planning/plan";
 import { WEEKS } from "@/lib/planning/supply";
 import { fieldYields, repeatTarget } from "@/lib/planning/succession";
 import Succession from "./Succession";
+import type { SowInput } from "@/lib/planning/scheduling";
 import { day, control, qty, unitName, weekLabel } from "./format";
 
 type Source = { data: PlanningData; estimates:boolean; trials:Record<string,string>;
@@ -21,12 +22,24 @@ function Schedule({ data, row, estimates, trials, suggested }: Source & { row: B
   const unit = unitName(row.unit);
   const trial = Array.from({ length: weeks }, (_, i) => trials[(row.week + i) + "/" + row.id]).some(Boolean);
   const trays = base.method === "trays";
+  const [method, setMethod] = useState<SowInput["method"] | "">(
+    trays ? "trays" : row.item.sow_method === "transplant" || row.item.sow_method === "direct_seed" ? row.item.sow_method : ""
+  );
+  const [onlyRow, setOnlyRow] = useState("");
+  const [indoor, setIndoor] = useState(String(row.item.indoor_start_weeks ?? ""));
+  const indoorWeeks = method === "transplant" ? Number(indoor) : 0;
+  const fieldDays = Number(days) - indoorWeeks * 7;
+  const timingIssue = trays ? null : !method ? "Choose a starting method to check row space." :
+    method === "transplant" && (!Number.isInteger(indoorWeeks) || indoorWeeks < 1 || indoorWeeks > 52) ?
+      "Enter 1 to 52 whole weeks in trays." :
+      fieldDays < 1 || fieldDays > 730 ? "Allow 1 to 730 days in the field before the first harvest. Include tray time in the total days." : null;
   const event = row.demand.some(d => d.eventQty > 0);
   const repeats = useMemo(()=>repeatTarget(data,row,estimates,trials),[data,row,estimates,trials]);
   const yields = trays ? [] : fieldYields(row,data.succession);
   const runs = first && first >= data.today && first <= addDays(data.today, 365)
     ? sowings(first, row.unit, Number(target), weeks, { ...base, days: Number(days), rate: Number(rate), harvestDays: Number(span) })
     : [];
+  const extension = !trays && runs.length ? extendedHarvest(first, weeks, Number(span)) : null;
   return (
     <section className="mt-4 space-y-4 border-t border-stone-200 pt-4">
       <h3 className="text-lg font-semibold">{row.item.name} · {unit}</h3>
@@ -72,6 +85,18 @@ function Schedule({ data, row, estimates, trials, suggested }: Source & { row: B
         <label className="min-w-0">Yield per {trays ? "tray" : "row foot"} ({unit})
           <input type="number" min="0" step="any" inputMode="decimal" className={control} placeholder="Enter your yield" value={rate} onChange={e => setRate(e.target.value)} />
         </label>
+        {!trays && <label className="min-w-0">How will you start the crop?
+          <select className={control} value={method} onChange={e => setMethod(e.target.value === "transplant" ? "transplant" :
+            e.target.value === "direct_seed" ? "direct_seed" : "")}>
+            <option value="">Choose how to sow</option>
+            <option value="direct_seed">Sow in the field</option>
+            <option value="transplant">Start in trays, transplant later</option>
+          </select>
+        </label>}
+        {method === "transplant" && <label className="min-w-0">Weeks in trays before transplanting
+          <input type="number" min={1} max={52} step={1} inputMode="numeric" className={control} value={indoor}
+            onChange={e => setIndoor(e.target.value)} />
+        </label>}
         <label className="min-w-0">Days from sowing to harvest
           <input type="number" min="1" max="1095" inputMode="numeric" className={control} placeholder="Enter days" value={days} onChange={e => setDays(e.target.value)} />
         </label>
@@ -90,6 +115,8 @@ function Schedule({ data, row, estimates, trials, suggested }: Source & { row: B
       <div aria-live="polite" className="rounded-xl bg-stone-50 p-4">
         {!runs.length ? <p>{target === "0" ? "No additional planting indicated for this amount." : "Enter positive quantities, whole days and a harvest date in the next year to see sow dates."}</p> : <>
           <h3 className="font-bold text-farm-green-dark">Estimated schedule · {runs.length} {runs.length === 1 ? "sowing" : "sowings"}</h3>
+          {timingIssue ? <p className="mt-2 font-semibold text-amber-900">{timingIssue}</p> :
+            method === "transplant" && <p className="mt-1">{indoorWeeks * 7} days in trays and {fieldDays} {fieldDays === 1 ? "day" : "days"} in the field before harvest. Check that the total growing time suits this crop.</p>}
           {runs[0].sow < data.today && <>
             <p className="mt-2 font-semibold text-amber-900">Too late to sow for the first date. Check standing crops or discuss a substitute with the kitchen.</p>
             {Number(days)<=365 && <button type="button" className="min-h-11 font-semibold text-farm-green-dark underline"
@@ -101,12 +128,14 @@ function Schedule({ data, row, estimates, trials, suggested }: Source & { row: B
               <b>{r.amount} {trays && r.amount === 1 ? "tray" : base.method}</b>
             </li>
           ))}</ol>
+          {!trays && <p className="mb-2">The estimate spreads each sowing’s yield evenly across {span} picking {span === "1" ? "day" : "days"}.</p>}
+          {extension && <p className="mb-2 font-semibold text-amber-900">{extension}</p>}
           <p className="text-stone-600">Rounded up per sowing. Check field space, season and other pack sizes before adding a planting.</p>
         </>}
       </div>
-      {!!runs.length && runs[0].sow >= data.today &&
-        <Succession key={[row.id,target,rate,days,span,weeks,first].join("/")} data={data} row={row} runs={runs}
-          trays={trays} duration={Number(span)} weeks={weeks} target={Number(target)} rate={Number(rate)}
+      {!!runs.length && runs[0].sow >= data.today && method && !timingIssue &&
+        <Succession key={method} data={data} row={row} runs={runs} method={method} indoorWeeks={indoorWeeks} extension={extension}
+          onlyRow={onlyRow} setOnlyRow={setOnlyRow} trays={trays} duration={Number(span)} weeks={weeks} target={Number(target)} rate={Number(rate)}
           estimates={estimates} trial={trial}/>}
       {!data.demo && <Link href={trays ? "/admin/microgreens" : "/admin/crop-plan"} className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline">Review {trays ? "microgreens" : "the planting calendar"} →</Link>}
     </section>

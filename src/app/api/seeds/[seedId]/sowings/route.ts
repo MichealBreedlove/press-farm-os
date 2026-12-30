@@ -1,3 +1,4 @@
+import { seedLogAmount } from "@/lib/planting-calendar/seed-log-amount";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/api-auth";
@@ -19,11 +20,10 @@ export async function POST(request: Request, { params }: { params: Params }) {
   try { body = await request.json(); }
   catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
 
-  const amount = typeof body.amount_used === "number"
-    ? body.amount_used
-    : parseFloat(String(body.amount_used));
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return NextResponse.json({ error: "amount_used must be a positive number" }, { status: 400 });
+  const raw = body?.amount_used;
+  const amount = typeof raw === "number" || typeof raw === "string" ? seedLogAmount(Number(raw)) : null;
+  if (amount === null) {
+    return NextResponse.json({ error: "Enter a positive seed amount that can be recorded to two decimal places." }, { status: 400 });
   }
 
   const admin = createAdminClient();

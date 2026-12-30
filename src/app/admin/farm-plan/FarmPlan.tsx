@@ -77,6 +77,7 @@ export default function FarmPlan({data,practice=false}:{data:Dashboard;practice?
           <p>Sow from {r.sow} · First harvest {r.first}</p>
           {r.checkDate&&<p className="text-amber-900">Check the first delivery date. Part of the weekly harvest may arrive later.</p>}
           <p>{r.feet} {r.trays?"trays":"row ft"} across all sowings · {r.room}</p>
+          {r.extension&&<p className="text-amber-900">{r.extension}</p>}
           {!!r.holds.length&&<details><summary className="min-h-11 cursor-pointer py-3 font-semibold">Suggested rows</summary>
             <ul className="space-y-1">{r.holds.map(h=><li key={h}>{h}</li>)}</ul></details>}
           {practice ? <div className="space-y-2">

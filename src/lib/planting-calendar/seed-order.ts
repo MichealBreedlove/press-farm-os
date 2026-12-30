@@ -119,6 +119,8 @@ export interface SowingDetail {
   where:string | null;
   target:string | null;
   starts:number | null;
+  /** Explicit planned field space for counted starts, separate from direct sowing. */
+  transplantFeet?:number | null;
   feet:number | null;
   seeds:number | null;
   reason:SeedNeedReason | null;
@@ -126,6 +128,7 @@ export interface SowingDetail {
 
 export interface SeedOrderLine {
   sowings?: SowingDetail[];
+  stockReview?: string;
   assigned?: { id:string; label:string; review?:string };
   key: string;
   itemId: string | null;
@@ -205,6 +208,8 @@ export function seedOrderList(
       id:p.id, name:p.crop_name.trim(), date:p.sow_date, where:plantingWhereShort(p),
       transplant:tray ? p.transplant_date : null,
       starts:tray && p.quantity_unit==="plants" ? target : null,
+      ...(tray && p.quantity_unit==="plants" && positive(p.bed_feet) ?
+        {transplantFeet:positive(plantingRowFeet(p,layout))} : {}),
       feet:tray ? null : positive(plantingRowFeet(p,layout)),
       target:target && p.quantity_unit ? amountLabel(target,p.quantity_unit) : null,
       seeds:need.seeds, reason:need.reason,
@@ -304,6 +309,7 @@ export function seedOrderCsv(lines: SeedOrderLine[]): string {
     l.plantingIds.length,
     l.seedsNeeded > 0 ? l.seedsNeeded : "",
     l.uncounted.length > 0 ? `${l.uncounted.length} (${Array.from(new Set(l.uncounted.map((u) => u.reason))).join("; ")})` : "",
+    l.stockReview ? [l.assigned?.label,onHandText(l.onHand),l.stockReview,l.assigned?.review].filter(Boolean).join(" / ") :
     l.assigned ? [l.assigned.label,onHandText(l.onHand),l.assigned.review].filter(Boolean).join(" / ") :
       l.lotChecks?.length ? ["Exact match - " + onHandText(l.onHand), ...l.lotChecks.map(v => v.reason+" - "+v.label)].join(" / ") : onHandText(l.onHand),
     l.toOrder === null ? "compare by hand" : l.toOrder,

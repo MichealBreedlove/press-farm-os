@@ -5,7 +5,7 @@ import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import { loadLots } from "@/lib/operations/inventory-server";
-import { loadReorderPlan, season } from "@/lib/operations/reorder-server";
+import { loadSeedPlanning, season } from "@/lib/operations/reorder-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { todayPacific } from "@/lib/utils";
@@ -30,12 +30,13 @@ export default async function SeedOrderPage() {
   const range = season(today);
   const farm = await admin.from("farms").select("id").single();
   const id = !farm.error && farm.data?.id;
-  const lines = id ? await loadLots(admin,id).then(lots=>loadReorderPlan(admin,id,today,lots)).catch(()=>null) : null;
-  if (!lines) return <main className="mx-auto max-w-xl space-y-4 p-5">
+  const planning = id ? await loadLots(admin,id).then(lots=>loadSeedPlanning(admin,id,today,lots)).catch(()=>null) : null;
+  if (!planning) return <main className="mx-auto max-w-xl space-y-4 p-5">
     <h1 className="page-title">Seed order</h1>
     <p role="alert">Could not confirm the calendar and available lots. Check seed counts and reload before ordering.</p>
     <Link className="inline-block py-3 underline" href="/admin/seeds">Back to seed lots</Link>
   </main>;
+  const {plan:lines,reviews}=planning;
   const toOrder = lines.filter((l) => (l.toOrder ?? 0) > 0).length;
   const byHand = lines.filter((l) => l.toOrder === null).length;
 
@@ -49,7 +50,7 @@ export default async function SeedOrderPage() {
         title="Seed Order"
         subtitle={
           lines.length === 0
-            ? "Nothing planned and unsown in the next twelve months"
+            ? reviews.length ? "Check recent seed use before ordering" : "Nothing planned and unsown in the next twelve months"
             : `${lines.length} crop${lines.length === 1 ? "" : "s"} planned · ${toOrder} to order · ${byHand} to compare by hand`
         }
         flower="calendula"
@@ -58,7 +59,7 @@ export default async function SeedOrderPage() {
       <GrowingTabs active="seeds" />
       <div className="px-4 py-4 max-w-3xl mx-auto">
         <Link href="/admin/supplies?view=sowings" className="inline-flex min-h-11 items-center text-sm font-semibold text-farm-green-dark underline">
-          View sowings by date
+          {reviews.length ? "Check seed use ("+reviews.length+") and view sowings" : "View sowings by date"}
         </Link>
         <SeedOrderClient lines={lines} todayIso={today} rangeEnd={range.end} />
       </div>

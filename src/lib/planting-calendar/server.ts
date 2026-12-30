@@ -22,7 +22,8 @@ import type { Database, Json } from "@/types/database";
 import { STATUS_RANK, applyMilestone, harvestWindow, plantingCategoryForItem, plantingEvents, plantingLabel, plantingWhere } from "./compute";
 import { growingFromItem, readStandardTasks, type StandardTask } from "./growing";
 import { lineSowDates, lineTraces, pickPlanting, pickSourcesByItem, readySoon, yieldReport, type CropYield, type HarvestRecord, type PickSource } from "./harvest-record";
-import { parseFieldLayout } from "./layout";
+import { DEFAULT_FIELD_LAYOUT, parseFieldLayout } from "./layout";
+import { seedLogAmount } from "./seed-log-amount";
 import { seedNeedFor, seedUnit, type PlantingSeedLog, type SeedLot } from "./seed-order";
 import { toPlantingRow } from "./row";
 import { sanitizePlantingInput } from "./sanitize";
@@ -511,45 +512,55 @@ export async function syncSeedLog(
     const now = after.status === "cancelled" ? 0 : (STATUS_RANK[after.status ?? "planned"] ?? 0);
     if (was >= 1 && now === 0) {
       const { error } = await admin.from("seed_sowings").delete().eq("planting_id", after.id).eq("notes", SEED_LOG_NOTE);
-      if (error) console.error("[PLANTING] seed log removal failed", error);
+      if (error) return "Check the seed log before recording any more use. The automatic entry could not be removed.";
       return null;
     }
     // Plants bought in have no sowing to take seed.
     if (!(was === 0 && now >= 1) || !after.seed_id || !after.sow_date) return null;
 
-    const { data: existing } = await admin.from("seed_sowings").select("id").eq("planting_id", after.id).limit(1);
-    if (existing && existing.length > 0) return null;
-    const { data: lot } = await admin.from("seeds").select("id, variety, quantity_unit, seeds_per_unit").eq("id", after.seed_id).maybeSingle();
-    if (!lot) return null;
-
-    let amount = typeof seedUsed === "number" && Number.isFinite(seedUsed) && seedUsed > 0 ? seedUsed : null;
-    // The need is counted in seeds. A lot kept in seeds takes it as it is; a lot kept by
-    // weight takes it divided by its seeds per gram. Without that figure nothing is taken off.
-    const perUnit = seedUnit(lot.quantity_unit) === "seeds" ? 1 : Number(lot.seeds_per_unit) > 0 ? Number(lot.seeds_per_unit) : null;
-    if (amount === null && perUnit && after.item_id) {
-      const [itemRes, layoutRes] = await Promise.all([
-        admin.from("items").select("seeds_per_row_ft, seeds_per_cell").eq("id", after.item_id).maybeSingle(),
-        admin.from("farm_settings").select("key, value").eq("key", "field_layout"),
+    const review = "Sown. Check the linked seed log before recording any more use.";
+    const { data: existing, error: lookupError } = await admin.from("seed_sowings")
+      .select("seed_id, amount_used").eq("planting_id", after.id).limit(2);
+    if (lookupError || !existing) return review;
+    if (existing.length) {
+      return existing.length === 1 && existing[0].seed_id === after.seed_id &&
+        Number(existing[0].amount_used) > 0 ? null : review;
+    }
+    const { data: lot, error: lotError } = await admin.from("seeds")
+      .select("id, item_id, variety, quantity_unit, seeds_per_unit, status")
+      .eq("id", after.seed_id).eq("farm_id", after.farm_id).maybeSingle();
+    if (lotError || !lot || lot.status === "discarded" || lot.status === "exhausted" ||
+        (after.item_id && lot.item_id !== after.item_id)) return review;
+    const label = lot.variety || "the selected lot";
+    let amount = seedUsed;
+    const perUnit = seedUnit(lot.quantity_unit) === "seeds" ? 1 : Number(lot.seeds_per_unit);
+    if (amount === null && Number.isFinite(perUnit) && perUnit > 0 && after.item_id) {
+      const [item, layout] = await Promise.all([
+        admin.from("items").select("seeds_per_row_ft, seeds_per_cell")
+          .eq("id", after.item_id).eq("farm_id", after.farm_id).maybeSingle(),
+        admin.from("farm_settings").select("value").eq("farm_id", after.farm_id).eq("key", "field_layout").maybeSingle(),
       ]);
-      if (itemRes.data) {
-        const need = seedNeedFor(toPlantingRow(after), growingFromItem(itemRes.data), parseFieldLayout(layoutRes.data?.[0]?.value));
-        amount = need.seeds === null ? null : Math.round((need.seeds / perUnit) * 100) / 100;
+      if (!item.error && item.data) {
+        // Missing layout data must not invent a row length. Explicit bed
+        // feet and confirmed tray counts remain independently usable.
+        const saved = parseFieldLayout(layout.error ? null : layout.data?.value);
+        const need = seedNeedFor(toPlantingRow(after), growingFromItem(item.data),
+          saved === DEFAULT_FIELD_LAYOUT ? {quadrants:{}} : saved);
+        if (need.seeds !== null) amount = need.seeds / perUnit;
       }
     }
-    if (amount === null) {
-      return `Sown — but no seed was taken off ${lot.variety}: how much it used is not known. Open the planting to enter it.`;
-    }
-    const { error } = await admin
-      .from("seed_sowings")
-      .insert({ seed_id: lot.id, planting_id: after.id, amount_used: amount, sown_on: after.sow_date, notes: SEED_LOG_NOTE });
-    if (error) {
-      console.error("[PLANTING] seed log failed", error);
-      return `Sown — but the seed used could not be taken off ${lot.variety}.`;
-    }
-    return null;
-  } catch (err) {
-    console.error("[PLANTING] syncSeedLog failed", err);
-    return null;
+    if (amount === null) return `Sown. The amount is not known, so no seed was taken off ${label}. Check the planting and record actual use.`;
+    const used = seedLogAmount(amount);
+    if (used === null) return `Sown. No seed was taken off ${label}. Check the unit and amount. The log records positive amounts to two decimals.`;
+    // The planting UUID makes competing automatic saves mutually exclusive
+    // under the existing primary key. Manual entries keep their own IDs.
+    const { error } = await admin.from("seed_sowings").insert({
+      id: after.id, seed_id: lot.id, planting_id: after.id, amount_used: used,
+      sown_on: after.sow_date, notes: SEED_LOG_NOTE,
+    });
+    return error ? review : null;
+  } catch {
+    return "Check the seed log. The change in seed use could not be verified.";
   }
 }
 
@@ -601,7 +612,10 @@ async function patchPlanting(admin: AdminClient, id: string, patch: Record<strin
   const { data, error } = await admin.from("plantings").update(values as PlantingUpdate).eq("id", id).select().maybeSingle();
   if (error) console.error("[PLANTING] planting update failed", error);
   // A sowing finished (or un-finished) from the task list takes its seed off the lot too.
-  if (!error && data && statusBefore !== undefined) await syncSeedLog(admin, statusBefore, data, null);
+  if (!error && data && statusBefore !== undefined) {
+    const notice = await syncSeedLog(admin, statusBefore, data, null);
+    if (notice) console.warn("[PLANTING] Verify seed use after a task status change.");
+  }
   return !error;
 }
 

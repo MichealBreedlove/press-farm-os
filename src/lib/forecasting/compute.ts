@@ -10,6 +10,7 @@
  *   - microgreens  → `microgreen_batches` JOIN `microgreen_crops`
  */
 
+import { QUANTITY_UNITS } from "@/lib/planting-calendar/sanitize";
 import { addDays, daysBetween, isWithin } from "./dates";
 import type {
   AvailabilityBuckets,
@@ -93,6 +94,12 @@ export function fieldCropWindows(
     const end = p.harvest_end as string;
     // overlap test
     if (start > to || end < from) continue;
+    const unit = plantingUnit(p);
+    const recorded = p.quantity_unit?.trim().toLowerCase();
+    // Legacy beds can carry an actual harvest amount, e.g. 5 lbs. Field
+    // inputs (plants, row feet, trays, etc.) can never supply that estimate.
+    const harvestAmount = recorded && recorded === unit?.trim().toLowerCase() &&
+      !recorded.includes(",") && !QUANTITY_UNITS.some(u=>u===recorded);
     out.push({
       source: "field",
       plantingId: p.id,
@@ -100,8 +107,8 @@ export function fieldCropWindows(
       category: plantingCategory(p),
       windowStart: start,
       windowEnd: end,
-      quantity: p.quantity ?? null,
-      unit: plantingUnit(p),
+      quantity: harvestAmount ? p.quantity ?? null : null,
+      unit,
     });
   }
   out.sort((a, b) => a.windowStart.localeCompare(b.windowStart) || a.name.localeCompare(b.name));

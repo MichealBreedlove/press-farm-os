@@ -95,6 +95,22 @@ describe("stepContent — what a step's task says", () => {
     });
   });
 
+  it("labels row feet as a field target on greenhouse tasks and keeps the transplant amount", () => {
+    const p = planting({ quantity:12, quantity_unit:"row_ft", bed_feet:12, location_rows:"1" });
+    expect(stepContent(p,"sow")).toMatchObject({
+      location_place:"greenhouse",
+      description:"Plan for 12 row feet at transplanting. Confirm the seedling count before sowing.",
+      description_es:"El trasplante ocupará 12 pies de hilera. Confirma cuántas plántulas se necesitan antes de sembrar.",
+    });
+    expect(stepContent(p,"transplant").description).toBe("How much: 12 row feet.");
+    expect(stepContent({...p, quantity:1},"sow").description).toContain("1 row foot at transplanting");
+    expect(stepContent({...p, quantity_unit:"plants"},"sow")).toMatchObject({
+      location_place:"greenhouse", location_rows:null,
+      description:"How much: 12 plants. Transplant to Q2 · Row 1.",
+      description_es:"Cuánto: 12 plantas. Destino del trasplante: Q2 · Hilera 1.",
+    });
+  });
+
   it("direct-sows where the planting is, and pulls out with no amount", () => {
     const radish = planting({ crop_name: "Radish", variety: null, planting_stock: "seeds", transplant_date: null, quantity: 5, quantity_unit: "row_ft", bed_feet: null });
     expect(stepContent(radish, "sow")).toMatchObject({

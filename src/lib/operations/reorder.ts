@@ -2,7 +2,10 @@ import { stockSites, type InventoryData, type Stock } from "./inventory";
 import { onHandText, type SeedOrderLine } from "@/lib/planting-calendar/seed-order";
 import { csvCell } from "@/lib/planting-calendar/view";
 
+import type { UsageReview } from "./seed-use";
+
 export type SupplyData = {
+  reviews?: UsageReview[];
   today: string;
   inventory: InventoryData;
   plan: SeedOrderLine[] | null;
@@ -54,7 +57,7 @@ export function reorderList(inventory: InventoryData, plan: SeedOrderLine[] | nu
         context:"Sow " + line.earliestSow, amount, unit:"seeds",
         lotChecks:line.lotChecks, sowings:line.sowings,
         explanation:[line.assigned && "Selected · "+line.assigned.label,
-          line.assigned?.review || (line.lotChecks?.length ? "Check seed lots before ordering" : onHandText(line.onHand) + " available"),
+          line.stockReview || line.assigned?.review || (line.lotChecks?.length ? "Check seed lots before ordering" : onHandText(line.onHand) + " available"),
           detail].filter(Boolean).join(" · "),
       });
     }

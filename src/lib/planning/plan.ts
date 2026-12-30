@@ -165,7 +165,7 @@ export function recipe(row: Balance, crops: Micro[]): Recipe {
     days, harvestDays: item.harvest_window_days,
     note: (history ? "Yield is the median of " + history.plantings + " finished plantings. Check the site and variety before sowing. " : "") +
       (mixed ? "Check the combined growing time for baby and full-size requests." :
-        transplant ? "Include time in trays and in the ground." : "Use the total days from direct sowing to first harvest.") };
+        "Use total days from sowing to first harvest, including any time in trays.") };
 }
 
 export function sowings(first: string, unit: string, target: number, weeks: number, r: Recipe) {
@@ -175,14 +175,25 @@ export function sowings(first: string, unit: string, target: number, weeks: numb
     !Number.isInteger(weeks) || weeks < 1 || weeks > WEEKS || !Number.isFinite(target) || target <= 0 ||
     !Number.isFinite(rate) || !Number.isSafeInteger(Math.ceil(target * weeks / rate))) return [];
   const cycle = method === "trays" ? 7 : harvestDays;
+  // Each calendar entry keeps its full picking window. Match harvests()'s
+  // daily yield even when demand ends partway through the last window.
+  const plan = sizeFromTarget({ yield_per_row_ft: rate, yield_unit: unit, harvest_window_days: cycle },
+    { perWeek: target, weeks });
+  if (!plan) return [];
   const runs = [];
-  for (let offset = 0; offset < weeks * 7; offset += cycle) {
-    const harvest = addDays(first, offset);
-    const plan = sizeFromTarget({ yield_per_row_ft: rate, yield_unit: unit, harvest_window_days: cycle },
-      { perWeek: target, weeks: (weeks * 7 - offset) / 7 });
-    if (plan) runs.push({ sow: addDays(harvest, -days), harvest, amount: plan.feetPerSowing });
+  for (let i = 0; i < plan.sowings; i++) {
+    const harvest = addDays(first, i * plan.everyDays);
+    runs.push({ sow: addDays(harvest, -days), harvest, amount: plan.feetPerSowing });
   }
   return runs;
+}
+
+export function extendedHarvest(first: string, weeks: number, duration: number) {
+  const wanted = weeks * 7;
+  const extra = Math.ceil(wanted / duration) * duration - wanted;
+  if (extra <= 0) return null;
+  return "The last picking window extends " + extra + (extra === 1 ? " day" : " days") +
+    " past your target. Allow for extra produce and keep the row through " + addDays(first, wanted + extra - 1) + ".";
 }
 
 export function weekOf(today: string, day: string) {

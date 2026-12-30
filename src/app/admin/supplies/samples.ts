@@ -49,7 +49,7 @@ export function sampleLotReview(): SupplyData {
     quantity:90,quantity_unit:"plants",location_rows:"4-5"};
   const records=[
     bed,lettuce,
-    {...lettuce,id:"late",sow_date:"2027-02-08",transplant_date:"2027-03-08",quantity:36,location_rows:"6"},
+    {...lettuce,id:"late",sow_date:"2027-02-08",transplant_date:"2027-03-08",quantity:36,bed_feet:12,location_rows:"6"},
     {...lettuce,id:"cherry-row",item_id:"cherry",crop_name:"Tomatoes",variety:"Amber Drop",
       quantity:72,location_quadrant:2,location_rows:"5-8",transplant_date:"2027-03-15"},
     {...bed,id:"logged",crop_name:"Parsley",item_id:"parsley",sow_date:"2026-12-27",location_rows:"8"},
@@ -60,6 +60,8 @@ export function sampleLotReview(): SupplyData {
     ["cherry",{name:"Cherry tomato",seeds_per_row_ft:null,seeds_per_cell:null}],
     ["parsley",{name:"Parsley",seeds_per_row_ft:12,seeds_per_cell:null}],
   ]);
+  data.reviews=[{id:"prior",name:"Lettuce · Ruby Wave",date:"2026-12-28",where:"Q1 R9",
+    reason:"No seed use recorded for the selected lot.",lots:[{id:"compare",name:"Lettuce · Ruby Wave"}]}];
   data.inventory.seeds[0].itemId="mustard";
   data.plan=seedOrderList(records,catalog,data.inventory.seeds.map(lot=>({
     id:lot.id,itemId:lot.itemId??null,variety:lot.variety??null,onHand:lot.quantity??0,

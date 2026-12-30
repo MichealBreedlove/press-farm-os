@@ -12,6 +12,11 @@ for (const width of [320,1280]) {
     const view=page.getByRole("region",{name:"Sowing schedule"});
     const click=(name:string)=>page.getByRole("button",{name,exact:true}).click();
     const fit=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.getByText("Check seed use (1)",{exact:true}).click();
+    await expect(page.getByText("No seed use recorded for the selected lot.",{exact:true})).toBeVisible();
+    await expect(view).not.toContainText("Q1 R9");
+    await fit();
+    await page.getByText("Check seed use (1)",{exact:true}).click();
     await expect(view).toContainText("3 sowings · 162 starts · 25 direct row ft");
     await expect(view).toContainText("72 starts");
     await expect(view).toContainText("Plant out Mar 15, 2027 · Q2 R5-8");
@@ -24,7 +29,7 @@ for (const width of [320,1280]) {
     await search.fill("Q1 R6");
     await expect(view).toContainText("No matching sowings");
     await click("All dates");
-    await expect(view).toContainText("36 starts");
+    await expect(view).toContainText("36 starts · 12 row ft at transplant");
     await expect(view).not.toContainText("90 starts");
     const [download]=await Promise.all([page.waitForEvent("download"),click("Sowings CSV")]);
     expect(download.suggestedFilename()).toBe("sowings-2026-12-15-2027-12-29.csv");
@@ -32,6 +37,8 @@ for (const width of [320,1280]) {
     let csv="";
     for await (const part of stream) csv+=part.toString();
     expect(csv).toContain("2027-02-08,Leaf lettuce");
+    expect(csv).toContain("Transplant row ft");
+    expect(csv.trimEnd()).toMatch(/,12$/);
     expect(csv).not.toContain("2027-01-18");
     await search.clear();
     await click("Overdue");

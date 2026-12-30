@@ -160,8 +160,8 @@ describe("seed used by a sowing (build 5)", () => {
   const world = (lotUnit: string, over: Record<string, unknown> = {}, item: Record<string, unknown> = {}) =>
     seed({
       plantings: [planting(over)],
-      items: [{ id: RADISH, name: "Radish", seeds_per_row_ft: 24, seeds_per_cell: null, standard_tasks: [], ...item }],
-      seeds: [{ id: LOT, variety: "Cherry Belle", quantity_unit: lotUnit }],
+      items: [{ id: RADISH, farm_id:"farm-1", name: "Radish", seeds_per_row_ft: 24, seeds_per_cell: null, standard_tasks: [], ...item }],
+      seeds: [{ id: LOT, farm_id:"farm-1", item_id:RADISH, variety: "Cherry Belle", quantity_unit: lotUnit }],
       seed_sowings: [],
       farm_tasks: [],
       farm_settings: [],
@@ -201,6 +201,38 @@ describe("seed used by a sowing (build 5)", () => {
     expect(sb2._data.seed_sowings).toHaveLength(0);
   });
 
+  it("debits confirmed cells by the saved rate, regardless of field footage",async()=>{
+    const sb=world("seeds",{transplant_date:"2027-01-04",quantity:24,quantity_unit:"plants"},{seeds_per_cell:2});
+    expect((await (await patch("p1",{status:"planted"})).json()).notice).toBeNull();
+    expect(sb._data.seed_sowings).toMatchObject([{id:"p1",planting_id:"p1",seed_id:LOT,amount_used:48}]);
+  });
+  it("never debits stock using fallback row lengths or an unknown tray count",async()=>{
+    for (const over of [{bed_feet:null}, {transplant_date:"2027-01-04",quantity_unit:"row_ft",quantity:10}]) {
+      const sb=world("seeds",over,{seeds_per_cell:2});
+      expect((await (await patch("p1",{status:"planted"})).json()).notice).toMatch(/not known/);
+      expect(sb._data.seed_sowings).toEqual([]);
+    }
+    const sb=world("seeds",{bed_feet:null});
+    sb._data.farm_settings.push({farm_id:"farm-1",key:"field_layout",value:JSON.stringify({quadrants:{1:{rows:12,rowFeet:15}}})});
+    expect((await (await patch("p1",{status:"planted"})).json()).notice).toBeNull();
+    expect(sb._data.seed_sowings[0].amount_used).toBe(720);
+  });
+  it("declines an amount that rounds to zero without undoing the sowing",async()=>{
+    const sb=world("g",{transplant_date:"2027-01-04",quantity:4,quantity_unit:"plants"},{seeds_per_cell:1});
+    sb._data.seeds[0].seeds_per_unit=1000;
+    const json=await (await patch("p1",{status:"planted"})).json();
+    expect(json.notice).toMatch(/two decimals/);
+    expect(json.data.status).toBe("planted");
+    expect(sb._data.seed_sowings).toEqual([]);
+  });
+  it("never duplicates a zero or mismatched entry",async()=>{
+    for (const entry of [{seed_id:"other",amount_used:10},{seed_id:LOT,amount_used:0}]) {
+      const sb=world("seeds");
+      sb._data.seed_sowings.push({id:"original",planting_id:"p1",sown_on:"2026-12-21",...entry});
+      expect((await (await patch("p1",{status:"planted"})).json()).notice).toMatch(/linked seed log/);
+      expect(sb._data.seed_sowings).toHaveLength(1);
+    }
+  });
   it("puts the seed back when the sowing is undone, and leaves entries logged by hand alone", async () => {
     const sb = world("seeds");
     await patch("p1", { status: "planted" });

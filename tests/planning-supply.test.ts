@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { balances, recipe, sowings, trySupply } from "@/lib/planning/plan";
+import { addDays } from "@/lib/forecasting/dates";
+import { balances, extendedHarvest, recipe, sowings, trySupply } from "@/lib/planning/plan";
 import { harvests, portion, type Field, type Micro } from "@/lib/planning/supply";
 import { basil, example, today } from "./qa/planning-fixture";
 
@@ -68,14 +69,32 @@ describe("field and tray supply", () => {
 
 describe("suggested sowings", () => {
   const row = balances(example(),0).find(r => r.unit === "sm")!;
-  it("accounts for indoor weeks, rounds feet up and sizes a shorter final cycle", () => {
+  it("accounts for indoor weeks and maintains the weekly rate during the final cycle", () => {
     const r = recipe({ ...row, item: { ...basil, sow_method:"transplant", indoor_start_weeks:2 } }, []);
     expect(r.days).toBe(35);
     expect(sowings("2027-01-25","sm",5,3,r)).toEqual([
       {sow:"2026-12-21",harvest:"2027-01-25",amount:5},
-      {sow:"2027-01-04",harvest:"2027-02-08",amount:3},
+      {sow:"2027-01-04",harvest:"2027-02-08",amount:5},
     ]);
   });
+  it.each([[1,14],[3,14],[3,10],[2,3],[2,7],[1,49]])(
+    "covers %i weeks with a %i day harvest when projected back into weekly supply", (weeks, duration) => {
+      const first = "2027-01-11";
+      const catalog = { ...basil, harvest_window_days:duration };
+      const runs = sowings(first,"sm",10,weeks,recipe({ ...row,item:catalog },[]));
+      const fields = runs.map((run,i) => ({ ...field, id:"f"+i, quantity:run.amount, location_rows:"1",
+        harvest_start:run.harvest, harvest_end:addDays(run.harvest,duration-1) }));
+      const projections = harvests(today,[catalog],fields,layout,[],[],[],[],new Set());
+      expect(projections.length).toBe(Math.ceil(weeks*7/duration));
+      for (let week=0; week<weeks; week++) {
+        const start = addDays(first,week*7);
+        const expected = projections.reduce((sum,w) => sum + w.yields.sm * portion(w,today,start,addDays(start,6)),0);
+        expect(expected).toBeGreaterThanOrEqual(10-1e-8);
+      }
+      const extension = extendedHarvest(first,weeks,duration);
+      if (weeks*7 % duration === 0) expect(extension).toBeNull();
+      else expect(extension).toContain(fields[fields.length-1].harvest_end);
+    });
   it("plans whole trays by week across a year boundary", () => {
     expect(sowings("2027-01-03","sm",5,2,recipe(row,[crop]))).toEqual([
       {sow:"2026-12-24",harvest:"2027-01-03",amount:2},

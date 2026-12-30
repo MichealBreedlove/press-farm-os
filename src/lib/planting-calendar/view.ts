@@ -382,6 +382,7 @@ const CSV_COLUMNS: { head: string; cell: (p: PlantingRow) => string | number | n
   { head: "Amount", cell: (p) => p.quantity },
   { head: "Unit", cell: (p) => (p.quantity === null ? null : p.quantity_unit) },
   { head: "Notes", cell: (p) => p.notes },
+  { head: "Feet per row", cell: (p) => p.bed_feet ?? null },
 ];
 
 /** The plantings as CSV text, in the order given, with a header row. */

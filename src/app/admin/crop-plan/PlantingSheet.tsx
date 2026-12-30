@@ -1,5 +1,6 @@
 "use client";
 
+import { seedLogAmount } from "@/lib/planting-calendar/seed-log-amount";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Copy, Loader2, Trash2, X } from "lucide-react";
@@ -166,6 +167,10 @@ function rememberedAnchor(): PlanAnchor {
   }
 }
 
+// The date planner stores the offset between first and last picks. The
+// catalog, forecasts and the form count both dates, including a one-day cut.
+const harvestOffset = (days: number) => Math.max(0, days - 1);
+
 function blankForm(todayIso: string, defaults?: SheetDefaults): FormState {
   const base: FormState = {
     crop_name: "",
@@ -176,7 +181,7 @@ function blankForm(todayIso: string, defaults?: SheetDefaults): FormState {
     transplant: false,
     trayDays: 28,
     daysToMaturity: 45,
-    harvestDays: 30,
+    harvestDays: harvestOffset(30),
     transplant_date: null,
     harvest_start: null,
     harvest_end: null,
@@ -217,7 +222,7 @@ function formFromPlanting(p: PlantingRow): FormState {
     trayDays: tray ? diffDays(p.sow_date as string, p.transplant_date as string) : 28,
     daysToMaturity:
       fieldDate && p.harvest_start ? Math.max(1, diffDays(fieldDate, p.harvest_start)) : (p.days_to_maturity ?? 45),
-    harvestDays: p.harvest_start && p.harvest_end ? Math.max(0, diffDays(p.harvest_start, p.harvest_end)) : 30,
+    harvestDays: p.harvest_start && p.harvest_end ? Math.max(0, diffDays(p.harvest_start, p.harvest_end)) : harvestOffset(30),
     transplant_date: tray ? p.transplant_date : null,
     harvest_start: p.harvest_start,
     harvest_end: p.harvest_end,
@@ -345,6 +350,7 @@ export function PlantingSheet({
         }
       : blankForm(todayIso, defaults),
   );
+  const [clearingDays, setClearingDays] = useState(false);
   const [repeatOn, setRepeatOn] = useState(false);
   const [repeatEvery, setRepeatEvery] = useState(14);
   const [repeatCount, setRepeatCount] = useState(4);
@@ -440,7 +446,7 @@ export function PlantingSheet({
       next.harvestSize = null;
       if (item.days_to_maturity && item.days_to_maturity > 0) next.daysToMaturity = item.days_to_maturity;
       if (item.indoor_start_weeks && item.indoor_start_weeks > 0) next.trayDays = item.indoor_start_weeks * 7;
-      if (item.harvest_window_days && item.harvest_window_days > 0) next.harvestDays = item.harvest_window_days;
+      if (item.harvest_window_days && item.harvest_window_days > 0) next.harvestDays = harvestOffset(item.harvest_window_days);
       if (!next.transplant && next.anchor === "transplant") next.anchor = "sow";
       // The numbers changed, not a date: whichever date "Plan from" holds stays put.
       return { ...next, ...replan(next, "daysToMaturity") };
@@ -468,23 +474,28 @@ export function PlantingSheet({
   const savedLot = planting?.seed_id ? (seedLots.find((l) => l.id === planting.seed_id) ?? null) : null;
   const lotUnit = savedLot ? seedUnit(savedLot.unit) : "";
   /** Seeds this planting takes, when the crop's numbers and the planting's feet or plant count allow it. */
-  const seedsForPlanting = mode === "edit" && planting ? seedNeedFor(planting, pickedItem ?? null, layout).seeds : null;
-  const [seedUsed, setSeedUsed] = useState(() => (savedLot && seedUnit(savedLot.unit) === "seeds" && seedsForPlanting ? String(seedsForPlanting) : ""));
+  // A hint must never turn into an explicit debit. The server rechecks
+  // the saved crop and measured layout when no amount is supplied.
+  const seedsForPlanting = mode === "edit" && planting && lotUnit === "seeds" ?
+    seedNeedFor(planting, items.find(i => i.id === planting.item_id) ?? null, { quadrants:{} }).seeds : null;
+  const [seedUsed, setSeedUsed] = useState("");
+  const seedAmount = seedLogAmount(Number(seedUsed));
+  const checkSeedLog = seedLog && ((!!planting?.seed_id && seedLog.seed_id !== planting.seed_id) || !(seedLog.amount_used > 0));
   const [seedBusy, setSeedBusy] = useState(false);
   const isSown = mode === "edit" && !!planting && !!planting.sow_date && !["planned", "cancelled"].includes(planting.status ?? "planned");
   async function logSeed() {
-    if (!planting || !savedLot || !(Number(seedUsed) > 0)) return;
+    if (!planting || !savedLot || seedLog || seedAmount === null) return;
     setSeedBusy(true);
     setError(null);
     try {
       const res = await fetch(`/api/seeds/${savedLot.id}/sowings`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount_used: Number(seedUsed), planting_id: planting.id, sown_on: planting.sow_date }),
+        body: JSON.stringify({ amount_used: seedAmount, planting_id: planting.id, sown_on: planting.sow_date }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.sowing?.id) throw new Error(json.error ?? NOT_SAVED);
-      onSeedLogged({ planting_id: planting.id, seed_id: savedLot.id, amount_used: Number(seedUsed), sown_on: planting.sow_date ?? todayIso });
+      onSeedLogged({ planting_id: planting.id, seed_id: savedLot.id, amount_used: seedAmount, sown_on: planting.sow_date ?? todayIso });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't log the seed.");
     } finally {
@@ -500,23 +511,29 @@ export function PlantingSheet({
   const sized = pickedItem && sizeable ? sizeFromTarget(pickedItem, { perWeek: Number(sizePerWeek), weeks: Number(sizeWeeks) }) : null;
   const rowsChosen = quadrant ? parseRows(form.where?.location_rows).length : 0;
   const sizedRows = sized ? splitOverRows(sized.feetPerSowing, rowLength, rowsChosen) : null;
+  const repeatIssue = mode === "new" && sized && sized.sowings > 1
+    ? sized.everyDays > 365 ? "These sowings are more than a year apart. Add them individually."
+      : sized.sowings > 26 ? "The calendar accepts up to 26 sowings at once. Shorten the request and plan the rest separately." : null
+    : null;
   function applySize() {
-    if (!sized || !sizedRows) return;
+    if (!sized || !sizedRows || repeatIssue) return;
     // An amount in row feet is read as feet of EACH row, so it is only filled in when one row is enough.
-    const fillAmount = form.quantity === "" && sizedRows.rows === 1;
+    const fillAmount = (form.quantity === "" || (form.quantity_unit === "row_ft" && mode === "new")) && sizedRows.rows === 1;
     setForm((f) => {
       const next = {
         ...f,
         bedFeet: feetText(sizedRows.feetEach),
-        harvestDays: sized.harvestDays,
+        harvestDays: harvestOffset(sized.harvestDays),
         ...(fillAmount ? { quantity: String(sized.feetPerSowing), quantity_unit: "row_ft" } : {}),
       };
       return { ...next, ...replan(next, "harvestDays") };
     });
-    if (mode === "new" && sized.sowings > 1) {
-      setRepeatOn(true);
-      setRepeatEvery(sized.everyDays);
-      setRepeatCount(Math.min(26, sized.sowings));
+    if (mode === "new") {
+      setRepeatOn(sized.sowings > 1);
+      if (sized.sowings > 1) {
+        setRepeatEvery(sized.everyDays);
+        setRepeatCount(sized.sowings);
+      }
     }
   }
   // Units for a harvest added by hand: the crop's own first, then every other one.
@@ -542,7 +559,7 @@ export function PlantingSheet({
 
   const repeatDates = useMemo(
     () =>
-      repeatOn && isIsoDate(form.sow_date)
+      repeatOn && Number.isInteger(repeatEvery) && repeatEvery >= 1 && repeatEvery <= 365 && isIsoDate(form.sow_date)
         ? expandSuccession({ sow_date: form.sow_date }, repeatEvery, repeatCount).map((r) => r.sow_date as string)
         : [],
     [repeatOn, form.sow_date, repeatEvery, repeatCount],
@@ -551,6 +568,11 @@ export function PlantingSheet({
   async function save() {
     if (!form.crop_name.trim()) {
       setError("Give the planting a crop name.");
+      return;
+    }
+    if (mode === "new" && repeatOn && (!Number.isInteger(repeatCount) || repeatCount < 2 || repeatCount > 26 ||
+        !Number.isInteger(repeatEvery) || repeatEvery < 1 || repeatEvery > 365)) {
+      setError("Choose 2 to 26 sowings spaced 1 to 365 days apart, or turn off repeat.");
       return;
     }
     setBusy("save");
@@ -583,6 +605,10 @@ export function PlantingSheet({
 
   async function markDone() {
     if (!planting || !next) return;
+    if (next.kind === "sow" && savedLot && !seedLog && seedUsed !== "" && seedAmount === null) {
+      setError("Enter a positive seed amount that rounds to at least 0.01, or clear the field for automatic calculation.");
+      return;
+    }
     setBusy("done");
     setError(null);
     try {
@@ -592,7 +618,7 @@ export function PlantingSheet({
         body: JSON.stringify({
           ...applyMilestone(planting, next.kind, doneOn),
           // Sowing from a picked lot: the amount it took, in the lot's unit.
-          ...(next.kind === "sow" && savedLot && Number(seedUsed) > 0 ? { seed_used: Number(seedUsed) } : {}),
+          ...(next.kind === "sow" && savedLot && !seedLog && seedAmount !== null ? { seed_used: seedAmount } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -696,7 +722,7 @@ export function PlantingSheet({
                   Mark {MILESTONE_META[next.kind].doneLabel.toLowerCase()}
                 </button>
               </div>
-              {next.kind === "sow" && savedLot && (
+              {next.kind === "sow" && savedLot && !seedLog && (
                 <div className="flex items-end gap-2">
                   <div className="w-32">
                     <label className="form-label" htmlFor="pc-seed-used">Seed used ({lotUnit})</label>
@@ -708,12 +734,13 @@ export function PlantingSheet({
                       step="any"
                       value={seedUsed}
                       onChange={(e) => setSeedUsed(e.target.value)}
-                      placeholder="optional"
+                      placeholder={seedsForPlanting ? "Auto · " + seedsForPlanting : "Optional"}
                       className="input-field"
                     />
                   </div>
                   <p className="flex-1 text-[11px] text-farm-muted leading-snug pb-1">
-                    Taken off {savedLot.variety ?? "the lot"} ({Number(savedLot.onHand.toFixed(2))} {lotUnit} on hand) when you mark it sown.
+                    {savedLot.variety ?? "Selected lot"} · {Number(savedLot.onHand.toFixed(2))} {lotUnit} on hand.
+                    {" "}Leave blank to calculate from saved quantities and rates when available.
                   </p>
                 </div>
               )}
@@ -803,7 +830,10 @@ export function PlantingSheet({
                 </p>
               </div>
             )}
-            {isSown && savedLot && (
+            {checkSeedLog && <p role="alert" className="text-sm font-semibold text-amber-900">
+              The linked seed record has no usable amount or belongs to another lot. Review the seed log before recording any use.
+            </p>}
+            {isSown && savedLot && !checkSeedLog && (
               <div className="rounded-xl border border-farm-dark/10 p-3 space-y-2">
                 {seedLog ? (
                   <p className="text-sm text-farm-dark">
@@ -812,7 +842,7 @@ export function PlantingSheet({
                   </p>
                 ) : (
                   <>
-                    <p className="text-sm text-farm-dark">No seed has been taken off {savedLot.variety ?? "the lot"} for this sowing.</p>
+                    <p className="text-sm text-farm-dark">No use of {savedLot.variety ?? "the lot"} is linked to this sowing. Check the seed log before adding an entry.</p>
                     <div className="flex items-end gap-2">
                       <div className="w-32">
                         <label className="form-label" htmlFor="pc-seed-log">Seed used ({lotUnit})</label>
@@ -829,14 +859,18 @@ export function PlantingSheet({
                       </div>
                       <button
                         type="button"
+                        title="Log the amount in the lot's unit"
                         onClick={logSeed}
-                        disabled={seedBusy || !(Number(seedUsed) > 0)}
+                        disabled={seedBusy || seedAmount === null}
                         className="min-h-[44px] px-3 rounded-md border border-pf-master-gold/30 text-sm text-farm-dark hover:bg-farm-cream inline-flex items-center gap-2 disabled:opacity-40"
                       >
                         {seedBusy && <Loader2 className="w-4 h-4 animate-spin" />}
                         Log it
                       </button>
                     </div>
+                    {seedUsed !== "" && seedAmount === null && <p role="alert" className="text-sm text-amber-900">
+                      Check the unit and amount. The log records positive amounts to two decimal places.
+                    </p>}
                   </>
                 )}
               </div>
@@ -938,9 +972,17 @@ export function PlantingSheet({
                   id="pc-hd"
                   type="number"
                   inputMode="numeric"
-                  min={0}
-                  value={form.harvestDays || ""}
-                  onChange={(e) => plan({ harvestDays: Number(e.target.value) || 0 }, "harvestDays")}
+                  min={1}
+                  max={730}
+                  step={1}
+                  value={clearingDays ? "" : form.harvestDays + 1}
+                  onBlur={() => setClearingDays(false)}
+                  onChange={(e) => {
+                    const days = e.target.valueAsNumber;
+                    const valid = Number.isSafeInteger(days) && days >= 1 && days <= 730;
+                    setClearingDays(!valid);
+                    if (valid) plan({ harvestDays: harvestOffset(days) }, "harvestDays");
+                  }}
                   className="input-field"
                 />
               </div>
@@ -1130,7 +1172,7 @@ export function PlantingSheet({
               )}
               {sizeable ? (
                 <div className="rounded-xl border border-farm-dark/10 p-3 space-y-3">
-                  <p className="text-sm text-farm-dark">Or start from what the kitchen needs:</p>
+                  <p className="text-sm text-farm-dark">Calculate row feet from kitchen demand</p>
                   <div className="grid grid-cols-2 gap-3 items-end">
                     <div>
                       <label className="form-label" htmlFor="pc-size-week">{unitLabel(pickedItem.yield_unit)} a week</label>
@@ -1168,22 +1210,26 @@ export function PlantingSheet({
                         </span>{" "}
                         · {sized.feetPerSowing} ft of row{sized.sowings === 1 ? "" : " each"}
                         {sizedRows.rows > 1 ? ` (${sizedRows.rows} rows, ${feetText(sizedRows.feetEach)} ft of each)` : ""}.
-                        {mode === "edit" && sized.sowings > 1 ? " This planting is one of them; add the others as their own plantings." : ""}
+                        {sized.sowings * sized.harvestDays > Math.round(Number(sizeWeeks) * 7) &&
+                          " The last harvest continues beyond the requested weeks. Allow for extra produce and row space."}
+                        {mode === "edit" && sized.sowings > 1 ? " This planting is one of them. Add the others as their own plantings." : ""}
                         {sizedRows.rows > Math.max(1, rowsChosen) && quadrant ? " Pick that many rows under Where." : ""}
                       </p>
+                      {repeatIssue && <p role="alert" className="text-sm text-amber-900">{repeatIssue}</p>}
                       <button
                         type="button"
+                        disabled={!!repeatIssue}
                         onClick={applySize}
-                        className="min-h-[44px] px-3 rounded-md border border-pf-master-gold/30 text-sm text-farm-dark hover:bg-farm-cream"
+                        className="min-h-[44px] px-3 rounded-md border border-pf-master-gold/30 text-sm text-farm-dark hover:bg-farm-cream disabled:opacity-50"
                       >
                         Use these numbers
                       </button>
                     </>
                   )}
                   <p className="text-[11px] text-farm-muted leading-snug">
-                    Worked from {pickedItem.name}&apos;s numbers: {aboutAmount(pickedItem.yield_per_row_ft ?? 0)}{" "}
-                    {unitLabel(pickedItem.yield_unit)} from a foot of row over a {pickedItem.harvest_window_days}-day harvest, spread
-                    evenly. One sowing covers one harvest; more follow as each runs out.
+                    Each foot of {pickedItem.name} yields about {aboutAmount(pickedItem.yield_per_row_ft ?? 0)}{" "}
+                    {unitLabel(pickedItem.yield_unit)} over {pickedItem.harvest_window_days} days. The estimate spreads that yield
+                    evenly and rounds up to whole feet for each sowing.
                   </p>
                 </div>
               ) : (

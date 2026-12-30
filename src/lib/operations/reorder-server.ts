@@ -6,12 +6,13 @@ import { DEFAULT_FIELD_LAYOUT, isBackup, parseFieldLayout } from "@/lib/planting
 import { toPlantingRow } from "@/lib/planting-calendar/row";
 import { seedOrderList, type SeedLot as PlanLot } from "@/lib/planting-calendar/seed-order";
 import type { SeedLot } from "./inventory";
+import { reviewSeedUse, type SeedLink } from "./seed-use";
 import { checkSeedLots } from "./seed-checks";
 
 type Db = ReturnType<typeof createAdminClient>;
 type Tables = Database["public"]["Tables"];
 type Crop = Pick<Tables["items"]["Row"],"id" | "name" | "seeds_per_row_ft" | "seeds_per_cell">;
-type Planned = Tables["plantings"]["Row"] & {seed_sowings:{id:string}[]};
+type Planned = Tables["plantings"]["Row"] & {seed_sowings:SeedLink[]};
 type Factor = Pick<Tables["seeds"]["Row"],"id" | "seeds_per_unit">;
 
 export function season(today: string) {
@@ -20,10 +21,10 @@ export function season(today: string) {
 
 /** Use the same lots and remaining amounts as the stock panel. Never
  * interpret a failed count or a truncated read as an empty shelf. */
-export async function loadReorderPlan(db: Db, farm: string, today: string, lots: SeedLot[]) {
+export async function loadSeedPlanning(db: Db, farm: string, today: string, lots: SeedLot[]) {
   const range = season(today);
   const [rows,catalog,factors,layout] = await Promise.all([
-    fetchAllRows<Planned>((lo,hi) => db.from("plantings").select("*,seed_sowings(id)")
+    fetchAllRows<Planned>((lo,hi) => db.from("plantings").select("*,seed_sowings(seed_id,amount_used)")
       .eq("farm_id",farm).gte("sow_date",range.start).lte("sow_date",range.end).order("id").range(lo,hi)),
     fetchAllRows<Crop>((lo,hi)=> db.from("items")
       .select("id,name,seeds_per_row_ft,seeds_per_cell").eq("farm_id",farm)
@@ -45,11 +46,18 @@ export async function loadReorderPlan(db: Db, farm: string, today: string, lots:
   const parsed = parseFieldLayout(layout.data?.value);
   // Default row lengths are illustrative and must never create a buy quantity.
   const lengths = parsed === DEFAULT_FIELD_LAYOUT ? { quadrants:{} } : parsed;
-  // Only presence is needed. The left join keeps unlogged plans and follows
-  // the same farm and date restrictions as the paginated parent rows.
+  // The left join retains unlogged rows within the same farm and date range.
   if (rows.data.some(p=>!Array.isArray(p.seed_sowings))) throw new Error("Verify linked sowings.");
-  const logged = new Set(rows.data.filter(p=>p.seed_sowings.length).map(p=>p.id));
-  const plantings = rows.data.map(toPlantingRow).filter(p=>!isBackup(p));
-  return seedOrderList(plantings,new Map(catalog.data.map(c=>[c.id,c])),shelf,lengths,range,logged)
-    .map(line=>checkSeedLots(line,lots));
+  const records = rows.data.map(p=>({planting:toPlantingRow(p),links:p.seed_sowings}));
+  const {reviews,logged,held,verifyStock} = reviewSeedUse(records,lots);
+  // An ambiguous entry appears once under verification. Never present it
+  // as either a new sowing to prepare or confirmed usage.
+  const plantings = records.map(r=>r.planting).filter(p=>!isBackup(p) && !held.has(p.id));
+  const plan = seedOrderList(plantings,new Map(catalog.data.map(c=>[c.id,c])),shelf,lengths,range,logged)
+    .map(line=>verifyStock(checkSeedLots(line,lots)));
+  return {plan,reviews};
+}
+
+export async function loadReorderPlan(db: Db, farm: string, today: string, lots: SeedLot[]) {
+  return (await loadSeedPlanning(db,farm,today,lots)).plan;
 }

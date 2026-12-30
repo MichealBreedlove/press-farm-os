@@ -33,6 +33,7 @@ grant all on all tables in schema public to service_role;
 \ir ../../supabase/migrations/127_sowing_approval.sql
 \ir ../../supabase/migrations/130_task_due_kind.sql
 \ir ../../supabase/migrations/132_sowing_task_windows.sql
+\ir ../../supabase/migrations/134_sowing_transplant_counts.sql
 set local role service_role;
 do $$
 declare
@@ -117,6 +118,125 @@ begin
   if (select count(*) from farm_tasks where assigned_to=owner_id and microgreen_crop_id=recipe_id) <> 1
      or exists(select 1 from microgreen_batches) then raise exception 'Unexpected tray side effect'; end if;
 end $$;
+
+-- Separate farm to exercise counted transplants alongside the v1 fixtures.
+do $$
+declare
+  d date := (clock_timestamp() at time zone 'America/Los_Angeles')::date;
+  manager uuid := gen_random_uuid();
+  worker uuid := gen_random_uuid();
+  farm uuid := gen_random_uuid();
+  crop uuid := gen_random_uuid();
+  first_id uuid := gen_random_uuid();
+  second_id uuid := gen_random_uuid();
+  next_id uuid := gen_random_uuid();
+  base jsonb;
+  pieces jsonb;
+  jobs jsonb;
+  plan jsonb;
+  bad jsonb;
+begin
+  if not has_function_privilege('service_role','public.approve_sowing_plan_v2(jsonb)','execute')
+    or has_function_privilege('authenticated','public.approve_sowing_plan_v2(jsonb)','execute')
+    or has_function_privilege('anon','public.approve_sowing_plan_v2(jsonb)','execute') then
+    raise exception 'Counted transplants must be service-only';
+  end if;
+  insert into profiles values(manager,'admin',true),(worker,'head_farmhand',true);
+  insert into items values(crop,farm,'Basil','herbs_leaves','sm',array[6],'[]',false);
+  insert into farm_settings values(farm,'field_layout','measured');
+  base := jsonb_build_object('farm_id',farm,'item_id',crop,'crop_name','Basil','location_quadrant',1,
+    'sow_date',d,'transplant_date',d+21,'harvest_start',d+45,'harvest_end',d+51,'termination_date',d+51,
+    'quantity_unit','plants');
+  pieces := jsonb_build_array(
+    base || jsonb_build_object('id',first_id,'location_rows','14','quantity',18,'bed_feet',9),
+    base || jsonb_build_object('id',second_id,'location_rows','15','quantity',6,'bed_feet',3));
+  select jsonb_agg(jsonb_build_object('farm_id',farm,'item_id',crop,'planting_id',p->>'id','source','planting',
+    'type',kind,'planting_step',step,'due_date',p->>date_key,'title',step || ' basil','priority',2) order by ord,idx)
+    into jobs from jsonb_array_elements(pieces) with ordinality as r(p,ord)
+    cross join (values (1,'sow','sow','sow_date'),(2,'transplant','transplant','transplant_date'),
+                       (3,'pull','terminate','termination_date')) as steps(idx,step,kind,date_key);
+  plan := jsonb_build_object('actor',manager,'person',worker,'farm',farm,'today',d,'trays',false,
+    'plantings',pieces,'tasks',jobs,'snapshot',jsonb_build_object(
+      'layout','measured','fields','[]'::jsonb,'fieldTasks','[]'::jsonb,'recipes','[]'::jsonb,
+      'item',(select to_jsonb(i) - 'farm_id' - 'is_archived' from items i where i.id=crop)));
+
+  for bad in select test from (values
+    (jsonb_set(plan,'{actor}',to_jsonb(worker))),
+    (jsonb_set(plan,'{trays}','true')),
+    (jsonb_set(plan,'{plantings}','[]')),
+    (jsonb_set(plan,'{snapshot,layout}','"stale"')),
+    (jsonb_set(plan,'{plantings,1,quantity_unit}','"row_ft"')),
+    (plan #- '{plantings,0,quantity}'),
+    (jsonb_set(plan,'{plantings,0,quantity}','0')),
+    (jsonb_set(plan,'{plantings,1,quantity}','-1')),
+    (jsonb_set(plan,'{plantings,1,quantity}','1000001')),
+    (jsonb_set(plan,'{plantings,1,quantity}','6.1')),
+    (jsonb_set(plan,'{plantings,1,quantity}','"6"')),
+    (jsonb_set(plan,'{plantings,1,bed_feet}','0')),
+    (jsonb_set(plan,'{plantings,0,bed_feet}','9.01')),
+    (plan #- '{plantings,1,transplant_date}'),
+    (jsonb_set(plan,'{plantings,0,harvest_start}',to_jsonb(d+21))),
+    (jsonb_set(jsonb_set(plan,'{plantings,0,transplant_date}',to_jsonb(d)),'{tasks,1,due_date}',to_jsonb(d))),
+    (plan #- '{tasks,0}'),
+    (plan #- '{tasks,4}'),
+    (jsonb_set(plan,'{tasks,3,due_date}',to_jsonb(d+1))),
+    (jsonb_set(plan,'{tasks,4,due_date}',to_jsonb(d+22))),
+    (jsonb_set(plan,'{tasks,4,type}','"maintenance"')),
+    (jsonb_set(plan,'{tasks}',jobs || jsonb_build_array(jobs->4)))
+  ) as cases(test) loop
+    if approve_sowing_plan_v2(bad) is not false then raise exception 'Invalid transplant plan accepted: %', bad; end if;
+  end loop;
+  insert into farm_tasks(farm_id,item_id,title,type,source,status,due_date,due_kind)
+    values(farm,crop,'Week conflict','sow','manual','open',d+3,'week');
+  if approve_sowing_plan_v2(jsonb_set(plan,'{snapshot,fieldTasks}',
+      (select jsonb_agg(jsonb_build_object('id',id,'due_date',due_date)) from farm_tasks where farm_id=farm))) then
+    raise exception 'Overlapping sow week allowed for transplants';
+  end if;
+  delete from farm_tasks where farm_id=farm and title='Week conflict';
+  begin
+    perform approve_sowing_plan_v2(plan #- '{tasks,4,title}');
+    raise exception 'Invalid transplant task should abort all writes';
+  exception when not_null_violation then null;
+  end;
+  if exists (select from plantings where farm_id=farm) or exists (select from farm_tasks where farm_id=farm) then
+    raise exception 'Partial transplant save';
+  end if;
+
+  if approve_sowing_plan_v2(plan) is not true then raise exception 'Split transplant plan failed'; end if;
+  if approve_sowing_plan_v2(plan) is not false then raise exception 'Stale transplant retry'; end if;
+  if (select count(*) from plantings where farm_id=farm and status='planned' and quantity_unit='plants'
+      and task_assignee_ids=array[worker] and ((id=first_id and quantity=18 and bed_feet=9)
+        or (id=second_id and quantity=6 and bed_feet=3))) <> 2
+    or (select count(*) from farm_tasks where farm_id=farm) <> 6
+    or (select count(*) from farm_tasks where farm_id=farm and assigned_to=worker and status='open'
+      and planting_id in (first_id,second_id) and ((type='sow' and due_date=d)
+        or (type='transplant' and due_date=d+21))) <> 4 then
+    raise exception 'Count, footage or assigned transplant tasks changed';
+  end if;
+
+  -- A later v1 direct sow must compare the committed seedling counts and
+  -- footage in its own locked snapshot. Neither earlier row may change.
+  plan := jsonb_set(plan,'{snapshot,fields}',(select jsonb_agg(to_jsonb(p) order by p.id) from (
+    select id,crop_name,item_id,variety,status,sow_date,transplant_date,harvest_start,harvest_end,termination_date,
+      bed_feet,quantity,quantity_unit,location_place,location_quadrant,location_rows,harvest_size
+      from plantings where farm_id=farm
+  ) p));
+  plan := jsonb_set(plan,'{snapshot,fieldTasks}',(select jsonb_agg(jsonb_build_object('id',id,'due_date',due_date)
+    order by id) from farm_tasks where farm_id=farm and type='sow'));
+  plan := plan || jsonb_build_object('plantings',jsonb_build_array(((pieces->0) - 'transplant_date') ||
+    jsonb_build_object('id',next_id,'sow_date',d+60,'harvest_start',d+90,'harvest_end',d+96,'termination_date',d+96,
+      'quantity',9,'quantity_unit','row_ft')),
+    'tasks',jsonb_build_array((jobs->0) || jsonb_build_object('planting_id',next_id,'due_date',d+60)));
+  if approve_sowing_plan_v1(jsonb_set(plan,'{snapshot,fields,0,quantity}','999')) then
+    raise exception 'Stale transplant count ignored by v1';
+  end if;
+  if approve_sowing_plan_v1(plan) is not true then raise exception 'Fresh v1 snapshot failed after v2'; end if;
+  if not exists (select from plantings where id=next_id and quantity_unit='row_ft' and quantity=9 and bed_feet=9)
+    or (select sum(quantity) from plantings where id in (first_id,second_id) and quantity_unit='plants') is distinct from 24 then
+    raise exception 'Unexpected change to saved planting units';
+  end if;
+end $$;
+
 -- Preserve the synthetic rows for a dump/restore only in the fresh CI database.
 \if :{?retain_fixture}
 commit;

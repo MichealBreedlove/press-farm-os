@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { previewOnly } from "@/lib/operations/preview";
 import { loadInventory } from "@/lib/operations/inventory-server";
-import { loadReorderPlan, season } from "@/lib/operations/reorder-server";
+import { loadSeedPlanning, season } from "@/lib/operations/reorder-server";
 import { todayPacific } from "@/lib/utils";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import Supplies from "./Supplies";
@@ -25,7 +25,7 @@ export default async function SuppliesPage({searchParams}:{searchParams?:Promise
     <p role="alert">Could not verify the farm or supply counts. Reload before editing inventory.</p>
     <Link href="/admin/dashboard" className="inline-block py-3 underline">Back to Today</Link>
   </main>;
-  const plan = SEEDS_ENABLED && !inventory.seedIssue ?
-    await loadReorderPlan(db,id,today,inventory.seeds).catch(()=>null) : null;
-  return <Supplies sowings={(await searchParams)?.view==="sowings"} initial={{today,inventory,plan,rangeEnd:season(today).end}} practice={previewOnly()} />;
+  const planning = SEEDS_ENABLED && !inventory.seedIssue ?
+    await loadSeedPlanning(db,id,today,inventory.seeds).catch(()=>null) : null;
+  return <Supplies sowings={(await searchParams)?.view==="sowings"} initial={{today,inventory,plan:planning?.plan ?? null,reviews:planning?.reviews,rangeEnd:season(today).end}} practice={previewOnly()} />;
 }

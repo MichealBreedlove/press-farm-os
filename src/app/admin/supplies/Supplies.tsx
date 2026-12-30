@@ -78,6 +78,21 @@ export default function Supplies({initial, practice=false, sowings=false}:{
             (tab===label ? "bg-farm-green-dark text-white" : "text-farm-dark")}>{label}</button>)}
     </div>
 
+    {SEEDS_ENABLED && !seedIssue && !!initial.reviews?.length &&
+      <details className="rounded-xl border border-amber-200 bg-amber-50 px-4 text-amber-950">
+        <summary className="cursor-pointer py-3 font-semibold">Check seed use ({initial.reviews.length})</summary>
+        <p className="text-sm">Check the planting and lot history before adjusting stock. These rows are separate from sowing targets. Affected orders stay under review.</p>
+        <ul className="divide-y divide-amber-200 text-sm">
+          {initial.reviews.map(r=><li className="py-3" key={r.id}>
+            <strong>{r.name}</strong> · {r.date}{r.where && " · "+r.where}
+            <p>{r.reason}</p>
+            {r.lots.map(lot=>practice ? <p key={lot.id}>{lot.name}</p> :
+              <Link key={lot.id} href={"/admin/seeds/"+lot.id} prefetch={false}
+                className="flex min-h-11 items-center underline">Check {lot.name}</Link>)}
+          </li>)}
+        </ul>
+        {!practice && <Link className="inline-flex min-h-11 items-center underline" href="/admin/crop-plan" prefetch={false}>Check the planting calendar</Link>}
+      </details>}
     {/* Keep the editor mounted so checking the list never discards a draft. */}
     <div hidden={tab!=="Stock counts"}>
       <InventoryPanel data={current} site="all" preview={practice} onChange={setInventory} onSaving={setBusy} />
@@ -99,7 +114,8 @@ export default function Supplies({initial, practice=false, sowings=false}:{
           Possible matches are for review only. They do not change lot assignments or quantities.
         </p>}
         <List title="Seed needs" rows={list.seeds} practice={practice}
-          empty={initial.plan?.length ? "Recorded seed covers the planned sowings." : "No planned sowings in this period."} />
+          empty={initial.reviews?.length ? "Check seed use above before ordering." :
+            initial.plan?.length ? "Recorded seed covers the planned sowings." : "No planned sowings in this period."} />
       </>}
       {!!entries.length && !seedIssue && !practice && <button type="button" onClick={exportList}
         className="min-h-11 rounded-xl bg-farm-green-dark px-4 py-2 text-sm font-semibold text-white print:hidden">

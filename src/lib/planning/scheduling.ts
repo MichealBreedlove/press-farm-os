@@ -6,15 +6,16 @@ import { MAX_PLANTING_BATCH } from "@/lib/planting-calendar/sanitize";
 import { planPlantingTasks, type PlantingTaskInsert } from "@/lib/planting-calendar/tasks";
 import type { PlantingRow } from "@/lib/planting-calendar/types";
 import type { TaskPerson } from "@/lib/tasks/people";
-import { sowings, type Balance, type PlanningData } from "./plan";
+import { extendedHarvest, sowings, type Balance, type PlanningData } from "./plan";
 import { fitRuns, successionData, traySpace, type DatedField } from "./succession";
+import { rowLabels, splitProblem, splitStarts, validStarts } from "./starts";
 import { WEEKS } from "./supply";
 
 export type SowInput = {
   today: string; itemId: string; unit: string; method: "direct_seed" | "transplant" | "trays";
   size: "baby" | "full"; variety: string; first: string; weeks: number; days: number;
   duration: number; target: number; rate: number; capacity: number; indoorWeeks: number;
-  estimates: boolean; trial: boolean; onlyRow?: string;
+  estimates: boolean; trial: boolean; onlyRow?: string; startsPerSowing?: number;
 };
 export type SowState = {
   item: { id: string; name: string; category: string; unit_type: string | null;
@@ -32,7 +33,7 @@ export type ScheduleReview = {
   revision: string; preview: boolean; people: TaskPerson[];
   crop: string; warning: string | null; plantings: number;
   jobs: { title: string; date: string; location: string; detail: string | null }[];
-  runs: { sow: string; harvest: string; amount: number; through?: string; rows?: string }[];
+  runs: { sow: string; harvest: string; amount: number; starts?: number; transplant?: string; through?: string; rows?: string }[];
 };
 export class ScheduleProblem extends Error {}
 const fail = (message: string): never => { throw new ScheduleProblem(message); };
@@ -61,11 +62,14 @@ export function parseSowing(input: unknown, today: string): SowInput {
     fail("The sowing date has passed. Refresh and try a later harvest.");
   if (v.method === "transplant" && (!v.indoorWeeks || v.indoorWeeks * 7 >= v.days))
     fail("Allow time both in trays and in the ground before the first harvest.");
+  if (v.startsPerSowing !== undefined && (v.method !== "transplant" || !validStarts(v.startsPerSowing)))
+    fail("Use a whole number of starts from 1 to 1,000,000 for transplants only.");
   if (v.method !== "transplant" && v.indoorWeeks !== 0)
     fail("Enter indoor weeks only for a transplant.");
   const { itemId, unit, method, size, variety, first, weeks, days, duration, target, rate, capacity, indoorWeeks, estimates, trial } = v;
   return { today, itemId, unit, method, size, variety: variety.trim(), first, weeks, days, duration, target, rate,
-    capacity, indoorWeeks, estimates, trial, ...(v.onlyRow && { onlyRow:v.onlyRow }) };
+    capacity, indoorWeeks, estimates, trial, ...(v.onlyRow && { onlyRow:v.onlyRow }),
+    ...(v.startsPerSowing !== undefined && { startsPerSowing:v.startsPerSowing }) };
 }
 
 type TrayJob = {
@@ -118,6 +122,8 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
       });
     }
   } else {
+    const extension = extendedHarvest(first, weeks, duration);
+    if (extension) warnings.push(extension);
     if (state.fieldTasks?.some(overlapsSowing))
       fail("A sow task already covers this crop on one of these dates. Check the task list.");
     // The recurring generator only creates the next 30 days of tasks. Check
@@ -140,15 +146,18 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
       warnings.push(why + " before live scheduling. These spaces are illustrative.");
       if (manual && v.capacity) space.rows.push({ label: "Example row", feet: v.capacity, holds: [] });
     }
-    const fit = fitRuns(today, runs, duration, space, { onlyRow:v.onlyRow, wholeFeet:true });
+    const fit = fitRuns(today, runs, duration, space, { onlyRow:v.onlyRow, wholeFeet:true, indoorWeeks:v.indoorWeeks });
     if (fit.some(r => r.left || !r.locations.length)) fail("The rows no longer have enough space. Try a smaller target or later harvest.");
     if (fit.reduce((n, r) => n + r.locations.length, 0) > MAX_PLANTING_BATCH)
       fail("Use fewer weeks or a smaller target to stay within the calendar batch limit.");
     const standardTasks = readStandardTasks(item.standard_tasks);
     for (const r of fit) {
+      const counts = v.startsPerSowing === undefined ? undefined : splitStarts(v.startsPerSowing, r.locations);
+      if (counts === null) fail(splitProblem);
       summary.push({ sow: r.sow, harvest: r.harvest, through: r.through, amount: r.amount,
-        rows: r.locations.map(l => l.label + " · " + l.feet + " ft").join(", ") });
-      for (const loc of r.locations) {
+        ...(v.indoorWeeks ? { transplant: r.fieldStart } : {}),
+        ...(counts && { starts: v.startsPerSowing }), rows: rowLabels(r.locations, counts) });
+      for (const [index, loc] of r.locations.entries()) {
         const pos = /^Q(\d+) · Row (\d+)$/.exec(loc.label);
         if (!pos && !(ctx.preview && manual)) fail("Check field row labels in the planting calendar.");
         const maturity = days - v.indoorWeeks * 7;
@@ -157,9 +166,10 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
           id: ctx.id(), farm_id: ctx.farmId, item_id: item.id, crop_name: item.name, variety: v.variety || null,
           category: plantingCategoryForItem(item.category), status: "planned", season: Number(r.sow.slice(0, 4)),
           planting_stock: "seeds", growing_location: "in_ground", sow_date: r.sow,
-          transplant_date: v.indoorWeeks ? addDays(r.sow, v.indoorWeeks * 7) : null,
+          transplant_date: v.indoorWeeks ? r.fieldStart : null,
           harvest_start: r.harvest, harvest_end: r.through, termination_date: r.through, harvest_size: v.size,
-          days_to_maturity: maturity, quantity: loc.feet, quantity_unit: "row_ft", bed_feet: loc.feet,
+          days_to_maturity: maturity, quantity: counts?.[index] ?? loc.feet,
+          quantity_unit: counts ? "plants" : "row_ft", bed_feet: loc.feet,
           location: pos ? null : "Example row", location_place: "farm",
           location_quadrant: pos ? Number(pos[1]) : null, location_rows: pos?.[2] ?? null,
           tasks_on: true, task_assignee_ids: [ctx.person],

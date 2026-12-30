@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@/app/globals.css";
 import "@/app/pressfarm-tokens.css";
 import { HarvestClient } from "@/app/harvest/HarvestClient";
-import type { HarvestGridRow } from "@/lib/harvest";
+import { aggregateHarvest, crewSubstitutions } from "@/lib/harvest";
 
 const query = new URLSearchParams(window.location.search);
 const today = "2026-12-21";
@@ -12,13 +12,30 @@ const date = query.get("date") || today;
 const sample = query.get("sample");
 const unavailable = sample === "error";
 const short = sample === "short";
-const hasOrder = !unavailable && (short || date === next);
-const hasCrop = hasOrder && !short;
-const row: HarvestGridRow = {
-  itemId:"lettuce", name:"Gem lettuce", unit:"lbs", total:4, lineIds:["line"],
-  qtyByRestaurant:{press:4}, resolvedLineCount:0,
-  lineStates:[{id:"line",restaurantId:"press",picked:false,shorted:false,editable:true}],
+const mixed = sample === "partial";
+const replaced = sample === "replaced";
+const line = {
+  id:"line", quantity_requested:4, quantity_fulfilled:null, is_shorted:false, unit_type:"lbs",
+  availability_item:{item:{id:"lettuce", name:"Gem lettuce", category:"herbs_leaves"}},
 };
+const press = {
+  restaurant:{id:"press",name:"PRESS"}, status:"submitted", delivery_date:next,
+  order_items:[line],
+};
+const orders = [
+  { ...press, delivery_date:short ? today : next, order_items:[{
+    ...line, is_shorted:short || mixed || replaced,
+    quantity_fulfilled:mixed ? 2 : replaced || short ? 0 : null,
+    replacement_label:replaced ? "Arugula" : mixed ? "Butter lettuce" : null,
+    replacement_unit:"bu", replacement_quantity:mixed ? 3 : null,
+  }] },
+  ...(mixed ? [{
+    ...press, restaurant:{id:"us",name:"Understudy"},
+    order_items:[{...line, id:"other", quantity_requested:5}],
+  }] : []),
+];
+const selected = unavailable ? [] : orders.filter(order => order.delivery_date === date);
+const sheet = aggregateHarvest(selected);
 
 createRoot(document.getElementById("root")!).render(
   <HarvestClient
@@ -26,9 +43,9 @@ createRoot(document.getElementById("root")!).render(
     initialTab={query.get("tab") === "tasks" || !query.has("tab") && !query.has("date") ? "tasks" : "harvest"}
     orderDates={short ? [today] : [next]} datesUnavailable={false} invalidDate={sample === "invalid"}
     ordersUnavailable={unavailable} extrasUnavailable={sample === "extras"} catalogUnavailable={false}
-    restaurants={hasOrder ? [{id:"press",name:"PRESS",orderId:"sample-order"}] : []}
-    categories={hasCrop ? [{key:"herbs_leaves",rows:[row]}] : []}
-    itemCount={hasCrop ? 1 : 0} containers={[]} extrasByRestaurant={{}} catalog={[]}
+    restaurants={sheet.restaurantsInPlay.map(r => ({...r, orderId:"sample-" + r.id}))}
+    categories={sheet.categories} substitutions={crewSubstitutions(orders,date)} preview={mixed || replaced}
+    itemCount={sheet.itemCount} containers={sheet.containers} extrasByRestaurant={{}} catalog={[]}
     todayTasks={[]} upcomingTasks={[]} doneTasks={[]} meId="crew"
   />,
 );

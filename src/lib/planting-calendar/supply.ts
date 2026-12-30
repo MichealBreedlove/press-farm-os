@@ -109,12 +109,13 @@ export interface SizedPlan {
 export function sizeFromTarget(g: YieldNumbers, target: SizeTarget): SizedPlan | null {
   const perFoot = positive(g.yield_per_row_ft);
   const harvestDays = positive(g.harvest_window_days);
-  if (!perFoot || !harvestDays || !(target.perWeek > 0) || !(target.weeks > 0)) return null;
+  if (!perFoot || !harvestDays || !Number.isSafeInteger(harvestDays) || !positive(target.perWeek) || !positive(target.weeks)) return null;
   const daysWanted = Math.round(target.weeks * 7);
   const sowings = Math.max(1, Math.ceil(daysWanted / harvestDays));
-  // A single sowing only has to cover the weeks asked for, not its whole harvest length.
-  const daysEach = Math.min(harvestDays, daysWanted);
-  const feetPerSowing = Math.max(1, Math.ceil((target.perWeek * (daysEach / 7)) / perFoot - 1e-9));
+  // expectedYield spreads a foot's production over the full picking window.
+  // A shorter request still needs the same weekly rate until its last day.
+  const feetPerSowing = Math.max(1, Math.ceil((target.perWeek * (harvestDays / 7)) / perFoot - 1e-9));
+  if (!Number.isSafeInteger(sowings) || !Number.isSafeInteger(feetPerSowing) || daysWanted < 1) return null;
   return { sowings, everyDays: Math.round(harvestDays), feetPerSowing, harvestDays: Math.round(harvestDays) };
 }
 
