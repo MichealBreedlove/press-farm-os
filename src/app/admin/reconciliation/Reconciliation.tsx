@@ -157,7 +157,6 @@ export default function Reconciliation(props:
   return <main id="main" className="min-h-screen bg-farm-cream pb-24 text-stone-900 [overflow-wrap:anywhere]">
     <header className="bg-farm-green-dark text-white">
       <div className="mx-auto max-w-4xl space-y-2 px-4 py-5">
-        {!practice && <Link href="/admin/dashboard" className="inline-flex min-h-11 items-center text-sm font-semibold">← Today</Link>}
         <h1 className="text-3xl font-semibold text-white">Harvest &amp; stock</h1>
         <p className="text-sm">Compare what was picked, what reached the kitchens and what stayed in storage.</p>
       </div>

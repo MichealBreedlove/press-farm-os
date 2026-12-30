@@ -191,6 +191,8 @@ describe("operations report access and completeness", () => {
     const html = renderToStaticMarkup(await view("changes"));
     expect(html).toContain("Detailed changes are unavailable");
     expect(html).toContain("view=activity");
+    expect(html).toContain("/admin/reports?section=operations&amp;period=");
+    expect(html).toContain('name="section" value="operations"');
     expect(html).not.toContain("private database message");
   });
   it("pages database changes without sending raw records to the browser", async () => {

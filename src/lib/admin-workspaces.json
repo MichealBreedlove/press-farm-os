@@ -34,7 +34,7 @@
       { "title": "Farm", "views": [
         {"id": "weekly", "label": "Weekly", "from": "reports/weekly"},
         {"id": "performance", "label": "Performance", "from": "reports/performance"},
-        {"id": "operations", "label": "Activity", "from": "reports/operations"}
+        {"id": "operations", "label": "Operations", "from": "reports/operations"}
       ] },
       { "title": "Crops", "views": [
         {"id": "crops", "label": "Crop revenue", "from": "reports/crops"},

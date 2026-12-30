@@ -87,7 +87,7 @@ export default function Performance({report,sample}:{report:PerformanceReport;sa
         <strong>{w.name} · {fmt(w.quantity)} {w.unit}</strong>
         <p>{delta(w.quantity,p.waste.find(x=>x.id===w.id)?.quantity)}</p></article>)}
       {!c.waste.length&&<p>No waste entries this period.</p>}
-      {!sample&&<Link className="block min-h-11 py-3 font-semibold underline" href="/admin/growing?section=operations" prefetch={false}>Review stock</Link>}
+      {!sample&&<Link className="block min-h-11 py-3 font-semibold underline" href="/admin/growing?section=produce" prefetch={false}>Review produce stock</Link>}
     </section>}
   </section>;
 }

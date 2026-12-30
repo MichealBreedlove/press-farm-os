@@ -64,9 +64,8 @@ export default function Supplies({initial, practice=false, sowings=false, packet
   }
 
   return <main id="main" className="mx-auto max-w-3xl space-y-4 px-4 pb-24 pt-5 text-farm-dark [overflow-wrap:anywhere]">
-    {!practice && <nav aria-label="Growing" className="flex flex-wrap gap-x-5 text-sm font-semibold text-farm-green-dark print:hidden">
-      <Link className="inline-flex min-h-11 items-center underline" href="/admin/dashboard">Today</Link>
-      {SEEDS_ENABLED && <Link className="inline-flex min-h-11 items-center underline" href="/admin/seeds/order">Seed order from the plan</Link>}
+    {!practice && SEEDS_ENABLED && <nav aria-label="Seed orders" className="flex flex-wrap gap-x-5 text-sm font-semibold text-farm-green-dark print:hidden">
+      <Link className="inline-flex min-h-11 items-center underline" href="/admin/seeds/order">Seed order from the plan</Link>
     </nav>}
     <header>
       <h1 className="text-2xl font-semibold">Seeds &amp; supplies</h1>

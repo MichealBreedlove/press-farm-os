@@ -59,7 +59,7 @@ const MENU_LINKS = adminSheetSections().flatMap(s =>
 );
 
 interface BottomNavProps {
-  /** Count of unread inbound replies — badge on the Inbox row + dot on More. */
+  /** Unread chef replies contribute to the Tasks badge. */
   inboxUnreadCount?: number;
   /** Count of open tasks due today/overdue — badge on the Tasks tab. */
   tasksOpenCount?: number;
@@ -105,6 +105,7 @@ function RouteNav({
 
   const activeHref = resolveActiveHref(pathname);
   const isActive = (href: string) => href === activeHref;
+  const inMore = MENU_LINKS.some(link => isActive(link.href));
 
   const badgeFor = (href: string) => {
     // Chef email replies are reached from Tasks (the Inbox is off the menu), so unread ones count there.
@@ -203,14 +204,13 @@ function RouteNav({
             );
           })}
 
-          {/* MORE — opens the full directory. Carries a red dot when the
-              Inbox (now inside the sheet) has unread replies. */}
+          {/* Keep More highlighted while browsing any of its five destinations. */}
           <button
             onClick={() => setMenuOpen((v) => !v)}
             aria-expanded={menuOpen}
             className={cn(
               "relative flex-1 flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-[10px] leading-3 font-medium transition-colors",
-              menuOpen ? "text-farm-green" : "text-farm-muted"
+              menuOpen || inMore ? "text-farm-green" : "text-farm-muted"
             )}
           >
             <div className="relative">
@@ -222,7 +222,7 @@ function RouteNav({
 
             </div>
             <span className="admin-nav-label">More</span>
-            {menuOpen && (
+            {(menuOpen || inMore) && (
               <span className="absolute bottom-0.5 w-1 h-1 rounded-full bg-farm-green" />
             )}
           </button>
