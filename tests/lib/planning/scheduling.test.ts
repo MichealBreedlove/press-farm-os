@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildSchedule, parseSowing, type SowInput, type SowState } from "@/lib/planning/scheduling";
 
+import { splitStarts } from "@/lib/planning/starts";
+import { seedOrderList } from "@/lib/planting-calendar/seed-order";
+import { preparationRows, preparationTotals, sowTarget } from "@/lib/planting-calendar/sowing-prep";
+import { successionData } from "@/lib/planning/succession";
+
 const id = "00000000-0000-4000-8000-000000000001";
 const today = "2026-12-21";
 const input: SowInput = {
@@ -13,6 +18,61 @@ const state: SowState = {
   recipes:[], layout:JSON.stringify({ quadrants:{1:{rows:2,rowFeet:4}} }), fields:[], trayTasks:[], batches:[],
 };
 const ctx = { farmId:"farm", actor:"owner", person:"hand", id:() => crypto.randomUUID(), preview:false };
+
+const counted:SowInput = {...input,method:"transplant",indoorWeeks:2,startsPerSowing:12};
+
+describe("confirmed transplant counts", () => {
+  it.each([0,-1,0.5,1_000_001,NaN,Infinity,"12",null,true])("rejects invalid plant count %s", startsPerSowing => {
+    expect(() => parseSowing({...counted,startsPerSowing},today)).toThrow(/starts/);
+  });
+  it("never turns a count into a tray recipe or a direct sowing", () => {
+    for (const method of ["trays","direct_seed"]) {
+      expect(() => parseSowing({...counted,method,indoorWeeks:0},today)).toThrow(/transplants only/);
+    }
+    expect(parseSowing({...counted,startsPerSowing:1_000_000},today).startsPerSowing).toBe(1_000_000);
+    const {plantings} = buildSchedule({...input,method:"transplant",indoorWeeks:2},state,ctx);
+    expect(plantings.map(p=>[p.quantity,p.quantity_unit])).toEqual([[4,"row_ft"],[1,"row_ft"]]);
+  });
+  it("balances whole starts deterministically, rejects empty strips and never multiplies the target", () => {
+    const split = (n:number,...feet:number[])=>splitStarts(n,feet.map(feet=>({feet})));
+    expect(split(12,4,1)).toEqual([10,2]);
+    expect(split(9,4,4)).toEqual([5,4]);
+    expect(split(8,1.5,2.5)).toEqual([3,5]);
+    expect(split(1,4,1)).toBeNull();
+    expect(split(5,50,1)).toBeNull();
+    expect(()=>buildSchedule({...counted,startsPerSowing:1},state,ctx)).toThrow(/without a start/);
+    for (let n=10;n<150;n++) {
+      const allocation=split(n,4,3,2,1)!;
+      expect(allocation.reduce((a,b)=>a+b,0)).toBe(n);
+      expect(allocation.every(q=>q>=1 && Number.isInteger(q))).toBe(true);
+    }
+  });
+  it("keeps the approved field space and one count per sowing in the crew instructions and seed plan", () => {
+    const plan=parseSowing({...counted,allocations:[1,11],plantings:[{}]},today);
+    const {plantings,review,tasks}=buildSchedule(plan,state,ctx);
+    expect(review.runs[0]).toMatchObject({amount:5,starts:12,rows:"Q1 · Row 1 · 4 ft · 10 starts, Q1 · Row 2 · 1 ft · 2 starts"});
+    expect(plantings.map(p=>[p.quantity,p.quantity_unit,p.bed_feet])).toEqual([[10,"plants",4],[2,"plants",1]]);
+    expect(tasks).toContainEqual(expect.objectContaining({type:"sow",location_place:"greenhouse",
+      description:"How much: 10 plants. Transplant to Q1 · Row 1.",
+      description_es:"Cuánto: 10 plantas. Destino del trasplante: Q1 · Hilera 1."}));
+    expect(tasks).toContainEqual(expect.objectContaining({type:"transplant",location_rows:"2",
+      description:"How much: 2 plants · 1 ft of each row."}));
+    const layout=JSON.parse(state.layout!);
+    expect(successionData(today,layout,plantings,[],new Set()).rows.map(r=>r.holds[0].feet)).toEqual([4,1]);
+    const stock=(rate:number|null)=>seedOrderList(plantings,new Map([[id,{name:"Basil",seeds_per_cell:rate,seeds_per_row_ft:50}]]),
+      [],layout,{start:today,end:"2027-02-01"});
+    expect(stock(2)[0]).toMatchObject({seedsNeeded:24,toOrder:24});
+    expect(stock(null)[0].toOrder).toBeNull();
+    const prep=preparationRows(stock(null),today,"next");
+    expect(preparationTotals(prep)).toEqual({starts:12,feet:0,logged:0,missing:0});
+    expect(sowTarget(prep[0].sow)).toBe("10 starts · 4 row ft at transplant");
+  });
+  it("repeats the count for each sowing, even when different rows are available", () => {
+    const {plantings,review}=buildSchedule({...counted,target:8,weeks:2},state,ctx);
+    expect(review.runs.map(r=>r.starts)).toEqual([12,12]);
+    expect(plantings.map(p=>[p.location_rows,p.quantity,p.bed_feet])).toEqual([["1",12,4],["2",12,4]]);
+  });
+});
 
 describe("sowing review", () => {
   it("ignores arbitrary task bodies, farm IDs and requested locations", () => {
@@ -148,6 +208,31 @@ async function post(action:string, revision?:string, plan = input) {
 }
 
 describe("manager approval route", () => {
+  it("requires a fresh review after changing counts and never falls back to writing footage only", async () => {
+    const {rpc}=fixture(false);
+    const {revision}=await (await post("review",undefined,counted)).json();
+    expect((await post("approve",revision,{...counted,startsPerSowing:13})).status).toBe(409);
+    expect((await post("approve",revision,{...counted,startsPerSowing:undefined})).status).toBe(409);
+    expect(rpc).not.toHaveBeenCalled();
+    rpc.mockResolvedValueOnce({data:null,error:{code:"PGRST202"}});
+    const unavailable=await post("approve",revision,counted);
+    expect(unavailable.status).toBe(503);
+    expect((await unavailable.json()).error).toMatch(/database update/);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect((await post("approve",revision,counted)).status).toBe(200);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls.every(([fn])=>fn==="approve_sowing_plan_v2")).toBe(true);
+    expect(rpc.mock.calls[1][1].p_plan.plantings).toEqual([
+      expect.objectContaining({quantity:10,quantity_unit:"plants",bed_feet:4}),
+      expect.objectContaining({quantity:2,quantity_unit:"plants",bed_feet:1}),
+    ]);
+  });
+  it("simulates counted plans without calling either approval function", async () => {
+    const {rpc}=fixture(true);
+    const {revision}=await (await post("review",undefined,counted)).json();
+    expect(await (await post("simulate",revision,counted)).json()).toEqual({plantings:2,tasks:8,simulated:true});
+    expect(rpc).not.toHaveBeenCalled();
+  });
   it("requires admin and makes forged preview approvals and simulations write-free", async () => {
     const {rpc} = fixture(true);
     fake.auth.mockResolvedValueOnce({ok:false,response:new Response(null,{status:403})});

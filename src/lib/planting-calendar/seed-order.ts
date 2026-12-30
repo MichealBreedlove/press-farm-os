@@ -119,6 +119,8 @@ export interface SowingDetail {
   where:string | null;
   target:string | null;
   starts:number | null;
+  /** Explicit planned field space for counted starts, separate from direct sowing. */
+  transplantFeet?:number | null;
   feet:number | null;
   seeds:number | null;
   reason:SeedNeedReason | null;
@@ -205,6 +207,8 @@ export function seedOrderList(
       id:p.id, name:p.crop_name.trim(), date:p.sow_date, where:plantingWhereShort(p),
       transplant:tray ? p.transplant_date : null,
       starts:tray && p.quantity_unit==="plants" ? target : null,
+      ...(tray && p.quantity_unit==="plants" && positive(p.bed_feet) ?
+        {transplantFeet:positive(plantingRowFeet(p,layout))} : {}),
       feet:tray ? null : positive(plantingRowFeet(p,layout)),
       target:target && p.quantity_unit ? amountLabel(target,p.quantity_unit) : null,
       seeds:need.seeds, reason:need.reason,

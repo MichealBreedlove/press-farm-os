@@ -262,7 +262,8 @@ export function PlantingList({ plantings, todayIso, yields, yieldNumbers, filter
                   <span className={cn(STATUS_META[status].badge, "flex-shrink-0")}>{STATUS_META[status].label}</span>
                 </span>
                 <span className="block text-[11px] text-farm-muted mt-0.5">
-                  {[where ?? "No location yet", amount].filter(Boolean).join(" · ")}
+                  {[where ?? "No location yet", amount,
+                    p.quantity_unit === "plants" && p.bed_feet ? p.bed_feet + " ft per row" : null].filter(Boolean).join(" · ")}
                 </span>
                 <span className="block text-xs text-farm-dark/80 mt-1 leading-snug">{plantingDateLine(p, thisYear)}</span>
                 {next?.overdue && (

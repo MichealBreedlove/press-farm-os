@@ -101,6 +101,7 @@ export interface FieldCropWindow {
   windowStart: string;
   /** harvest_end (ISO date). */
   windowEnd: string;
+  /** Expected harvest in the display unit, only when backed by yield data. */
   quantity: number | null;
   /** Display unit for the quantity / harvest (harvest_unit ?? items.unit_type). */
   unit: string | null;

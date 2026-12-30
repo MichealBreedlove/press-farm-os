@@ -224,6 +224,28 @@ describe("availabilityBuckets", () => {
     expect(buckets.referenceDate).toBe(REF);
   });
 
+  it.each(["plants", "row_ft", "trays", "rows", "containers", "beds", "sq_ft", null])(
+    "keeps harvest dates without offering the planted amount (%s) to chefs",
+    (quantity_unit) => {
+      const row = planting({
+        status: "planted", quantity: 24, quantity_unit, harvest_unit: null,
+        items: { name: "Basil", category: "herbs", unit_type: "bu" },
+      });
+      expect(fieldCropWindows(REF, REF, [row])[0]).toMatchObject({ quantity: null, unit: "bu" });
+      const entries = availabilityBuckets(REF, data({ plantings: [row] })).now;
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({ name: "Basil", windowStart: "2026-05-20", windowEnd: "2026-06-30" });
+      expect(entries[0]).not.toHaveProperty("estimate");
+    },
+  );
+
+  it("keeps a forward harvest window without relabeling plants as pounds", () => {
+    const row = planting({ harvest_start: "2026-06-11" });
+    const entries = availabilityBuckets(REF, data({ plantings: [row] })).in2Weeks;
+    expect(entries[0]).toMatchObject({ name: "Tomatoes", unit: "lbs" });
+    expect(entries[0]).not.toHaveProperty("estimate");
+  });
+
   it("does not double-count a now crop in a forward bucket", () => {
     const buckets = availabilityBuckets(REF, data({ plantings: [planting()] }));
     const allForward = [...buckets.in2Weeks, ...buckets.in4Weeks, ...buckets.in2Months];

@@ -134,7 +134,7 @@ function Schedule({ data, row, estimates, trials, suggested }: Source & { row: B
         </>}
       </div>
       {!!runs.length && runs[0].sow >= data.today && method && !timingIssue &&
-        <Succession data={data} row={row} runs={runs} method={method} indoorWeeks={indoorWeeks} extension={extension}
+        <Succession key={method} data={data} row={row} runs={runs} method={method} indoorWeeks={indoorWeeks} extension={extension}
           onlyRow={onlyRow} setOnlyRow={setOnlyRow} trays={trays} duration={Number(span)} weeks={weeks} target={Number(target)} rate={Number(rate)}
           estimates={estimates} trial={trial}/>}
       {!data.demo && <Link href={trays ? "/admin/microgreens" : "/admin/crop-plan"} className="inline-flex min-h-11 items-center font-semibold text-farm-green-dark underline">Review {trays ? "microgreens" : "the planting calendar"} →</Link>}

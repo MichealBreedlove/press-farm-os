@@ -84,9 +84,10 @@ export async function POST(request: Request) {
 
     // The generated database types predate this service-only RPC.
     const rpc = db.rpc.bind(db) as unknown as (
-      fn: "approve_sowing_plan_v1", args: { p_plan: Record<string, unknown> }
-    ) => PromiseLike<{ data: boolean | null; error: unknown }>;
-    const saved = await rpc("approve_sowing_plan_v1", { p_plan: {
+      fn: "approve_sowing_plan_v1" | "approve_sowing_plan_v2", args: { p_plan: Record<string, unknown> }
+    ) => PromiseLike<{ data: boolean | null; error: { code?: string } | null }>;
+    const fn = v.startsPerSowing === undefined ? "approve_sowing_plan_v1" : "approve_sowing_plan_v2";
+    const saved = await rpc(fn, { p_plan: {
       farm: farmId, actor, person, today: v.today, trays: v.method === "trays",
       // Keep the v1 snapshot compatible with existing installations. Schedule
       // review includes starts_on, and migration 132 checks the window under lock.
@@ -95,6 +96,8 @@ export async function POST(request: Request) {
         trayTasks: state.trayTasks.map(({id,due_date,microgreen_crop_id}) => ({id,due_date,microgreen_crop_id})),
       }, plantings: result.plantings, tasks: result.tasks,
     } });
+    if (fn === "approve_sowing_plan_v2" && saved.error?.code === "PGRST202")
+      return problem("Saving plant counts is not available yet. Keep a draft and try again after the database update.", 503);
     if (saved.error) throw new Error("Could not verify save");
     if (saved.data !== true) return problem(stale, 409);
     return NextResponse.json({ simulated: false, ...counts });

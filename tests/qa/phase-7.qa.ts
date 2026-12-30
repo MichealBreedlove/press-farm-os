@@ -14,6 +14,68 @@ function monitor(page: Page) {
 }
 
 for (const width of [320, 1280]) {
+  test("split starts, revisions and crew assignments stay separate from field feet at " + width, async ({ page }) => {
+    page.setDefaultTimeout(9000);
+    const unexpected = monitor(page);
+    await page.setViewportSize({ width, height: 840 });
+    await page.goto(path);
+    const method = page.getByLabel("How will you start the crop?");
+    const starts = page.getByLabel("Planned starts per sowing");
+    const begin = page.getByRole("button",{name:"Review calendar and tasks"});
+    const check = page.getByRole("button",{name:"Check dates and tasks"});
+    const draft = page.getByRole("button",{name:"Approve draft for download"});
+    const review = page.getByRole("region",{name:"Manager review"});
+    const simulate = page.getByRole("button",{name:"Simulate approval"});
+    await expect(starts).toHaveCount(0);
+    await method.selectOption("transplant");
+    await page.getByLabel("Weeks in trays before transplanting").fill("2");
+    await starts.fill("2.5");
+    await expect(page.getByText(/Enter a whole number from 1/)).toBeVisible();
+    await expect(begin).toHaveCount(0);
+    await expect(draft).toHaveCount(0);
+    await starts.fill("24");
+    await page.getByLabel("Field row").selectOption("Q1 · Row 15");
+    await expect(page.getByText("Q1 · Row 15 · 6 ft · 24 starts",{exact:true})).toBeVisible();
+    await page.getByLabel("Field row").selectOption("");
+    await page.getByPlaceholder("Enter extra needed").fill("30");
+    await starts.fill("1");
+    await expect(page.getByText(/leaves a row without a start/)).toBeVisible();
+    await expect(begin).toHaveCount(0);
+    await starts.fill("60");
+    await draft.click();
+    const download=page.getByRole("link",{name:"Download sowing draft"});
+    const split="Q1 · Row 14 · 25 ft · 50 starts, Q1 · Row 15 · 5 ft · 10 starts";
+    expect(decodeURIComponent(await download.getAttribute("href") ?? "")).toContain(split);
+    await begin.click();
+    await check.click();
+    await expect(review).toContainText(split);
+    await review.getByText("View 6 tasks").click();
+    await expect(review).toContainText("How much: 10 plants. Transplant to Q1 · Row 15.");
+    await page.getByLabel("Who will do this work?").selectOption("hand");
+    await page.getByLabel(/I checked the quantities/).check();
+    await expect(simulate).toBeEnabled();
+    await starts.fill("30");
+    await expect(review).toHaveCount(0);
+    await expect(download).toHaveCount(0);
+    await begin.click();
+    await check.click();
+    await expect(simulate).toBeDisabled();
+    await expect(review).toContainText("Q1 · Row 15 · 5 ft · 5 starts");
+    await page.getByLabel("Who will do this work?").selectOption("hand");
+    await page.getByLabel(/I checked the quantities/).check();
+    await fits(page);
+    await simulate.click();
+    const work = page.getByRole("region",{name:"Approved work"});
+    await expect(work).toContainText("2 plantings and 6 tasks for Sam");
+    await expect(work).toContainText("How much: 25 plants. Transplant to Q1 · Row 14.");
+    await fits(page);
+    await method.selectOption("direct_seed");
+    await expect(starts).toHaveCount(0);
+    await method.selectOption("transplant");
+    await expect(starts).toHaveValue("");
+    expect(unexpected).toEqual([]);
+  });
+
   test("tray dates free a specific row and revised timing resets approval at " + width, async ({ page }) => {
     page.setDefaultTimeout(9000);
     const unexpected = monitor(page);

@@ -474,6 +474,7 @@ describe("list view", () => {
         days_to_maturity: 70,
         quantity: 6,
         quantity_unit: "trays",
+        bed_feet: 12,
         location_place: "farm",
         location_quadrant: 3,
         location_rows: "Corn Field",
@@ -482,10 +483,10 @@ describe("list view", () => {
     const lines = csv.trimEnd().split("\r\n");
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(
-      "Crop,Variety,Type,Status,Where,Quadrant,Rows,Sow,Transplant,First harvest,Last harvest,Pull out,Days to first harvest,Amount,Unit,Notes",
+      "Crop,Variety,Type,Status,Where,Quadrant,Rows,Sow,Transplant,First harvest,Last harvest,Pull out,Days to first harvest,Amount,Unit,Notes,Feet per row",
     );
     expect(lines[1]).toBe(
-      'Cauliflower,"Romanesco, white & purple",Fruit & veg,planted,Farm · Quadrant 3 · Corn Field,3,Corn Field,2026-11-22,2026-12-20,2027-02-28,2027-03-30,,70,6,trays,',
+      'Cauliflower,"Romanesco, white & purple",Fruit & veg,planted,Farm · Quadrant 3 · Corn Field,3,Corn Field,2026-11-22,2026-12-20,2027-02-28,2027-03-30,,70,6,trays,,12',
     );
   });
 });

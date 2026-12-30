@@ -11,7 +11,7 @@ import { Orientation } from "./Orientation";
 import SampleCosts from "@/app/admin/reports/operations/SampleCosts";
 
 const sections = [
-  ["planting", "Planting", "Try Row 15 for six more bunches of basil. It frees up on January 6. Compare direct sowing with two weeks in trays, then review the tasks."],
+  ["planting", "Planting", "Try Row 15 for six more bunches of basil. It frees up on January 6. Choose two weeks in trays and enter 24 starts to see the greenhouse and field tasks."],
   ["briefing", "Daily briefing", "Filter the work due today and check which kitchen still needs to sign."],
   ["packing", "Harvest & packing", "Pick, pack and deliver the PRESS portion on one basil card. Try adding extra mint for Understudy."],
   ["catalog", "Menus & demand", "Choose where an item appears. Review a suggested target for PRESS and try changing the quantity."],

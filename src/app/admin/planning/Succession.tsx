@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Balance, PlanningData, sowings } from "@/lib/planning/plan";
 import { fitRuns, traySpace } from "@/lib/planning/succession";
+import { rowLabels, splitProblem, splitStarts, startsLabel, validStarts } from "@/lib/planning/starts";
 import ReviewSowing from "./ScheduleReview";
 import type { SowInput } from "@/lib/planning/scheduling";
 import { daysBetween } from "@/lib/forecasting/dates";
@@ -15,6 +16,9 @@ type Props = {
 
 export default function Succession({ data,row,runs,trays,duration,weeks,target,rate,estimates,trial,
   method,indoorWeeks,extension,onlyRow,setOnlyRow }:Props) {
+  const [startsText,setStartsText] = useState("");
+  const starts = method === "transplant" && startsText !== "" ?
+    (/^\d+$/.test(startsText) ? Number(startsText) : NaN) : undefined;
   const [capacity,setCapacity] = useState("");
   const available = /^\d{1,5}$/.test(capacity) ? Number(capacity) : 0;
   const saved = !!data.succession?.rows.length;
@@ -29,6 +33,9 @@ export default function Succession({ data,row,runs,trays,duration,weeks,target,r
   const manualFit = !trays && !canSchedule ? fitRuns(data.today,runs,duration,space,{ onlyRow,indoorWeeks }) : [];
   const ready = canSchedule || (!trays && manualFit.every(r=>!r.left));
   const fit = ready && !canSchedule ? manualFit : proposed;
+  const allocations = fit.map(r=>starts === undefined || r.left ? undefined : splitStarts(starts,r.locations));
+  const countIssue = starts !== undefined && !validStarts(starts) ? "Enter a whole number from 1 to 1,000,000 or leave the count blank." :
+    allocations.includes(null) ? splitProblem : null;
   const outside = !!row.item.seasonal_months?.length &&
     runs.some(r=>!row.item.seasonal_months!.includes(Number(r.harvest.slice(5,7))));
   const pack = row.unit.toUpperCase();
@@ -36,9 +43,9 @@ export default function Succession({ data,row,runs,trays,duration,weeks,target,r
   const plan = {
     today:data.today,itemId:row.item.id,unit:row.unit,first:runs[0].harvest,weeks,target,rate,duration,
     days:daysBetween(runs[0].sow,runs[0].harvest),capacity:available,estimates,trial,onlyRow:onlyRow || undefined,
-    method,indoorWeeks,
+    method,indoorWeeks,startsPerSowing:starts,
   };
-  const placements = (i:number) => fit[i].locations.map(l=>l.label+" · "+l.feet+" ft").join(", ");
+  const placements = (i:number) => rowLabels(fit[i].locations, allocations[i]);
   const draft = [
     "PRESS Farm · Manager-reviewed sowing draft · "+data.today,
     row.item.name+" · "+target+" "+pack+" per week for "+weeks+" weeks",
@@ -46,6 +53,7 @@ export default function Succession({ data,row,runs,trays,duration,weeks,target,r
     (estimates ? "Includes estimated demand" : "Confirmed orders view")+(trial ? " · Trial quantities in use" : ""),
     "Verify kitchen dates and record approved plantings in the calendar. This draft reserves no space.",
     ...(extension ? [extension] : []),
+    ...(starts ? [startsLabel(starts)+" per sowing · "+startsLabel(starts*runs.length)+" total, excluding spares. Check greenhouse space."] : []),
     ...runs.map((r,i)=>"Sow "+r.sow+" · "+r.amount+" "+amountUnit+
       (indoorWeeks ? " · Plant out "+fit[i].fieldStart : "")+" · First harvest "+r.harvest+
       (trays ? "" : " · Through "+fit[i].through+" · "+placements(i))),
@@ -57,7 +65,17 @@ export default function Succession({ data,row,runs,trays,duration,weeks,target,r
         <p>Measured rows are reserved from {indoorWeeks ? "transplanting" : "direct sowing"} through the pull date, including that day. Check rotation before approving.</p>
         {!!data.succession?.unresolved && <p className="font-semibold text-amber-900">{data.succession.unresolved} planting records need a location or row check. Verify these before using the suggested rows.</p>}
       </> : <p>No measured field layout available. Check space in person across the full growing period.</p>}
-    {indoorWeeks > 0 && <p className="rounded-lg bg-farm-cream p-3">Check greenhouse space separately. Row feet measure field space. Confirm the number of starts before preparing trays.</p>}
+    {method === "transplant" && <div className="space-y-2 rounded-xl bg-farm-cream p-3">
+      <label className="block min-w-0 font-semibold">Planned starts per sowing (optional)
+        <input type="text" inputMode="numeric" autoComplete="off" className={control}
+          value={startsText} placeholder="Leave blank if unknown" aria-invalid={!!countIssue}
+          onChange={e=>setStartsText(e.target.value)}/>
+      </label>
+      <p>Enter the number of plants for the field, excluding spares. Check spacing and greenhouse capacity separately.</p>
+      {countIssue ? <p role="alert" className="font-semibold text-amber-900">{countIssue}</p> :
+        starts ? <p role="status"><strong>{startsLabel(starts*runs.length)} total</strong> across {runs.length} {runs.length===1?"sowing":"sowings"}. Each sowing is split by row length.</p> :
+        <p>With no count, the sowing task asks the crew to confirm how many starts to prepare.</p>}
+    </div>}
     {manual && <label className="block font-semibold">
       {trays ? "Additional tray spaces available" : "Available row feet for the entire plan"}
       <input type="number" inputMode="numeric" min={0} max={99999} step={1} className={control}
@@ -81,7 +99,7 @@ export default function Succession({ data,row,runs,trays,duration,weeks,target,r
     {outside && <p className="font-semibold text-amber-900">A harvest falls outside the usual months. Confirm conditions before proceeding.</p>}
     {runs[0].harvest !== row.by && <p className="font-semibold text-amber-900">The first harvest date differs from the original need on {day(row.by)}. Check with the kitchens.</p>}
     {weeks>1 && <p>This trial repeats your target. Check each week separately for changes and one-time events.</p>}
-    {ready && <>
+    {ready && !countIssue && <>
       {canSchedule && !data.demo && !trays && (manual || !!space?.unresolved)
         ? <p className="font-semibold text-amber-900">Save measured rows and resolve missing locations before approving a calendar entry. A draft is still available below.</p>
         : canSchedule ? <ReviewSowing key={JSON.stringify(plan)} row={row} trays={trays}

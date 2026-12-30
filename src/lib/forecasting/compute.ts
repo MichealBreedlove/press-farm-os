@@ -100,7 +100,9 @@ export function fieldCropWindows(
       category: plantingCategory(p),
       windowStart: start,
       windowEnd: end,
-      quantity: p.quantity ?? null,
+      // A planting records inputs (e.g. 24 starts or 6 row feet). The
+      // harvest unit alone cannot turn them into a yield for the kitchens.
+      quantity: null,
       unit: plantingUnit(p),
     });
   }

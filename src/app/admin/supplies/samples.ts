@@ -49,7 +49,7 @@ export function sampleLotReview(): SupplyData {
     quantity:90,quantity_unit:"plants",location_rows:"4-5"};
   const records=[
     bed,lettuce,
-    {...lettuce,id:"late",sow_date:"2027-02-08",transplant_date:"2027-03-08",quantity:36,location_rows:"6"},
+    {...lettuce,id:"late",sow_date:"2027-02-08",transplant_date:"2027-03-08",quantity:36,bed_feet:12,location_rows:"6"},
     {...lettuce,id:"cherry-row",item_id:"cherry",crop_name:"Tomatoes",variety:"Amber Drop",
       quantity:72,location_quadrant:2,location_rows:"5-8",transplant_date:"2027-03-15"},
     {...bed,id:"logged",crop_name:"Parsley",item_id:"parsley",sow_date:"2026-12-27",location_rows:"8"},

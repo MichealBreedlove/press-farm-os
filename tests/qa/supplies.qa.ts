@@ -24,7 +24,7 @@ for (const width of [320,1280]) {
     await search.fill("Q1 R6");
     await expect(view).toContainText("No matching sowings");
     await click("All dates");
-    await expect(view).toContainText("36 starts");
+    await expect(view).toContainText("36 starts · 12 row ft at transplant");
     await expect(view).not.toContainText("90 starts");
     const [download]=await Promise.all([page.waitForEvent("download"),click("Sowings CSV")]);
     expect(download.suggestedFilename()).toBe("sowings-2026-12-15-2027-12-29.csv");
@@ -32,6 +32,8 @@ for (const width of [320,1280]) {
     let csv="";
     for await (const part of stream) csv+=part.toString();
     expect(csv).toContain("2027-02-08,Leaf lettuce");
+    expect(csv).toContain("Transplant row ft");
+    expect(csv.trimEnd()).toMatch(/,12$/);
     expect(csv).not.toContain("2027-01-18");
     await search.clear();
     await click("Overdue");

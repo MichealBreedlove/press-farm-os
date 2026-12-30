@@ -1,5 +1,6 @@
 import { useState } from "react";
 import Link from "next/link";
+import { startsLabel } from "@/lib/planning/starts";
 import type { Balance, PlanningData } from "@/lib/planning/plan";
 import type { ScheduleReview, SowInput } from "@/lib/planning/scheduling";
 import { control, day, qty } from "./format";
@@ -90,6 +91,7 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
       <ol className="max-h-80 divide-y divide-stone-200 overflow-auto">
         {review.jobs.map((job, i) => <li key={i} className="py-2">
           <b>{date(job.date)} · {job.title}</b><p>{job.location}</p>
+          {draft.startsPerSowing && job.detail && <p>{job.detail}</p>}
         </li>)}
       </ol>
       {review.preview
@@ -115,6 +117,7 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
     </p>}
     <p>Planting target · {draft.target} {draft.unit.toUpperCase()} per week for {count(draft.weeks, "week")} · {draft.estimates ? "Includes estimates" : "Confirmed orders view"}
       {draft.trial && " · Includes a trial harvest amount"}</p>
+    {draft.startsPerSowing && <p>{startsLabel(draft.startsPerSowing)} per sowing, excluding spares. Check spacing on each row and allow room in the greenhouse.</p>}
     {!review ? <>
       <p>Change the amount, yield or harvest dates above to revise the plan. Check the space and dates with your team.</p>
       {!trays && <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -145,7 +148,7 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
         draft.method === "transplant" ? "Start in trays for " + count(draft.indoorWeeks, "week") : "Sow in the field"}</p>}
       <ol className="max-h-64 divide-y divide-stone-200 overflow-auto">
         {review.runs.map(r => <li className="py-2" key={r.sow}>
-          <b>Sow {date(r.sow)} · {r.amount} {trays ? "trays" : "row ft"}</b>
+          <b>Sow {date(r.sow)} · {r.amount} {trays ? "trays" : "row ft"}{r.starts && " · " + startsLabel(r.starts)}</b>
           {r.transplant && <p>Plant out {date(r.transplant)}</p>}
           {r.rows && <p>{r.rows}</p>}
           <p>First harvest {date(r.harvest)}{r.through && " · Pull " + date(r.through)}</p>
@@ -169,7 +172,8 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
       <label className="flex min-h-11 items-start gap-2">
         <input type="checkbox" className="mt-1 size-5 shrink-0" checked={confirmed} disabled={busy || !person}
           onChange={e => setConfirmed(e.target.checked)} />
-        I checked the quantities, dates, space and assignment{trays ? ", including other trays and repeat cuts." : ", including rotation and pull dates."}
+        I checked the quantities, dates, space and assignment{trays ? ", including other trays and repeat cuts." :
+          draft.startsPerSowing ? ", including greenhouse space, plant counts and pull dates." : ", including rotation and pull dates."}
       </label>
       <div className="flex flex-wrap gap-x-4">
         <button type="button" className={primary} disabled={!person || !confirmed || busy} onClick={submit}>

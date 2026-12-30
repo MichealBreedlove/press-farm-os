@@ -122,6 +122,14 @@ function howMuch(p: PlantingRow, step: PlantingStep, lang: "en" | "es"): string 
       ? `El trasplante ocupará ${qty}. Confirma cuántas plántulas se necesitan antes de sembrar.`
       : `Plan for ${qty} at transplanting. Confirm the seedling count before sowing.`;
   }
+  // Split greenhouse jobs can otherwise have identical crop, date and amount.
+  // Keep the work location in the greenhouse and identify the field destination.
+  if (step === "sow" && hasTrayStage(p) && p.quantity_unit === "plants" && qty &&
+      p.location_place === "farm" && p.location_quadrant && /^\d+$/.test(p.location_rows ?? "")) {
+    return lang === "es"
+      ? `Cuánto: ${qty}. Destino del trasplante: Q${p.location_quadrant} · Hilera ${p.location_rows}.`
+      : `How much: ${qty}. Transplant to Q${p.location_quadrant} · Row ${p.location_rows}.`;
+  }
   if (qty) parts.push(qty);
   const feet = feetPerRow(p);
   // Feet of row mean nothing while it is still in trays, and an amount already in row feet says it once.

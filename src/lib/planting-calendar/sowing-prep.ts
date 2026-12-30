@@ -15,7 +15,8 @@ export const instructions:Record<SeedNeedReason,string> = {
 };
 
 export function sowTarget(sow:SowingDetail):string {
-  if (sow.starts!==null) return sow.starts.toLocaleString("en-US")+(sow.starts===1?" start":" starts");
+  if (sow.starts!==null) return sow.starts.toLocaleString("en-US")+(sow.starts===1?" start":" starts")+
+    (sow.transplantFeet ? " · "+sow.transplantFeet.toLocaleString("en-US")+" row ft at transplant" : "");
   if (sow.feet!==null) {
     const text=sow.feet.toLocaleString("en-US",{maximumFractionDigits:3})+" row ft";
     return sow.target && !/row (foot|feet)$/.test(sow.target) ? text+" · "+sow.target : text;
@@ -56,14 +57,14 @@ export function preparationTotals(rows:PrepRow[]) {
 export function preparationCsv(rows:PrepRow[]):string {
   const cells:(string|number)[][]=[
     ["Sow date","Crop","Variety","Catalog crop","Method","Destination","Plant out",
-      "Target","Starts","Direct row ft","Planned seeds","Review","Selected lot","Possible lots"],
+      "Target","Starts","Direct row ft","Planned seeds","Review","Selected lot","Possible lots","Transplant row ft"],
   ];
   for (const {line,sow} of rows) {
     const logged=sow.reason===LOGGED_REASON;
     cells.push([sow.date,sow.name,line.variety??"",line.crop,sow.transplant?"Tray start":"Direct sow",
       sow.where??"",sow.transplant??"",sow.target??"",logged?"":sow.starts??"",logged?"":sow.feet??"",
       sow.seeds??"",[sow.reason && instructions[sow.reason],line.assigned?.review].filter(Boolean).join(" / "),
-      line.assigned?.label??"",line.lotChecks?.map(l=>l.reason+" - "+l.label).join(" / ")??""]);
+      line.assigned?.label??"",line.lotChecks?.map(l=>l.reason+" - "+l.label).join(" / ")??"",sow.transplantFeet??""]);
   }
   return cells.map(r=>r.map(v=>csvCell(typeof v==="string"?v.trimStart():v)).join(",")).join("\r\n");
 }

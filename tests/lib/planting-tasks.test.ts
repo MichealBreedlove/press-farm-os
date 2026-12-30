@@ -104,7 +104,11 @@ describe("stepContent — what a step's task says", () => {
     });
     expect(stepContent(p,"transplant").description).toBe("How much: 12 row feet.");
     expect(stepContent({...p, quantity:1},"sow").description).toContain("1 row foot at transplanting");
-    expect(stepContent({...p, quantity_unit:"plants"},"sow").description).toBe("How much: 12 plants.");
+    expect(stepContent({...p, quantity_unit:"plants"},"sow")).toMatchObject({
+      location_place:"greenhouse", location_rows:null,
+      description:"How much: 12 plants. Transplant to Q2 · Row 1.",
+      description_es:"Cuánto: 12 plantas. Destino del trasplante: Q2 · Hilera 1.",
+    });
   });
 
   it("direct-sows where the planting is, and pulls out with no amount", () => {
