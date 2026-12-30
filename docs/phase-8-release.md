@@ -1,6 +1,6 @@
 # Phase 8 review and recovery
 
-Micheal reviews the preview before production. Use the preview deployment at `/about/phase-8`. Each screen uses fictional records and resets on reload. The sample route returns 404 in production. No database migration, backfill, new credentials, scheduled job or chef email change is needed.
+Micheal reviews the preview before production. Use the preview deployment at `/about/phase-8`. Each screen uses fictional records and resets on reload. The sample route returns 404 in production. The original Phase 8 release needed no migration. For the counted transplant update, follow the migration 134 instructions in [Phase 7 release and recovery](phase-7-release.md).
 
 ## Review with sample records
 
@@ -12,12 +12,16 @@ Micheal reviews the preview before production. Use the preview deployment at `/a
 6. In **Yield & stock**, compare measured cuts with unconfirmed marks. Use one LG of Golden Frills Mustard and check the balance falls from four to three. Reload to reset.
 7. In **Supplies**, receive six bags of potting mix. Its reorder suggestion clears and the seed requirement stays. No purchase is placed.
 
+In **Sowings**, open **Check seed use**. The sample lettuce lot needs review and stays out of the preparation totals. Select **All dates** and look for the separate 36-start planting with 12 feet reserved for the field. The sowings CSV keeps those feet separate from direct seeding.
+
 ## First live use after approval
 
 - Confirm the deployed revision and open Growing as a manager. Check that chef and harvest views remain role appropriate. Keep repeat submissions, both kitchens, individual picks, extras, substitutions, receipt names and the Monday 4 PM Pacific update intact.
 - Confirm field lengths and any unresolved locations before relying on available space. Start each storage unit with a physical count. Verify seed units, lot counts and desired restock levels.
 - Record actual cuts against their planting. A checkmark alone is an estimate. Learning requires three comparable completed plantings with known lengths and confirmed quantities. Inspect the pack unit, harvest size, variety and site before comparing rates.
 - Reconciliation compares the saved movements to the balance. Field picks and restaurant deliveries are shown separately because produce can go straight to the restaurant. A manager confirms corrections. Do not subtract those deliveries a second time.
+
+- Seed checks cover the existing planning range, from 14 days ago through the coming year. Investigate missing usage for a selected lot, unusable amounts and mismatched lots in the planting calendar and seed history. Check the physical count before correcting an entry. Affected order quantities stay under review. There is no historical backfill.
 
 ## Verification and recovery
 

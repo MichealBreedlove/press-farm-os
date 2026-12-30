@@ -128,6 +128,7 @@ export interface SowingDetail {
 
 export interface SeedOrderLine {
   sowings?: SowingDetail[];
+  stockReview?: string;
   assigned?: { id:string; label:string; review?:string };
   key: string;
   itemId: string | null;
@@ -308,6 +309,7 @@ export function seedOrderCsv(lines: SeedOrderLine[]): string {
     l.plantingIds.length,
     l.seedsNeeded > 0 ? l.seedsNeeded : "",
     l.uncounted.length > 0 ? `${l.uncounted.length} (${Array.from(new Set(l.uncounted.map((u) => u.reason))).join("; ")})` : "",
+    l.stockReview ? [l.assigned?.label,onHandText(l.onHand),l.stockReview,l.assigned?.review].filter(Boolean).join(" / ") :
     l.assigned ? [l.assigned.label,onHandText(l.onHand),l.assigned.review].filter(Boolean).join(" / ") :
       l.lotChecks?.length ? ["Exact match - " + onHandText(l.onHand), ...l.lotChecks.map(v => v.reason+" - "+v.label)].join(" / ") : onHandText(l.onHand),
     l.toOrder === null ? "compare by hand" : l.toOrder,

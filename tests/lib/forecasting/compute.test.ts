@@ -239,6 +239,15 @@ describe("availabilityBuckets", () => {
     },
   );
 
+  it("keeps only harvest amounts whose recorded and displayed units agree", () => {
+    const estimate=(quantity_unit:string, harvest_unit:string)=>
+      fieldCropWindows(REF,REF,[planting({quantity_unit,harvest_unit})])[0].quantity;
+    expect(estimate(" LBS ","lbs")).toBe(40);
+    expect(estimate("bu","lbs")).toBeNull();
+    expect(estimate("plants","plants")).toBeNull();
+    expect(estimate("bu,ea","bu,ea")).toBeNull();
+  });
+
   it("keeps a forward harvest window without relabeling plants as pounds", () => {
     const row = planting({ harvest_start: "2026-06-11" });
     const entries = availabilityBuckets(REF, data({ plantings: [row] })).in2Weeks;

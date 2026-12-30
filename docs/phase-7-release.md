@@ -13,6 +13,14 @@ Keep the draft branch separate from main until Micheal approves the preview. The
 7. In Harvest & packing, check the PRESS portion of basil. Understudy remains open. Open More on the same crop to pack and deliver. Use Add extra to add mint for Understudy. Check the selected kitchen and quantity, then remove the new extra. Marking an ordered line as a bonus must never offer to delete the original order. On a signed kitchen, confirm the receiver name appears and editing is locked.
 8. In Menus & demand, toggle one menu and confirm the others are unchanged. Open the suggested PRESS Monday target. Enter a second unit and save. Reload to reset the simulation. In real data, suggestions require at least two delivery dates and an unambiguous crop link. Only empty targets without a farm-wide target receive suggestions.
 
+## Follow-up for counted transplants
+
+Use the fictional basil example in **Planting**. Choose two weeks in trays and enter 24 planned starts for a single six-foot planting. Review both the sowing and plant-out instructions. Change the target to 30 bunches and the count to 60 with automatic row selection. Expect 50 starts on 25 feet and 10 on five feet. Review greenhouse capacity and spacing separately. A count covers the plants going into the field, excluding spares. Clearing the count keeps the existing footage-only schedule.
+
+After approval, verify the deployed migration history through 133 and the recovery point. Apply only the pending **134_sowing_transplant_counts.sql** to that installation before deploying this update. Confirm that only the service role can call **approve_sowing_plan_v2** through the app. It reuses the locks and snapshot checks in v1. The previous application continues to call v1 and can read records with plant counts. If necessary, restore the previous application deployment and reconcile new planting IDs and tasks. Keep saved counts and the existing field layout intact.
+
+The original release instructions below apply to earlier installations. Skip migrations already installed.
+
 ## Release after approval
 
 - Verify the reviewed commit and all three checks on the draft PR, including a successful production build on the preview infrastructure. The GitHub Actions test databases contain synthetic records only. Their recovery checks do not replace a verified production backup.

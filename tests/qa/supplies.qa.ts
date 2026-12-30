@@ -12,6 +12,11 @@ for (const width of [320,1280]) {
     const view=page.getByRole("region",{name:"Sowing schedule"});
     const click=(name:string)=>page.getByRole("button",{name,exact:true}).click();
     const fit=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.getByText("Check seed use (1)",{exact:true}).click();
+    await expect(page.getByText("No seed use recorded for the selected lot.",{exact:true})).toBeVisible();
+    await expect(view).not.toContainText("Q1 R9");
+    await fit();
+    await page.getByText("Check seed use (1)",{exact:true}).click();
     await expect(view).toContainText("3 sowings · 162 starts · 25 direct row ft");
     await expect(view).toContainText("72 starts");
     await expect(view).toContainText("Plant out Mar 15, 2027 · Q2 R5-8");

@@ -1,3 +1,4 @@
+import { seedLogAmount } from "@/lib/planting-calendar/seed-log-amount";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -35,6 +36,13 @@ export async function PATCH(
   if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
   if (Object.keys(values).length === 0) return NextResponse.json({ error: "Nothing to change." }, { status: 400 });
 
+  // Only an omitted amount requests automatic calculation. Reject an invalid
+  // explicit value before the planting can be marked sown.
+  const raw = body?.seed_used;
+  const seedUsed = typeof raw === "number" || typeof raw === "string" ? seedLogAmount(Number(raw)) : null;
+  if (raw !== undefined && seedUsed === null)
+    return NextResponse.json({ error: "Check the amount used. It must be positive when rounded to two decimals." }, { status: 400 });
+
   const admin = createAdminClient();
   if ("task_assignee_ids" in values) {
     const people = await resolveAssignees(admin, values.task_assignee_ids);
@@ -52,9 +60,8 @@ export async function PATCH(
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  const seedUsed = Number((body as { seed_used?: unknown } | null)?.seed_used);
   const notice = statusChange
-    ? await syncSeedLog(admin, statusChange.from, data, Number.isFinite(seedUsed) && seedUsed > 0 ? seedUsed : null)
+    ? await syncSeedLog(admin, statusChange.from, data, seedUsed)
     : null;
   const sync = await syncPlantingTasks(admin, data.farm_id, [data.id], auth.user.id);
   // When the status changed, say what the seed log now holds for this planting (null = nothing).

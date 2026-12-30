@@ -103,6 +103,7 @@ export function SeedOrderClient({ lines, todayIso, rangeEnd }: Props) {
                       ? `Order about ${count(line.toOrder ?? 0)} seeds${line.uncounted.length > 0 ? ", plus the plantings below" : ""}.`
                       : "Enough on hand."}
                 </p>
+                {line.stockReview && <p className="font-semibold text-amber-900">{line.stockReview}</p>}
                 {line.assigned && <div className="rounded-lg bg-farm-cream px-3 py-2 text-sm">
                   <p>Selected · {line.assigned.label}</p>
                   {line.assigned.review && <p className="font-semibold text-amber-900">{line.assigned.review}</p>}

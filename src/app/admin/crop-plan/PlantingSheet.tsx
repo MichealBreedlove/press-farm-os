@@ -1,5 +1,6 @@
 "use client";
 
+import { seedLogAmount } from "@/lib/planting-calendar/seed-log-amount";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Copy, Loader2, Trash2, X } from "lucide-react";
@@ -473,23 +474,28 @@ export function PlantingSheet({
   const savedLot = planting?.seed_id ? (seedLots.find((l) => l.id === planting.seed_id) ?? null) : null;
   const lotUnit = savedLot ? seedUnit(savedLot.unit) : "";
   /** Seeds this planting takes, when the crop's numbers and the planting's feet or plant count allow it. */
-  const seedsForPlanting = mode === "edit" && planting ? seedNeedFor(planting, pickedItem ?? null, layout).seeds : null;
-  const [seedUsed, setSeedUsed] = useState(() => (savedLot && seedUnit(savedLot.unit) === "seeds" && seedsForPlanting ? String(seedsForPlanting) : ""));
+  // A hint must never turn into an explicit debit. The server rechecks
+  // the saved crop and measured layout when no amount is supplied.
+  const seedsForPlanting = mode === "edit" && planting && lotUnit === "seeds" ?
+    seedNeedFor(planting, items.find(i => i.id === planting.item_id) ?? null, { quadrants:{} }).seeds : null;
+  const [seedUsed, setSeedUsed] = useState("");
+  const seedAmount = seedLogAmount(Number(seedUsed));
+  const checkSeedLog = seedLog && ((!!planting?.seed_id && seedLog.seed_id !== planting.seed_id) || !(seedLog.amount_used > 0));
   const [seedBusy, setSeedBusy] = useState(false);
   const isSown = mode === "edit" && !!planting && !!planting.sow_date && !["planned", "cancelled"].includes(planting.status ?? "planned");
   async function logSeed() {
-    if (!planting || !savedLot || !(Number(seedUsed) > 0)) return;
+    if (!planting || !savedLot || seedLog || seedAmount === null) return;
     setSeedBusy(true);
     setError(null);
     try {
       const res = await fetch(`/api/seeds/${savedLot.id}/sowings`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount_used: Number(seedUsed), planting_id: planting.id, sown_on: planting.sow_date }),
+        body: JSON.stringify({ amount_used: seedAmount, planting_id: planting.id, sown_on: planting.sow_date }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.sowing?.id) throw new Error(json.error ?? NOT_SAVED);
-      onSeedLogged({ planting_id: planting.id, seed_id: savedLot.id, amount_used: Number(seedUsed), sown_on: planting.sow_date ?? todayIso });
+      onSeedLogged({ planting_id: planting.id, seed_id: savedLot.id, amount_used: seedAmount, sown_on: planting.sow_date ?? todayIso });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't log the seed.");
     } finally {
@@ -599,6 +605,10 @@ export function PlantingSheet({
 
   async function markDone() {
     if (!planting || !next) return;
+    if (next.kind === "sow" && savedLot && !seedLog && seedUsed !== "" && seedAmount === null) {
+      setError("Enter a positive seed amount that rounds to at least 0.01, or clear the field for automatic calculation.");
+      return;
+    }
     setBusy("done");
     setError(null);
     try {
@@ -608,7 +618,7 @@ export function PlantingSheet({
         body: JSON.stringify({
           ...applyMilestone(planting, next.kind, doneOn),
           // Sowing from a picked lot: the amount it took, in the lot's unit.
-          ...(next.kind === "sow" && savedLot && Number(seedUsed) > 0 ? { seed_used: Number(seedUsed) } : {}),
+          ...(next.kind === "sow" && savedLot && !seedLog && seedAmount !== null ? { seed_used: seedAmount } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -712,7 +722,7 @@ export function PlantingSheet({
                   Mark {MILESTONE_META[next.kind].doneLabel.toLowerCase()}
                 </button>
               </div>
-              {next.kind === "sow" && savedLot && (
+              {next.kind === "sow" && savedLot && !seedLog && (
                 <div className="flex items-end gap-2">
                   <div className="w-32">
                     <label className="form-label" htmlFor="pc-seed-used">Seed used ({lotUnit})</label>
@@ -724,12 +734,13 @@ export function PlantingSheet({
                       step="any"
                       value={seedUsed}
                       onChange={(e) => setSeedUsed(e.target.value)}
-                      placeholder="optional"
+                      placeholder={seedsForPlanting ? "Auto · " + seedsForPlanting : "Optional"}
                       className="input-field"
                     />
                   </div>
                   <p className="flex-1 text-[11px] text-farm-muted leading-snug pb-1">
-                    Taken off {savedLot.variety ?? "the lot"} ({Number(savedLot.onHand.toFixed(2))} {lotUnit} on hand) when you mark it sown.
+                    {savedLot.variety ?? "Selected lot"} · {Number(savedLot.onHand.toFixed(2))} {lotUnit} on hand.
+                    {" "}Leave blank to calculate from saved quantities and rates when available.
                   </p>
                 </div>
               )}
@@ -819,7 +830,10 @@ export function PlantingSheet({
                 </p>
               </div>
             )}
-            {isSown && savedLot && (
+            {checkSeedLog && <p role="alert" className="text-sm font-semibold text-amber-900">
+              The linked seed record has no usable amount or belongs to another lot. Review the seed log before recording any use.
+            </p>}
+            {isSown && savedLot && !checkSeedLog && (
               <div className="rounded-xl border border-farm-dark/10 p-3 space-y-2">
                 {seedLog ? (
                   <p className="text-sm text-farm-dark">
@@ -828,7 +842,7 @@ export function PlantingSheet({
                   </p>
                 ) : (
                   <>
-                    <p className="text-sm text-farm-dark">No seed has been taken off {savedLot.variety ?? "the lot"} for this sowing.</p>
+                    <p className="text-sm text-farm-dark">No use of {savedLot.variety ?? "the lot"} is linked to this sowing. Check the seed log before adding an entry.</p>
                     <div className="flex items-end gap-2">
                       <div className="w-32">
                         <label className="form-label" htmlFor="pc-seed-log">Seed used ({lotUnit})</label>
@@ -845,14 +859,18 @@ export function PlantingSheet({
                       </div>
                       <button
                         type="button"
+                        title="Log the amount in the lot's unit"
                         onClick={logSeed}
-                        disabled={seedBusy || !(Number(seedUsed) > 0)}
+                        disabled={seedBusy || seedAmount === null}
                         className="min-h-[44px] px-3 rounded-md border border-pf-master-gold/30 text-sm text-farm-dark hover:bg-farm-cream inline-flex items-center gap-2 disabled:opacity-40"
                       >
                         {seedBusy && <Loader2 className="w-4 h-4 animate-spin" />}
                         Log it
                       </button>
                     </div>
+                    {seedUsed !== "" && seedAmount === null && <p role="alert" className="text-sm text-amber-900">
+                      Check the unit and amount. The log records positive amounts to two decimal places.
+                    </p>}
                   </>
                 )}
               </div>

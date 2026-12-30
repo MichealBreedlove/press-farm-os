@@ -60,6 +60,8 @@ export function sampleLotReview(): SupplyData {
     ["cherry",{name:"Cherry tomato",seeds_per_row_ft:null,seeds_per_cell:null}],
     ["parsley",{name:"Parsley",seeds_per_row_ft:12,seeds_per_cell:null}],
   ]);
+  data.reviews=[{id:"prior",name:"Lettuce · Ruby Wave",date:"2026-12-28",where:"Q1 R9",
+    reason:"No seed use recorded for the selected lot.",lots:[{id:"compare",name:"Lettuce · Ruby Wave"}]}];
   data.inventory.seeds[0].itemId="mustard";
   data.plan=seedOrderList(records,catalog,data.inventory.seeds.map(lot=>({
     id:lot.id,itemId:lot.itemId??null,variety:lot.variety??null,onHand:lot.quantity??0,
