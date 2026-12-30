@@ -3,6 +3,8 @@ import { makeSupabaseMock } from "../helpers/supabase-mock";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { POST } from "@/app/api/seeds/[seedId]/sowings/route";
+import { seedLogAmount } from "@/lib/planting-calendar/seed-log-amount";
+import { syncSeedLog } from "@/lib/planting-calendar/server";
 import { PATCH } from "@/app/api/plantings/[id]/route";
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
@@ -29,6 +31,22 @@ it.each([0,-1,0.004,100000000,"0.003","4g",true,null])("rejects unusable amounts
   expect((await manual(seed_used)).status).toBe(400);
   expect(data.plantings[0].status).toBe("planned");
   expect(data.seed_sowings).toHaveLength(0);
+});
+
+it("matches the positive numeric(10,2) range for automatic and explicit amounts",()=>{
+  expect([0.0049,0.005,0.015,1.005,99999999.99,99999999.995,NaN,Infinity].map(seedLogAmount))
+    .toEqual([null,0.01,0.02,1.01,99999999.99,null,null,null]);
+});
+
+it("stops before inserting when a linked log cannot be checked",async()=>{
+  const query={select:()=>query,eq:()=>query,limit:async()=>({data:null,error:{message:"offline"}}),insert:vi.fn()};
+  const from=vi.fn(()=>query);
+  const row={id:"p",farm_id:"farm-1",status:"planted",sow_date:"2026-12-23",seed_id:"lot"};
+  const notice=await syncSeedLog({from} as unknown as Parameters<typeof syncSeedLog>[0],
+    "planned",row as Parameters<typeof syncSeedLog>[2],5);
+  expect(notice).toMatch(/linked seed log/);
+  expect(from).toHaveBeenCalledTimes(1);
+  expect(query.insert).not.toHaveBeenCalled();
 });
 
 it("saves a manual use at the precision of the lot ledger",async()=>{
