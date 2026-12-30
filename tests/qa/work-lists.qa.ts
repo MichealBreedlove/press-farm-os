@@ -87,6 +87,38 @@ test("a failed save is retryable, and completion and undo apply until refresh", 
   await expect(page.getByRole("button", {name: /Mark as finished: Recheck carrots/})).toBeEnabled();
 });
 
+test("a device draft survives offline work and clears only after the server confirms its note", async ({page,context}) => {
+  const key = "pressfarm:task-note:1:crew:row";
+  const note = "Repair the line in row 4";
+  const requests:unknown[] = [];
+  await page.route("**/api/tasks/row/complete", async route => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({json:{task:{id:"row",status:"completed",completion_notes:requests.length===1?null:note}}});
+  });
+  await page.goto(fixture + "?crew");
+  const press = (name:string)=>page.getByRole("button",{name,exact:true}).click();
+  await press("Field note");
+  await context.setOffline(true);
+  await expect(page.getByText(/Offline\. Keep a draft/)).toBeVisible();
+  await page.getByRole("textbox",{name:"Observation"}).fill(note);
+  await expect(page.getByRole("button",{name:"Finished with note"})).toBeDisabled();
+  await press("Keep draft on this device");
+  await context.setOffline(false);
+  await page.reload();
+  await press("Resume draft");
+  await expect(page.getByRole("textbox",{name:"Observation"})).toHaveValue(note);
+  await press("Finished with note");
+  expect(requests).toEqual([]);
+  await press("Confirm finish");
+  await expect(page.getByRole("alert")).toContainText("Finish not confirmed");
+  expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBe(JSON.stringify({note}));
+  await press("Finished with note");
+  await press("Confirm finish");
+  await expect(page.getByText("Task saved",{exact:true})).toBeVisible();
+  expect(requests).toEqual([{completion_notes:note},{completion_notes:note}]);
+  expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBeNull();
+});
+
 test("a newer field note blocks a stale completion before any request", async ({page}) => {
   const key = "pressfarm:task-note:1:crew:row";
   const writes:string[] = [];

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Check, NotebookPen } from "lucide-react";
 import { HARVEST_STRINGS } from "@/lib/i18n/harvest";
 import { changeDraft, draftKey, NOTE_LIMIT, parseDraft } from "@/lib/tasks/crew-mobile";
@@ -13,45 +13,44 @@ type Props={
 const primary="min-h-12 w-full rounded-xl bg-farm-green px-3 py-3 font-semibold text-white disabled:opacity-50";
 const secondary="min-h-11 rounded-xl border border-farm-dark/20 bg-white px-3 py-2 text-sm font-semibold text-farm-green-dark disabled:opacity-50";
 
+function listenForConnection(notify:()=>void) {
+  window.addEventListener("online",notify);
+  window.addEventListener("offline",notify);
+  return ()=>{
+    window.removeEventListener("online",notify);
+    window.removeEventListener("offline",notify);
+  };
+}
+const connection=()=>navigator.onLine;
+const serverConnection=():boolean|null=>null;
+
 /** The device draft never joins the task request until the worker resumes,
  * reviews and explicitly confirms it. Practice only uses component state. */
 export function CrewFinish({actor,taskId,title,lang,startsOn,today,disabled,busy,sample=false,onFinish}:Props) {
   const key=draftKey(actor,taskId);
-  const [stored,setStored]=useState<string|null>(null);
-  const [ready,setReady]=useState(sample);
-  const [offline,setOffline]=useState(false);
+  const online=useSyncExternalStore<boolean|null>(listenForConnection,connection,serverConnection);
+  const ready=sample || online!==null;
+  const offline=!sample && online===false;
+  // Each card is keyed by person and task. Capture the reviewed version once,
+  // including when React hides and reopens the Tasks tab. Never read practice drafts.
+  const [stored,setStored]=useState<string|null>(()=>{
+    if (sample || typeof window==="undefined") return null;
+    try { return window.localStorage.getItem(key); } catch { return null; }
+  });
   const [open,setOpen]=useState(false);
   const [note,setNote]=useState("");
   const [review,setReview]=useState(false);
   const [deleting,setDeleting]=useState(false);
   const [error,setError]=useState<"storage"|"changed"|"send"|null>(null);
   const lock=useRef(false);
-  const loadedKey=useRef<string|null>(null);
   const say=(en:string,es:string)=>lang==="both"?en+" / "+es:lang==="es"?es:en;
   const strings=HARVEST_STRINGS[lang==="es"?"es":"en"];
   const early=needsEarlyConfirmation("complete",startsOn,today);
-  const draft=parseDraft(stored);
+  // Match the server's disabled card until the browser supplies its connection state.
+  const draft=ready ? parseDraft(stored) : null;
   const text=note.trim();
   const locked=disabled || busy || !ready;
   const finishLabel=say("Finished","Terminada");
-
-  useEffect(()=>{
-    if (sample) return;
-    const network=()=>setOffline(!navigator.onLine);
-    network();
-    // Reopening the Tasks tab must preserve the version the worker reviewed.
-    if (loadedKey.current!==key) {
-      try { setStored(window.localStorage.getItem(key)); } catch { setError("storage"); }
-      loadedKey.current=key;
-    }
-    setReady(true);
-    window.addEventListener("online",network);
-    window.addEventListener("offline",network);
-    return ()=>{
-      window.removeEventListener("online",network);
-      window.removeEventListener("offline",network);
-    };
-  },[key,sample]);
 
   function keep(next:string|null) {
     if (!sample) {
