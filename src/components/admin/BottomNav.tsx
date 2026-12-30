@@ -85,7 +85,11 @@ function RouteNav({
     if (!menuOpen) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    // Back and Forward can switch sections without a new pathname.
+    const dismiss = () => setMenuOpen(false);
+    window.addEventListener("popstate", dismiss);
     return () => {
+      window.removeEventListener("popstate", dismiss);
       document.body.style.overflow = prev;
     };
   }, [menuOpen]);
@@ -99,13 +103,9 @@ function RouteNav({
     router.push("/login");
   }
 
-  // Most-specific match wins: on /admin/reports/executive only the
-  // "Executive P&L" row lights up, not "Reports" as well.
   const activeHref = resolveActiveHref(pathname);
   const isActive = (href: string) => href === activeHref;
 
-  // Tabs highlight most-specific-first so /admin/reports/executive doesn't
-  // light up the Reports tab AND the sheet's Executive row differently.
   const badgeFor = (href: string) => {
     // Chef email replies are reached from Tasks (the Inbox is off the menu), so unread ones count there.
     if (href === "/admin/tasks" && tasksOpenCount + inboxUnreadCount > 0) return tasksOpenCount + inboxUnreadCount;

@@ -109,3 +109,21 @@ for (const width of [320, 1280]) {
     await expect(page.getByRole("navigation")).toHaveCount(0);
   });
 }
+
+test("Back between sections closes More and restores page scrolling", async ({page}) => {
+  await page.goto(fixture + "?view=nav");
+  const more = page.getByRole("button", {name:"More", exact:true});
+  await expect(more).toBeVisible();
+  await page.evaluate(() => {
+    history.replaceState(null, "", "/admin/growing?section=map");
+    history.pushState(null, "", "/admin/growing?section=irrigation");
+  });
+  const overflow = () => page.evaluate(() => document.body.style.overflow);
+  const initial = await overflow();
+  await more.click();
+  await expect.poll(overflow).toBe("hidden");
+  await page.goBack();
+  await expect(page).toHaveURL(/growing\?section=map$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(overflow).toBe(initial);
+});
