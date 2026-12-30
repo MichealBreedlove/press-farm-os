@@ -43,6 +43,7 @@ const record = (over: Partial<HarvestRecord> & { id: string }): HarvestRecord =>
   quantity: 40,
   unit: "ea",
   source: "pick",
+  field_estimate: false,
   order_item_id: null,
   notes: null,
   ...over,
@@ -111,6 +112,15 @@ describe("what a planting has given", () => {
   });
 
   const crops = new Map([["radish", { name: "Radish", yield_per_row_ft: 12, yield_unit: "ea", harvest_window_days: 14 }]]);
+
+  it("excludes estimates, legacy checkmarks and future picks from the crop report", () => {
+    const result=yieldReport([row({id:"a"})], [
+      record({id:"one",field_estimate:true}), record({id:"two",field_estimate:null}),
+      record({id:"three",harvested_on:"2026-12-30"}),record({id:"four",source:"manual",quantity:3}),
+      record({id:"five",field_estimate:false,quantity:7}),
+    ], crops, LAYOUT,"2026-12-29");
+    expect(result[0]).toMatchObject({picked:10,picks:2});
+  });
 
   it("sets what was picked against what the plan expected, by planting and by crop", () => {
     const a = row({ id: "a" });

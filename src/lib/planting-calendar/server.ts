@@ -230,12 +230,12 @@ export async function retirePlantingTasks(admin: AdminClient, plantingId: string
 
 // ── Harvest record (build 3) ─────────────────────────────────────────
 
-export const HARVEST_SELECT = "id, planting_id, harvested_on, quantity, unit, source, order_item_id, notes";
+export const HARVEST_SELECT = "id, planting_id, harvested_on, quantity, unit, source, order_item_id, notes, field_estimate, updated_at";
 
 type HarvestRow = Pick<
   Database["public"]["Tables"]["planting_harvests"]["Row"],
   "id" | "planting_id" | "harvested_on" | "quantity" | "unit" | "source" | "order_item_id" | "notes"
->;
+> & { field_estimate?:boolean|null; updated_at?:string };
 
 export function toHarvestRecord(row: HarvestRow): HarvestRecord {
   return {
@@ -247,6 +247,8 @@ export function toHarvestRecord(row: HarvestRow): HarvestRecord {
     source: row.source,
     order_item_id: row.order_item_id,
     notes: row.notes,
+    field_estimate: row.field_estimate,
+    updated_at: row.updated_at,
   };
 }
 

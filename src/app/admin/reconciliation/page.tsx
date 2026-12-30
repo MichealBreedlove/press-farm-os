@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { previewOnly } from "@/lib/operations/preview";
+import { parseFieldLayout } from "@/lib/planting-calendar/layout";
 import { loadProduce } from "@/lib/produce-server";
 import { todayPacific } from "@/lib/utils";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -16,17 +17,18 @@ async function records(today:string, preview:boolean) {
   const db=createAdminClient();
   const {data:farm,error}=await db.from("farms").select("id").single();
   if (error || !farm?.id) throw new Error("Farm unavailable");
-  const [produce,fields,picks]=await Promise.all([
+  const [produce,fields,picks,layout]=await Promise.all([
     loadProduce(db,farm.id,today,preview),
     fetchAllRows<FieldRow>((lo,hi)=>(db as any).from("plantings")
       .select("id,crop_name,item_id,variety,status,harvest_start,harvest_end,termination_date,bed_feet,quantity,quantity_unit,location,location_place,location_quadrant,location_rows,harvest_size")
       .eq("farm_id",farm.id).or("status.is.null,status.neq.cancelled").order("id").range(lo,hi)),
     fetchAllRows<Cut>((lo,hi)=>(db as any).from("planting_harvests")
-      .select("id,planting_id,quantity,unit,source,notes,harvested_on,field_estimate")
+      .select("id,planting_id,quantity,unit,source,notes,harvested_on,field_estimate,updated_at,order_item_id,order_items(orders(restaurants(name)))")
       .eq("farm_id",farm.id).lte("harvested_on",today).order("id").range(lo,hi)),
+    db.from("farm_settings").select("value").eq("farm_id",farm.id).eq("key","field_layout").maybeSingle(),
   ]);
   if (fields.error || picks.error) throw new Error("Incomplete harvest history");
-  return {produce,harvests:harvestSummary(today,fields.data,picks.data)};
+  return {produce,harvests:harvestSummary(today,fields.data,picks.data,layout.error ? undefined : parseFieldLayout(layout.data?.value))};
 }
 
 export default async function ReconciliationPage() {

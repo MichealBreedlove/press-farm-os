@@ -52,6 +52,12 @@ beforeEach(() => {
 });
 
 describe("optional harvest measurements", () => {
+  it("refuses a stale calendar amount after another manager has edited the harvest",async()=>{
+    const client=fixture();
+    expect((await correctHarvest(request({quantity:6,version:"stale"}),calendar)).status).toBe(409);
+    expect(client._data.planting_harvests[0].quantity).toBe(5);
+    expect((await correctHarvest(request({quantity:6,version:"old"}),calendar)).status).toBe(200);
+  });
   it("shows only eligible locations for this farm and crop, with a clear preview flag", async () => {
     fixture();
     vi.mocked(previewOnly).mockReturnValue(true);

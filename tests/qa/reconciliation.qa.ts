@@ -1,6 +1,59 @@
 import { expect, test } from "@playwright/test";
 
 for (const width of [320,1280]) {
+  test("measure only one of two order lines and count an empty cooler at "+width,async({page})=>{
+    page.setDefaultTimeout(8000);
+    const unexpected:string[]=[];
+    page.on("pageerror",e=>unexpected.push(e.message));
+    page.on("request",r=>{if(r.method()!=="GET" || new URL(r.url()).pathname.startsWith("/api/")) unexpected.push(r.url());});
+    await page.route("**/api/**",route=>route.abort());
+    await page.setViewportSize({width,height:780});
+    await page.goto("/tests/qa/phase-8.html?view=counts");
+    const fit=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    const yieldSection=page.getByRole("region",{name:"Yield evidence"});
+    const cooler=page.getByRole("region",{name:"Storage reconciliation"});
+    const measure=yieldSection.getByRole("button",{name:"Measure pick SAMPLE02"});
+    await page.getByRole("searchbox").fill("Rainbow");
+    await yieldSection.getByLabel("Unconfirmed only").check();
+    await expect(yieldSection).toContainText("0 measured · 2 unconfirmed");
+    await expect(yieldSection).toContainText("Garden kitchen");
+    await expect(yieldSection).toContainText("Cafe");
+    await expect(yieldSection).toContainText("25 ft per field row");
+    await expect(cooler.getByRole("article")).toHaveCount(1);
+    await expect(cooler).toContainText("Not counted");
+    await measure.click();
+    const input=yieldSection.getByLabel("Measured amount (BU)");
+    const confirm=yieldSection.getByRole("button",{name:"Practice · Save measurement"});
+    await expect(input).toHaveValue("");
+    await expect(confirm).toBeDisabled();
+    await input.fill("0");
+    await expect(confirm).toBeDisabled();
+    await input.fill("1.5");
+    await fit();
+    await confirm.click();
+    await expect(yieldSection).toContainText("1 measured · 1 unconfirmed");
+    await expect(measure).toHaveCount(0);
+    await expect(yieldSection.getByRole("button",{name:"Measure pick SAMPLE01"})).toBeVisible();
+    await expect(cooler).toContainText("1.5 BU");
+    await expect(cooler).toContainText("Not counted");
+    const needs=cooler.getByRole("checkbox",{name:/Needs an opening count/});
+    await needs.check();
+    await cooler.getByRole("button",{name:"Check stock · Rainbow chard · BU"}).click();
+    const starting=cooler.getByLabel("Quantity (BU)");
+    await expect(starting).toHaveValue("");
+    await starting.fill("0");
+    await fit();
+    await cooler.getByRole("button",{name:"Practice · Count",exact:true}).click();
+    await expect(cooler).toContainText("No opening counts pending");
+    await needs.uncheck();
+    await expect(cooler).toContainText("0 BU on hand");
+    await expect(yieldSection).toContainText("1 measured · 1 unconfirmed");
+    await page.reload();
+    await expect(yieldSection).toContainText("4 measured · 3 unconfirmed");
+    await expect(cooler).toContainText("Not counted");
+    expect(unexpected).toEqual([]);
+  });
+
   test("review yield and reconcile cooler stock without changing live records at "+width, async ({page})=>{
     const unexpected:string[]=[];
     page.on("pageerror",e=>unexpected.push(e.message));
@@ -16,7 +69,7 @@ for (const width of [320,1280]) {
     const amount=stock.getByLabel("Quantity (LG)",{exact:true});
     const fits=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     await expect(evidence).toContainText("0.5 LG per ft");
-    await expect(evidence).toContainText("4 measured · 1 unconfirmed");
+    await expect(evidence).toContainText("4 measured · 3 unconfirmed");
     await expect(stock).toContainText("4 LG on hand");
     await fits();
     await open.click();
@@ -33,7 +86,7 @@ for (const width of [320,1280]) {
     await expect(stock).toContainText("Practice count saved");
     await expect(stock).toContainText("3 LG on hand");
     await expect(stock).toContainText("Recent movements agree");
-    await expect(evidence).toContainText("4 measured · 1 unconfirmed");
+    await expect(evidence).toContainText("4 measured · 3 unconfirmed");
     await open.click();
     await stock.getByRole("button",{name:"Use",exact:true}).click();
     await amount.fill("1");

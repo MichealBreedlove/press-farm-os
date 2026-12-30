@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { harvestSummary, reconcile, type FieldRow, type Cut } from "@/lib/reconciliation";
+import { harvestSummary, practiceMeasurement, reconcile, type FieldRow, type Cut } from "@/lib/reconciliation";
 import { practice, type ProduceData } from "@/lib/produce";
 import { isMeasuredHarvest, MEASURED_PICK } from "@/lib/yield-capture/measurement";
 
@@ -85,5 +85,65 @@ describe("reconciling recent stock",()=>{
     },stamp);
     expect(reconcile({...recounted,harvested:null,delivered:null})[0])
       .toMatchObject({picked:null,delivered:null,status:"ok",balance:{amount:1.5},used:2});
+  });
+});
+
+describe("reviewing unconfirmed picks",()=>{
+  const recent:Cut={...cuts[0],id:"first",order_item_id:"o1",updated_at:stamp,source:"pick",field_estimate:true,
+    notes:"Private note",harvested_on:today,order_items:{orders:{restaurants:{name:"Cafe"}}}};
+  const other:Cut={...recent,id:"second",order_item_id:"o2",field_estimate:null};
+  const harvests=harvestSummary(today,fields,[recent,other]);
+  const produce={...stock,harvested:[],delivered:[]};
+
+  it("keeps both kitchen lines but only requests one physical count, without leaking notes",()=>{
+    expect(harvests[0].pending.map(p=>[p.id,p.kitchen])).toEqual([["first","Cafe"],["second","Cafe"]]);
+    expect(JSON.stringify(harvests)).not.toContain("Private note");
+    const rows=reconcile(produce,harvests);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({pending:2,picked:0,delivered:0,status:"count"});
+    expect(rows[0].balance).toBeUndefined();
+    const existing=reconcile(counted,harvests).filter(r=>r.unit==="lg");
+    expect(existing).toHaveLength(1);
+    expect(existing[0]).toMatchObject({pending:2,picked:11,balance:{amount:8},status:"ok"});
+  });
+
+  it("ignores old estimates for storage, including old cuts alongside a recent measured harvest",()=>{
+    const history=harvestSummary(today,fields,[{...recent,harvested_on:"2027-01-06"},
+      {...other,field_estimate:false},{...recent,id:"future",harvested_on:"2027-01-14"}]);
+    expect(history[0]).toMatchObject({estimates:1,measured:1});
+    expect(reconcile(produce,history)).toEqual([]);
+    expect(reconcile(produce,harvestSummary(today,fields,[{...recent,harvested_on:stock.since}]))).toHaveLength(1);
+  });
+
+  it("keeps units separate, ignores invalid and archived catalog matches and leaves unavailable references unknown",()=>{
+    const mix=harvestSummary(today,fields,[recent,{...other,unit:"sm"},{...other,id:"bad",unit:"box"}]);
+    const result=reconcile({...produce,harvested:null},mix);
+    expect(result.map(r=>r.unit)).toEqual(["lg","sm"]);
+    expect(result.every(r=>r.picked===null)).toBe(true);
+    expect(reconcile({...produce,crops:[]},mix)).toEqual([]);
+    expect(reconcile({...produce,crops:[{...stock.crops[0],is_archived:true}]},mix)).toEqual([]);
+  });
+
+  it("changes only the chosen practice pick and reference total, never adds to cooler stock",()=>{
+    const initial={produce,harvests};
+    const measured=practiceMeasurement(initial,"second",2.5);
+    expect(measured.harvests[0]).toMatchObject({measured:1,estimates:1,quantity:2.5,pending:[{id:"first"}]});
+    expect(measured.produce.harvested).toEqual([{item_id:crop,quantity:2.5,unit:"lg"}]);
+    expect(measured.produce.balances).toEqual([]);
+    expect(measured.produce.movements).toEqual([]);
+    expect(initial.harvests[0].estimates).toBe(2);
+    expect(practiceMeasurement(measured,"second",8)).toBe(measured);
+    expect(practiceMeasurement(measured,"first",0)).toBe(measured);
+    expect(practiceMeasurement(measured,"first",1).produce.harvested?.[0].quantity).toBe(3.5);
+  });
+
+  it("shows saved field lengths without assuming complete rows, including separate corn lanes",()=>{
+    const layout={quadrants:{1:{rows:12,rowFeet:25},3:{rows:13,rowFeet:25}}};
+    const field={...fields[0],bed_feet:null};
+    expect(harvestSummary(today,[field],[recent],layout)[0]).toMatchObject({rowLength:25,feet:null,rate:null});
+    expect(harvestSummary(today,[field],[recent])[0].rowLength).toBeNull();
+    for (const patch of [{location_rows:"14"},{location_place:"greenhouse"},{location_quadrant:3,location_rows:"Corn Field 3"}]) {
+      expect(harvestSummary(today,[{...field,...patch}],[recent],layout)[0].rowLength).toBeNull();
+    }
   });
 });

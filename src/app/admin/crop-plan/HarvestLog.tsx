@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { aboutAmount, harvestTotals } from "@/lib/planting-calendar";
 import type { ExpectedYield, HarvestRecord } from "@/lib/planting-calendar";
+import { isMeasuredHarvest } from "@/lib/yield-capture/measurement";
 import { UNIT_TYPES } from "@/lib/constants";
 import { shortDate } from "./format";
 
@@ -37,7 +38,9 @@ export function HarvestLog({ plantingId, records, units, expected, todayIso, onC
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; qty: string } | null>(null);
 
-  const totals = harvestTotals(records);
+  const confirmed = records.filter(isMeasuredHarvest);
+  const totals = harvestTotals(confirmed);
+  const pending = records.length - confirmed.length;
   const inExpectedUnit = expected ? (totals.find((t) => t.unit === expected.unit)?.quantity ?? 0) : 0;
   const sorted = [...records].sort((a, b) => b.harvested_on.localeCompare(a.harvested_on) || a.id.localeCompare(b.id));
 
@@ -84,7 +87,7 @@ export function HarvestLog({ plantingId, records, units, expected, todayIso, onC
     }
     const out = await call(record.id, `/api/plantings/${plantingId}/harvests/${record.id}`, {
       method: "PATCH",
-      body: JSON.stringify({ quantity: n }),
+      body: JSON.stringify({ quantity: n, version: record.updated_at }),
     });
     if (out?.data) {
       const saved = out.data;
@@ -100,21 +103,23 @@ export function HarvestLog({ plantingId, records, units, expected, todayIso, onC
 
   return (
     <section className="space-y-3" aria-label="Harvested so far">
-      <h4 className={sectionTitle}>Harvested so far</h4>
+      <h4 className={sectionTitle}>Measured harvest</h4>
+      {pending>0 && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-950">
+        {pending} unconfirmed. Estimated amounts are excluded. Enter a measured amount only when you know what was picked.
+      </p>}
 
       {totals.length > 0 ? (
         <p className="text-sm text-farm-dark">
           {totals.map((t) => `${amount(t.quantity)} ${unitLabel(t.unit)}`).join(" + ")}
           <span className="text-farm-muted">
             {" "}
-            in {records.length} pick{records.length === 1 ? "" : "s"}
+            in {confirmed.length} pick{confirmed.length === 1 ? "" : "s"}
             {expected ? ` · the plan expected about ${aboutAmount(expected.total)} ${unitLabel(expected.unit)}` : ""}
           </span>
         </p>
       ) : (
         <p className="text-sm text-farm-muted">
-          Nothing recorded yet. A line ticked on the pick list is recorded here on its own
-          {expected ? `; the plan expects about ${aboutAmount(expected.total)} ${unitLabel(expected.unit)}` : ""}.
+          No measured picks yet. {expected ? `The plan expects about ${aboutAmount(expected.total)} ${unitLabel(expected.unit)}.` : ""}
         </p>
       )}
       {expected && inExpectedUnit > 0 && (
@@ -126,8 +131,11 @@ export function HarvestLog({ plantingId, records, units, expected, todayIso, onC
       {sorted.length > 0 && (
         <ul className="divide-y divide-farm-dark/5 rounded-xl border border-farm-dark/10">
           {sorted.map((r) => (
-            <li key={r.id} className="flex items-center gap-2 px-3 min-h-[44px]">
+            <li key={r.id} className="flex flex-wrap items-center gap-2 px-3 py-1 min-h-[44px]">
               <span className="text-sm text-farm-dark w-[5.5rem] whitespace-nowrap flex-shrink-0">{shortDate(r.harvested_on)}</span>
+              {!isMeasuredHarvest(r) && <span className="rounded bg-amber-50 p-1 text-xs text-amber-950">
+                Estimate · {r.id.slice(0,8).toUpperCase()}
+              </span>}
               {editing?.id === r.id ? (
                 <>
                   <input
@@ -141,7 +149,7 @@ export function HarvestLog({ plantingId, records, units, expected, todayIso, onC
                     className="input-field h-9 w-20 text-sm"
                   />
                   <span className="text-sm text-farm-muted">{unitLabel(r.unit)}</span>
-                  <button type="button" disabled={busy === r.id} onClick={() => saveAmount(r)} className="ml-auto min-h-[36px] px-3 rounded-full bg-farm-green text-white text-xs font-medium disabled:opacity-50">
+                  <button type="button" disabled={busy!==null || !(Number(editing.qty)>0)} onClick={() => saveAmount(r)} className="ml-auto min-h-[36px] px-3 rounded-full bg-farm-green text-white text-xs font-medium disabled:opacity-50">
                     Save
                   </button>
                   <button type="button" onClick={() => setEditing(null)} className="min-h-[36px] px-2 text-xs text-farm-muted">
@@ -152,7 +160,7 @@ export function HarvestLog({ plantingId, records, units, expected, todayIso, onC
                 <>
                   <button
                     type="button"
-                    onClick={() => setEditing({ id: r.id, qty: amount(r.quantity) })}
+                    onClick={() => setEditing({ id: r.id, qty: isMeasuredHarvest(r) ? String(r.quantity) : "" })}
                     className="min-h-[36px] text-sm text-farm-dark underline decoration-farm-dark/20 underline-offset-2 tabular-nums"
                     aria-label={`Correct the amount: ${amount(r.quantity)} ${unitLabel(r.unit)}`}
                   >
@@ -198,8 +206,7 @@ export function HarvestLog({ plantingId, records, units, expected, todayIso, onC
       </div>
       {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
       <p className="text-[11px] text-farm-muted leading-snug">
-        A pick-list record carries the amount that was ordered. Tap an amount to correct it. This does not change the
-        planting&apos;s dates or any delivery.
+        Tap an amount to correct the harvest record. Saving confirms a measurement for this planting. Dates and deliveries stay unchanged.
       </p>
     </section>
   );
