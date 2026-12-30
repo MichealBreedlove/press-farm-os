@@ -6,6 +6,7 @@ import { ChevronRight } from "lucide-react";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { SEEDS_ENABLED } from "@/lib/constants";
+import { activeSeedLot, lowSeedLot } from "@/lib/seed-lots";
 import { SeedsClient } from "./SeedsClient";
 import type { SeedWithItem } from "@/types";
 
@@ -27,12 +28,12 @@ export default async function AdminSeedsPage() {
 
   const seeds = (seedsRaw ?? []) as SeedWithItem[];
 
-  const activeCount = seeds.filter((s) => s.status === "active").length;
-  const lowCount = seeds.filter((s) => s.status === "active" && s.is_low).length;
+  const activeCount = seeds.filter(activeSeedLot).length;
+  const lowCount = seeds.filter(lowSeedLot).length;
   const exhaustedCount = seeds.filter((s) => s.status === "exhausted").length;
   const currentYear = new Date().getFullYear();
   const oldSeedCount = seeds.filter(
-    (s) => s.status === "active" && s.packed_for_year != null && s.packed_for_year <= currentYear - 2,
+    (s) => activeSeedLot(s) && s.packed_for_year != null && s.packed_for_year <= currentYear - 2,
   ).length;
 
   const subtitleParts: string[] = [`${activeCount} active`];

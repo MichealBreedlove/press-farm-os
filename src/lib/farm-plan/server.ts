@@ -1,4 +1,5 @@
 import {createAdminClient} from "@/lib/supabase/admin";
+import {lowSeed} from "@/lib/operations/inventory";
 import {loadInventory} from "@/lib/operations/inventory-server";
 import {loadReorderPlan} from "@/lib/operations/reorder-server";
 import {reorderList} from "@/lib/operations/reorder";
@@ -44,10 +45,10 @@ export async function loadDashboard(today:string):Promise<Dashboard>{
   return {today,confirmed:planned?.confirmed??null,estimated:planned?.estimated??null,work,
     ai:!previewOnly() && !!process.env.ANTHROPIC_API_KEY,seedIssue:!!inventory?.seedIssue,
     recommendations:counts?[...counts.orders.supplies,...counts.orders.seeds].map(r=>
-      r.label+" · "+r.context+" · "+(r.amount===null?"Check quantity":"Order "+r.amount+" "+r.unit)+" · "+r.explanation):[],
+      r.label+" · "+r.context+" · "+(r.amount===null?"Check quantity":"Order "+r.amount+" "+r.unit)+" · "+r.explanation+(r.lotChecks?.map(l=>" · "+l.reason+" · "+l.label).join("")??"")):[],
     incompleteSeeds:!!counts?.incomplete,
     low:inventory ? [
       ...inventory.stock.filter(s=>s.quantity<=s.threshold).map(s=>s.name+" · "+s.quantity+" "+s.unit+" remaining · reorder at "+s.threshold),
-      ...inventory.seeds.filter(s=>s.low).map(s=>s.name+" · "+(s.quantity==null?"check seed count":s.quantity+" "+s.unit+" remaining")),
+      ...inventory.seeds.filter(lowSeed).map(s=>s.name+" · "+(s.checkDelivery?"verify delivery":s.quantity==null?"check seed count":s.quantity+" "+s.unit+" remaining")),
     ]:null};
 }

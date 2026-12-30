@@ -115,6 +115,15 @@ describe("seed a planting takes", () => {
 });
 
 describe("the seed order", () => {
+  it("uses one reservation for a variety with irregular spacing", () => {
+    const lines = seedOrderList(
+      [row({ id: "a", variety: "Cherry   Belle" }), row({ id: "b", variety: "CHERRY Belle" })],
+      CROPS, [lot({ id: "l1", onHand: 480 })], LAYOUT, RANGE,
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ onHandSeeds: 480, seedsNeeded: 480, toOrder: 0 });
+  });
+
   it("adds up the planned sowings of a crop and variety and sets them against seed counted in seeds", () => {
     const plantings = [
       row({ id: "a", variety: "Cherry Belle" }),

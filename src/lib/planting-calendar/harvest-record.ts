@@ -5,14 +5,14 @@
  *  - The pick list shows where to pick an ordered crop: the plantings of it
  *    that are in harvest on the delivery date.
  *  - Ticking a line as picked records the ordered amount against one of
- *    those plantings (`planting_harvests`), so a planting's real yield builds
- *    up with no extra taps.
+ *    those plantings (`planting_harvests`). A measurement confirms the yield.
  *  - The Crops report sets that against what the plan expected.
  *
  * Deliveries stay the money record — nothing here feeds a dollar figure.
  * Pure; tested in tests/lib/planting-harvest-record.test.ts.
  */
 
+import { isMeasuredHarvest, validAmount } from "@/lib/yield-capture/measurement";
 import { STATUS_RANK, harvestWindow, plantingLabel, plantingWhere, plantingWhereShort } from "./compute";
 import type { GrowingDefaults } from "./growing";
 import type { FieldLayout } from "./layout";
@@ -172,6 +172,8 @@ export function lineTraces(
 
 /** One recorded harvest (a `planting_harvests` row). */
 export interface HarvestRecord {
+  field_estimate?: boolean | null;
+  updated_at?: string;
   id: string;
   planting_id: string;
   harvested_on: string;
@@ -198,7 +200,7 @@ export function sanitizeHarvestInput(
   const values: { harvested_on?: string; quantity?: number; unit?: string; notes?: string | null } = {};
   if ("quantity" in b || !opts.partial) {
     const n = typeof b.quantity === "number" ? b.quantity : Number(b.quantity);
-    if (!Number.isFinite(n) || n <= 0 || n > 1_000_000) return { values: {}, error: "The amount must be a number above zero." };
+    if (!validAmount(n)) return { values: {}, error: "Use a positive amount up to 1,000,000 with at most three decimal places." };
     values.quantity = n;
   }
   if ("unit" in b || !opts.partial) {
@@ -282,7 +284,10 @@ export function yieldReport(
   today: string,
 ): CropYield[] {
   const byPlanting = new Map<string, HarvestRecord[]>();
-  for (const r of records) byPlanting.set(r.planting_id, [...(byPlanting.get(r.planting_id) ?? []), r]);
+  for (const r of records) {
+    if (r.harvested_on > today || !isMeasuredHarvest(r)) continue;
+    byPlanting.set(r.planting_id, [...(byPlanting.get(r.planting_id) ?? []), r]);
+  }
 
   const byCrop = new Map<string, CropYield>();
   for (const p of plantings) {

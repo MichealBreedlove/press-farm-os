@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { activeSeedLot, lowSeedLot } from "@/lib/seed-lots";
+import { needsDeliveryCheck } from "@/lib/operations/seed-checks";
 import type { SeedWithItem } from "@/types";
 import { SEED_STATUS_LABELS, type SeedStatus } from "@/lib/constants";
 
@@ -84,7 +86,9 @@ export function SeedsClient({ seeds, stats }: Props) {
     const needle = search.trim().toLowerCase();
     return seeds.filter((s) => {
       if (statusFilter === "low") {
-        if (s.status !== "active" || !s.is_low) return false;
+        if (!lowSeedLot(s)) return false;
+      } else if (statusFilter === "active") {
+        if (!activeSeedLot(s)) return false;
       } else if (statusFilter !== "all" && s.status !== statusFilter) {
         return false;
       }
@@ -198,7 +202,7 @@ export function SeedsClient({ seeds, stats }: Props) {
                     </div>
                     <div className="text-right flex-shrink-0">
                       <p className="text-sm font-semibold text-farm-dark">
-                        {formatQty(s.on_hand ?? 0, s.quantity_unit)}
+                        {s.on_hand == null ? "Count unknown" : formatQty(s.on_hand, s.quantity_unit)}
                       </p>
                       <p className="text-[10px] text-farm-muted">
                         of {formatQty(s.initial_quantity, s.quantity_unit)}
@@ -206,7 +210,10 @@ export function SeedsClient({ seeds, stats }: Props) {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                    {statusBadge(s.status, s.is_low)}
+                    {statusBadge(s.status, lowSeedLot(s))}
+                    {!exhausted && needsDeliveryCheck(s.notes) && (
+                      <span className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">Check delivery</span>
+                    )}
                     {ageBadge(s.packed_for_year)}
                     {s.latest_germ_pct != null && (
                       <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium tracking-wide bg-blue-50 text-blue-700 border border-blue-100">

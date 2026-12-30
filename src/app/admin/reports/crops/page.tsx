@@ -31,7 +31,7 @@ function fmtUnit(n: number) {
   }).format(n);
 }
 
-const yieldAmount = (n: number) => String(Number(n.toFixed(1)));
+const yieldAmount = (n: number) => String(Number(n.toFixed(3)));
 const unitText = (unit: string | null) => (unit ? ((UNIT_LABELS as Record<string, string>)[unit] ?? unit).toString().toUpperCase() : "");
 
 /**
@@ -253,8 +253,7 @@ export default async function CropRevenueReportPage({ searchParams }: Props) {
         <section className="px-4 pt-8" aria-label="Planted and picked">
           <h2 className="text-xs font-bold uppercase tracking-wider text-farm-muted mb-1">Planted and picked</h2>
           <p className="text-xs text-farm-muted mb-3">
-            Each planting on the Planting Calendar: what the plan expected and what has been recorded as picked. Amounts
-            only — revenue above comes from deliveries, not from this.
+            Measured harvests compared with the planting plan. Unconfirmed picks are excluded. Revenue above comes from deliveries.
           </p>
           <div className="space-y-3">
             {yields.map((crop) => (
@@ -262,7 +261,7 @@ export default async function CropRevenueReportPage({ searchParams }: Props) {
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="font-medium text-farm-dark">{crop.crop}</p>
                   <p className="text-sm text-farm-dark tabular-nums">
-                    {yieldAmount(crop.picked)} {unitText(crop.unit)}
+                    {crop.picks ? yieldAmount(crop.picked)+" "+unitText(crop.unit) : "No measured picks"}
                     <span className="text-farm-muted">
                       {crop.expected !== null ? ` of about ${aboutAmount(crop.expected)} expected` : " picked · no estimate"}
                     </span>
@@ -273,10 +272,10 @@ export default async function CropRevenueReportPage({ searchParams }: Props) {
                     <li key={p.plantingId} className="flex items-baseline justify-between gap-3 text-xs">
                       <span className="min-w-0 text-farm-muted truncate">
                         {p.where ?? "No place on record"}
-                        {p.lastPick ? ` · last picked ${p.lastPick.slice(5).replace("-", "/")}` : " · nothing recorded"}
+                        {p.lastPick ? ` · last picked ${p.lastPick.slice(5).replace("-", "/")}` : " · no measured picks"}
                       </span>
                       <span className="flex-shrink-0 tabular-nums text-farm-dark">
-                        {yieldAmount(p.picked)} {unitText(p.unit)}
+                        {p.picks ? yieldAmount(p.picked)+" "+unitText(p.unit) : "—"}
                         {p.expected !== null && <span className="text-farm-muted"> / {aboutAmount(p.expected)}</span>}
                         {p.otherUnits.map((o) => (
                           <span key={o.unit} className="text-farm-muted"> + {yieldAmount(o.quantity)} {unitText(o.unit)}</span>

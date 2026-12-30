@@ -1,3 +1,5 @@
+import { lowSeedLot } from "@/lib/seed-lots";
+import { needsDeliveryCheck } from "./seed-checks";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import { fetchAllRows } from "@/lib/fetch-all";
 import type { createAdminClient } from "@/lib/supabase/admin";
@@ -6,7 +8,7 @@ import { applyChange, parseChange, readStock, staleStock, type InventoryData, ty
 type Db = ReturnType<typeof createAdminClient>;
 const PREFIX = "ops_stock_v1_";
 type Lot = { id: string; item_id: string; variety: string; quantity_unit: string; on_hand: number | null; is_low: boolean;
-  status: string; packed_for_year: number | null; item: { name: string } | null };
+  status: string; notes?: string | null; packed_for_year: number | null; item: { name: string } | null };
 
 // Seeds already deduct sowings in the database view. Keep their existing lot
 // workflow as the sole source of truth, without copying seed counts into stock.
@@ -14,14 +16,15 @@ export async function loadLots(db: Db, farmId: string): Promise<SeedLot[]> {
   if (!SEEDS_ENABLED) return [];
   const { data, error } = await fetchAllRows<Lot>((from, to) =>
     (db as any).from("seeds_with_on_hand")
-      .select("id,item_id,variety,quantity_unit,on_hand,is_low,status,packed_for_year,item:items(name)")
+      .select("id,item_id,variety,quantity_unit,on_hand,is_low,status,notes,packed_for_year,item:items(name)")
       .eq("farm_id", farmId).in("status", ["active", "low", "exhausted"]).order("id").range(from, to));
   if (error) throw new Error("Could not load seed lots");
   return data.map(s => ({
     id: s.id, name: [s.item?.name, s.variety, s.packed_for_year].filter(Boolean).join(" · "),
     quantity: s.on_hand, unit: s.quantity_unit,
     itemId: s.item_id, variety: s.variety, status: s.status, packedForYear: s.packed_for_year,
-    low: s.is_low || s.status === "low" || s.status === "exhausted" || (s.on_hand != null && s.on_hand <= 0),
+    low: lowSeedLot(s),
+    checkDelivery: s.status !== "exhausted" && needsDeliveryCheck(s.notes),
   }));
 }
 

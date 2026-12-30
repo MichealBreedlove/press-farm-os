@@ -2,13 +2,21 @@ import { afterChange, cropUnits, type Balance, type Crop, type Movement, type Pr
 import { todayPacific } from "./utils";
 import { measuredRates } from "./planning/field-history";
 import type { Field, Picked } from "./planning/supply";
-import { plantingWhere } from "./planting-calendar/compute";
+import { plantingWhere, parseRows } from "./planting-calendar/compute";
 import { plantingRowFeet } from "./planting-calendar/supply";
-import { isMeasuredHarvest } from "./yield-capture/measurement";
+import { DEFAULT_FIELD_LAYOUT, type FieldLayout } from "./planting-calendar/layout";
+import { isMeasuredHarvest, validAmount } from "./yield-capture/measurement";
 
-export type Cut = Picked & { id:string; harvested_on:string };
+export type Cut = Picked & {
+  id:string; harvested_on:string; updated_at?:string; order_item_id?:string|null;
+  order_items?:{picked_at?:string|null;orders?:{restaurants?:{name:string}|null}|null}|null;
+};
+export type PendingPick = {
+  id:string; date:string; estimate:number; kitchen:string; checkedAt:string|null; version:string|null;
+};
 export type FieldRow = Field & { location:string | null };
 export type HarvestSummary = {
+  plantingId:string; pending:PendingPick[]; rowLength:number|null;
   item:string | null; name:string; site:string; where:string; variety:string; size:string;
   unit:string; date:string; measured:number; estimates:number; quantity:number;
   feet:number | null; finished:boolean; rate:number | null; observations:number;
@@ -17,7 +25,7 @@ export type ReconciliationData = { produce:ProduceData; harvests:HarvestSummary[
 
 /** Use every pick from each planting, including its earlier cuts. Never
  * treat a picked order quantity as a measured harvest, even on a closed day. */
-export function harvestSummary(today:string, fields:FieldRow[], records:Cut[]): HarvestSummary[] {
+export function harvestSummary(today:string, fields:FieldRow[], records:Cut[], layout?:FieldLayout): HarvestSummary[] {
   const grouped = new Map<string,Cut[]>();
   const seen = new Set<string>();
   for (const row of records) {
@@ -34,11 +42,17 @@ export function harvestSummary(today:string, fields:FieldRow[], records:Cut[]): 
   for (const p of fields) {
     const rows = grouped.get(p.id);
     if (!rows) continue;
+    // A saved row length gives context, never evidence that a whole row was planted.
+    const area = layout && layout!==DEFAULT_FIELD_LAYOUT && p.location_place==="farm" && p.location_quadrant
+      ? layout.quadrants[p.location_quadrant] : undefined;
+    const lanes = parseRows(p.location_rows);
+    const rowLength = area && lanes.length && lanes.every(n=>n<=area.rows) ? area.rowFeet : null;
     const unitGroups = new Map<string,HarvestSummary>();
     for (const cut of rows) {
       const unit = cut.unit.trim().toLowerCase();
       const rate = learned(p,unit);
-      const card = unitGroups.get(unit) ?? {
+      const card:HarvestSummary = unitGroups.get(unit) ?? {
+        plantingId:p.id, pending:[], rowLength,
         item:p.item_id, name:p.crop_name, site:p.location_place ?? "", where:plantingWhere({...p,location_place:p.location_place??null}) || "Location unknown",
         variety:p.variety?.trim() || "", size:p.harvest_size ?? "full", unit,
         date:cut.harvested_on, measured:0, estimates:0, quantity:0,
@@ -49,15 +63,27 @@ export function harvestSummary(today:string, fields:FieldRow[], records:Cut[]): 
       if (isMeasuredHarvest(cut)) {
         card.measured++;
         card.quantity += cut.quantity;
-      } else card.estimates++;
+      } else {
+        card.estimates++;
+        card.pending.push({
+          id:cut.id, date:cut.harvested_on, estimate:cut.quantity,
+          checkedAt:cut.order_items?.picked_at ?? null,
+          kitchen:cut.order_items?.orders?.restaurants?.name?.trim() || "",
+          version:cut.source==="pick" && cut.order_item_id && cut.updated_at ? cut.updated_at : null,
+        });
+      }
       unitGroups.set(unit,card);
     }
-    result.push(...unitGroups.values());
+    for (const card of unitGroups.values()) {
+      card.pending.sort((a,b)=>b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+      result.push(card);
+    }
   }
   return result.sort((a,b)=>b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
 }
 
 type StockRow = {
+  pending:number;
   key:string; crop:Crop; unit:string; balance?:Balance; changes:Movement[];
   picked:number | null; delivered:number | null; stored:number; used:number; waste:number;
   status:"check" | "count" | "ok" | "inactive";
@@ -87,7 +113,7 @@ function audit(row:StockRow, since:string): StockRow["status"] {
   return prior?.revision===balance.revision && prior.after_qty===balance.amount ? "ok" : "check";
 }
 
-export function reconcile(data:ProduceData): StockRow[] {
+export function reconcile(data:ProduceData, harvests:HarvestSummary[]=[]): StockRow[] {
   const catalog=new Map(data.crops.map(c=>[c.id,c]));
   const rows=new Map<string,StockRow>();
   function get(item:string,unit:string,label?:string): StockRow {
@@ -97,7 +123,7 @@ export function reconcile(data:ProduceData): StockRow[] {
     const crop=catalog.get(item) ?? {
       id:item,name:label || "Unlinked crop",unit_type:null,yield_unit:null,is_archived:true,
     };
-    const row:StockRow={key:k,crop,unit,changes:[],picked:data.harvested ? 0 : null,
+    const row:StockRow={key:k,crop,unit,pending:0,changes:[],picked:data.harvested ? 0 : null,
       delivered:data.delivered ? 0 : null,stored:0,used:0,waste:0,status:"check"};
     rows.set(k,row);
     return row;
@@ -106,6 +132,13 @@ export function reconcile(data:ProduceData): StockRow[] {
   for (const m of data.movements) get(m.item_id,m.unit).changes.push(m);
   for (const h of data.harvested ?? []) get(h.item_id,h.unit).picked=h.quantity;
   for (const d of data.delivered ?? []) get(d.item_id,d.unit).delivered=d.quantity;
+  // Recent order estimates identify what to check, never how much is stored.
+  for (const h of harvests) {
+    const crop=h.item && catalog.get(h.item);
+    if (!crop || crop.is_archived || !cropUnits(crop).includes(h.unit)) continue;
+    const pending=h.pending.filter(p=>p.date>=data.since && p.date<=data.today).length;
+    if (pending) get(crop.id,h.unit).pending+=pending;
+  }
   for (const row of rows.values()) {
     row.changes.sort((a,b)=>a.revision-b.revision);
     row.stored=total(row.changes,"harvest");
@@ -116,4 +149,23 @@ export function reconcile(data:ProduceData): StockRow[] {
   const rank={check:0,count:1,ok:2,inactive:3};
   return Array.from(rows.values()).sort((a,b)=>rank[a.status]-rank[b.status] ||
     a.crop.name.localeCompare(b.crop.name) || a.unit.localeCompare(b.unit));
+}
+
+/** Apply one sample measurement. Reference numbers may change, physical stock never does. */
+export function practiceMeasurement(data:ReconciliationData, id:string, amount:number):ReconciliationData {
+  const group=data.harvests.find(h=>h.pending.some(p=>p.id===id));
+  const pick=group?.pending.find(p=>p.id===id);
+  if (!group || !pick?.version || !validAmount(amount)) return data;
+  const harvests=data.harvests.map(h=>h!==group ? h : {
+    ...h, measured:h.measured+1, estimates:h.estimates-1, quantity:h.quantity+amount,
+    pending:h.pending.filter(p=>p.id!==id),
+  });
+  const {produce}=data;
+  if (!group.item || !produce.harvested || pick.date<produce.since || pick.date>produce.today)
+    return {harvests,produce};
+  const existing=produce.harvested.find(h=>h.item_id===group.item && h.unit===group.unit);
+  const harvested=existing
+    ? produce.harvested.map(h=>h===existing ? {...h,quantity:h.quantity+amount} : h)
+    : [...produce.harvested,{item_id:group.item,unit:group.unit,quantity:amount}];
+  return {harvests,produce:{...produce,harvested}};
 }

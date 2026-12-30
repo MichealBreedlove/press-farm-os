@@ -3,7 +3,7 @@
 import {lazy,Suspense,useMemo} from "react";
 import Link from "next/link";
 import {sampleFieldGuide} from "@/lib/operations/field-guide";
-import {sampleSupplies} from "@/app/admin/supplies/samples";
+import {sampleLotReview} from "@/app/admin/supplies/samples";
 import {practiceDashboard,practicePlan} from "./example";
 import {outlook} from "@/lib/farm-plan/outlook";
 
@@ -21,7 +21,7 @@ const Reconciliation=lazy(()=>import("@/app/admin/reconciliation/Reconciliation"
 const Supplies=lazy(()=>import("@/app/admin/supplies/Supplies"));
 const sections=[["outlook","Farm outlook"],["field","Field map"],["counts","Yield & stock"],["supplies","Supplies"]];
 export default function Review({view}:{view?:string}){
-  const active=view==="schedule"||sections.some(([key])=>key===view)?view:"outlook";
+  const active=view==="sowings"?"supplies":view==="schedule"||sections.some(([key])=>key===view)?view:"outlook";
   const dashboard=useMemo(()=>active==="outlook"?practiceDashboard():null,[active]);
   return <div className="min-h-screen bg-farm-cream text-farm-dark">
     <header className="border-b border-stone-200 bg-white">
@@ -38,7 +38,7 @@ export default function Review({view}:{view?:string}){
       {active==="schedule"&&<PracticeSchedule/>}
       {active==="field"&&<FieldGuide initial={sampleFieldGuide()} practice/>}
       {active==="counts"&&<Reconciliation practice/>}
-      {active==="supplies"&&<Supplies initial={sampleSupplies()} practice/>}
+      {active==="supplies"&&<Supplies key={view} initial={sampleLotReview()} practice sowings={view==="sowings"}/>}
     </Suspense>
   </div>;
 }

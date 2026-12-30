@@ -14,6 +14,7 @@ export type Stock = Details & { id: string; revision: number; quantity: number; 
 export type SeedLot = {
   id: string; name: string; quantity: number | null; unit: string; low: boolean;
   itemId?: string; variety?: string; status?: string; packedForYear?: number | null;
+  checkDelivery?: boolean;
 };
 export type InventoryData = { stock: Stock[]; seeds: SeedLot[]; seedIssue?: boolean };
 export type InventoryChange = { id: string; revision: number; action: Action; amount?: number } & Partial<Details>;
@@ -27,12 +28,16 @@ export function mergeStock(latest: InventoryData | null, saved: Stock): Inventor
   return { ...latest, stock: [saved, ...latest.stock.filter(s => s.id !== saved.id)] };
 }
 
+export function lowSeed(lot:SeedLot) {
+  return lot.status !== "exhausted" && lot.status !== "discarded" && lot.low;
+}
+
 export function inventorySummary(data: InventoryData, site: string) {
   const stock = data.stock.filter(s => site === "all" || s.site === site);
   const seeds = site === "all" || site === "unplaced" ? data.seeds : [];
   return {
     total: stock.length + seeds.length,
-    low: stock.filter(s => s.quantity <= s.threshold).length + seeds.filter(s => s.low).length,
+    low: stock.filter(s => s.quantity <= s.threshold).length + seeds.filter(lowSeed).length,
   };
 }
 

@@ -32,5 +32,6 @@ export type Measurement = {
 };
 
 export function validAmount(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 1_000_000;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 1_000_000 &&
+    Math.round(value * 1000) / 1000 === value;
 }

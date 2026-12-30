@@ -55,7 +55,9 @@ describe("manager-only planning", () => {
   it.each([[401,"/login"],[403,"/order"]] as const)("blocks a %i before service access", async (status,path) => {
     auth.mockResolvedValue({ok:false,response:{status}} as Awaited<ReturnType<typeof requireAdmin>>);
     await expect(PlanningPage({})).rejects.toThrow(path);
-    for (const page of [FieldGuidePage,FarmPlanPage,SuppliesPage,ReconciliationPage]) {
+    await expect(SuppliesPage({})).rejects.toThrow(path);
+    await expect(SuppliesPage({searchParams:Promise.resolve({view:"sowings"})})).rejects.toThrow(path);
+    for (const page of [FieldGuidePage,FarmPlanPage,ReconciliationPage]) {
       await expect(page()).rejects.toThrow(path);
     }
     expect(admin).not.toHaveBeenCalled();

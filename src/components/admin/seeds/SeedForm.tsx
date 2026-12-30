@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { confirmDeliveryNotes, needsDeliveryCheck } from "@/lib/operations/seed-checks";
 import { useRouter } from "next/navigation";
 import {
   SEED_STATUSES,
@@ -256,6 +257,12 @@ export function SeedForm({ mode, items, initial, seedId }: Props) {
         </Field>
       </div>
 
+      {mode !== "create" && needsDeliveryCheck(notes) && <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+        <p>This lot was entered before delivery. Check the packet and the amount received.</p>
+        <button type="button" disabled={pending} onClick={()=>setNotes(confirmDeliveryNotes)}
+          className="min-h-11 font-semibold underline">Add delivery confirmation to notes</button>
+        <p>Save changes to confirm. Adjust any quantity difference separately.</p>
+      </div>}
       <Field label="Notes">
         <textarea
           value={notes}

@@ -32,6 +32,8 @@ export async function PATCH(request: Request, { params }: Params) {
     .select("source,notes,updated_at").eq("id", harvestId).eq("planting_id", id).maybeSingle();
   if (readError) return NextResponse.json({ error: readError.message }, { status: 500 });
   if (!prior) return NextResponse.json({ error: "That harvest record is gone." }, { status: 404 });
+  if (body?.version !== undefined && prior.updated_at !== body.version)
+    return NextResponse.json({ error: "That harvest record changed. Refresh and check the new measurement." }, { status: 409 });
   // A measured pick stays measured, but calendar corrections belong to the
   // manager. Keep all custom notes and explicit requests to clear a note.
   const note = values.notes === undefined ? prior.notes : values.notes;
