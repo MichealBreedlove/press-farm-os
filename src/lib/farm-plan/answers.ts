@@ -1,9 +1,10 @@
 import {addDays} from "@/lib/forecasting/dates";
 import type {Outlook} from "./outlook";
-import type {Work,workload,expansion} from "./capacity";
+import type {CrewWork} from "./staffing";
+import type {workload,expansion} from "./capacity";
 import type {Query} from "./questions";
 
-export type Dashboard={today:string;work:Work|null;confirmed:Outlook|null;estimated:Outlook|null;
+export type Dashboard={today:string;work:CrewWork|null;confirmed:Outlook|null;estimated:Outlook|null;
   low:string[]|null;seedIssue:boolean;ai:boolean;recommendations?:string[];incompleteSeeds?:boolean};
 export const fmt=(v:number)=>v.toLocaleString("en-US",{maximumFractionDigits:2});
 export function answer(q:Query,data:Dashboard,plan:Outlook|null,crew:ReturnType<typeof workload>,
@@ -43,7 +44,7 @@ export function answer(q:Query,data:Dashboard,plan:Outlook|null,crew:ReturnType<
     lines.push("Open picks only, next seven days. Verify substitutions and packing separately.");
   }
   if(q.topic==="sowing"){
-    for(const r of plan.rotations.filter(r=>matches(r.name)&&when(r.sow))) lines.push(
+    for(const r of plan.rotations.map(p=>p.alternative??p).filter(r=>matches(r.name)&&when(r.sow))) lines.push(
       r.sow+" · "+r.name+" · "+fmt(r.target)+" "+r.unit.toUpperCase()+" per week for "+r.weeks+" weeks. "+r.room+
       (r.fromForecast ? ". Includes estimates." : ". Confirmed demand."));
     if(!lines.length) lines.push("No matching repeat sowings with verified timing. Check one-time orders, yield rates and missing harvest windows.");

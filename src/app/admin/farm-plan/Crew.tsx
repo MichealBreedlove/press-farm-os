@@ -1,9 +1,12 @@
 import Link from "next/link";
-import {defaults,groups,type Assumptions,type Work,type workload} from "@/lib/farm-plan/capacity";
+import DayPlanner from "./DayPlanner";
+import type {CrewWork} from "@/lib/farm-plan/staffing";
+import {defaults,groups,type Assumptions,type workload} from "@/lib/farm-plan/capacity";
 import {fmt} from "@/lib/farm-plan/answers";
 import {card,button,control} from "./style";
-export default function Crew({work,model,setModel,results,practice}:{
-  work:Work;model:Assumptions;setModel:(next:Assumptions)=>void;results:ReturnType<typeof workload>;practice:boolean;
+export default function Crew({work,model,setModel,results,practice,today,setWork,simulate}:{
+  today:string; setWork:(next:CrewWork)=>void;simulate:boolean;
+  work:CrewWork;model:Assumptions;setModel:(next:Assumptions)=>void;results:ReturnType<typeof workload>;practice:boolean;
 }){
   return <>
     <section className={card}>
@@ -26,6 +29,7 @@ export default function Crew({work,model,setModel,results,practice}:{
       </details>
       {!results&&<p role="alert">Check weekly hours from 0 to 168 and positive job minutes up to 1,440. An extra worker must have available hours.</p>}
     </section>
+    {work.slots && <DayPlanner work={work} model={model} today={today} setWork={setWork} simulate={simulate}/>}
     <div className="grid gap-3 md:grid-cols-2">
       {results?.map((w,i)=><article key={w.start} className={card}>
         <h3 className="font-semibold">Week {i+1} · {w.start} – {w.end}</h3>

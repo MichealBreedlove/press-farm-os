@@ -3,7 +3,7 @@ import { feetPerRow, isBackup, sanitizeFieldLayout, type FieldLayout } from "@/l
 import type { PlantingRow } from "@/lib/planting-calendar/types";
 import { CORN_FIELD } from "@/lib/tasks/location";
 
-export type Planting = Pick<PlantingRow, "id" | "crop_name" | "variety" | "status" | "sow_date" |
+export type Planting = {item_id?:string|null} & Pick<PlantingRow, "id" | "crop_name" | "variety" | "status" | "sow_date" |
   "transplant_date" | "harvest_start" | "harvest_end" | "termination_date" | "location_place" |
   "location_quadrant" | "location_rows" | "bed_feet" | "quantity" | "quantity_unit">;
 export type FieldGuideData = {
@@ -34,7 +34,7 @@ function existing(value:string | null | undefined) {
   return {raw,quadrants:raw.quadrants};
 }
 
-function footprint(p:Planting): Footprint | null {
+export function footprint(p:Planting): Footprint | null {
   const q = p.location_quadrant;
   if (!q || !positive(q,20)) return null;
   const corn = numberedCornRows(q,p.location_rows);

@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { previewOnly } from "@/lib/operations/preview";
+import { parseGreenhouseRacks } from "@/lib/planting-calendar/greenhouse";
+import { savePlanningSetting } from "@/lib/operations/planning-setting-server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -47,7 +50,7 @@ export async function POST(request: Request) {
   const auth = await requireAdmin(supabase);
   if (!auth.ok) return auth.response;
 
-  let body: { settings?: Record<string, string> };
+  let body: { settings?: Record<string, string>; previousRacks?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -56,6 +59,29 @@ export async function POST(request: Request) {
   const settings = body?.settings;
   if (!settings || typeof settings !== "object") {
     return NextResponse.json({ error: "settings object required" }, { status: 400 });
+  }
+
+  if (Object.hasOwn(settings, "greenhouse_racks")) {
+    if (previewOnly()) return NextResponse.json({error:"Rack changes are disabled in preview."},{status:403});
+    const origin=request.headers.get("origin");
+    if (origin && origin!==new URL(request.url).origin)
+      return NextResponse.json({error:"Reload before saving."},{status:403});
+    const raw=settings.greenhouse_racks;
+    const racks=typeof raw==="string" && raw.length<=5000 ? parseGreenhouseRacks(raw) : [];
+    if (Object.keys(settings).length!==1 || !racks.length || racks.some(r=>!r.shelves) || !Array.isArray(body.previousRacks))
+      return NextResponse.json({error:"Verify the rack measurements."},{status:400});
+    const db=createAdminClient(auth.user.id);
+    const farm=await db.from("farms").select("id").single();
+    if (farm.error || !farm.data?.id) return NextResponse.json({error:"Check the farm before saving."},{status:403});
+    try {
+      const ok=await savePlanningSetting(db,farm.data.id,"greenhouse_racks",
+        body.previousRacks,
+        racks.map(({shelves,dark,trays,use})=>({shelves,dark,trays,...(use && {use})})));
+      return ok ? NextResponse.json({success:true}) :
+        NextResponse.json({error:"The rack list changed. Reload before editing it again."},{status:409});
+    } catch {
+      return NextResponse.json({error:"Reload and verify the racks before retrying."},{status:503});
+    }
   }
 
   // Single-tenant: resolve the farm server-side instead of trusting the body.

@@ -13,6 +13,8 @@ export type PlanningData = {
   /** Remaining harvest lines are kept separate from the full demand model. */
   openBookings?: RequestLine[];
   skippedUpcoming?: number;
+  /** Existing field plantings and sowing windows. Null means the read failed. */
+  sowingWindows?: {itemId:string;from:string;to:string}[] | null;
   today: string; kitchens: Record<string, string>; items: Catalog[]; crops: Micro[]; windows: Supply[];
   forecast: Demand[]; bookings: RequestLine[]; skipped: number;
   score: ReturnType<typeof planDemand>["score"]; value: ValueReport | null;

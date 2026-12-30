@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Purchases from "./Purchases";
+import { purchaseSchedule, type VendorBook } from "@/lib/operations/seed-purchases";
 import SowingPrep, { SowingBreakdown } from "./SowingPrep";
 import InventoryPanel from "@/app/admin/operations/InventoryPanel";
 import { SEEDS_ENABLED } from "@/lib/constants";
@@ -33,17 +35,22 @@ function List({ title, rows, empty, practice }: { title:string; rows:Reorder[]; 
   </section>;
 }
 
-export default function Supplies({initial, practice=false, sowings=false}:{
+export default function Supplies({initial, practice=false, sowings=false, packetBook={}, orders=false}:{
+  packetBook?:VendorBook|null; orders?:boolean;
   initial:SupplyData; practice?:boolean; sowings?:boolean;
 }) {
   const [inventory,setInventory] = useState<InventoryData | null>(initial.inventory);
-  const [tab,setTab] = useState(sowings && SEEDS_ENABLED ? "Sowings" : "Stock counts");
+  const [tab,setTab] = useState(sowings && SEEDS_ENABLED ? "Sowings" : orders && SEEDS_ENABLED ? "Order list" : "Stock counts");
   const [busy,setBusy] = useState(false);
   const current = inventory ?? initial.inventory;
   const stock = inventorySummary(current,"all");
   const list = reorderList(current,initial.plan);
   const seedIssue = SEEDS_ENABLED && (current.seedIssue || !initial.plan);
   const entries = [...list.supplies,...list.seeds];
+  // Show a crop once. Dated buying instructions replace the plain seed
+  // suggestion, while unresolved stock keeps the original review details.
+  const dated = new Set(purchaseSchedule(initial.plan??[],{}).orders.map(o=>o.line.key));
+  const remaining=list.seeds.filter(row=>!dated.has(row.key));
   const definite = entries.filter(row=>row.amount !== null).length;
   function exportList() {
     const url = URL.createObjectURL(new Blob(["\uFEFF",reorderCsv(list)],{type:"text/csv;charset=utf-8"}));
@@ -113,9 +120,11 @@ export default function Supplies({initial, practice=false, sowings=false}:{
         {list.seeds.some(r=>r.lotChecks?.length)&&<p className="rounded-xl bg-stone-100 p-3 text-sm">
           Possible matches are for review only. They do not change lot assignments or quantities.
         </p>}
-        <List title="Seed needs" rows={list.seeds} practice={practice}
+        {initial.plan && <Purchases lines={initial.plan} initial={packetBook} today={initial.today} practice={practice}/>}
+        {(!dated.size || !!remaining.length) && <List title={dated.size ? "Other seed needs" : "Seed needs"}
+          rows={remaining} practice={practice}
           empty={initial.reviews?.length ? "Check seed use above before ordering." :
-            initial.plan?.length ? "Recorded seed covers the planned sowings." : "No planned sowings in this period."} />
+            initial.plan?.length ? "Recorded seed covers the planned sowings." : "No planned sowings in this period."} />}
       </>}
       {!!entries.length && !seedIssue && !practice && <button type="button" onClick={exportList}
         className="min-h-11 rounded-xl bg-farm-green-dark px-4 py-2 text-sm font-semibold text-white print:hidden">

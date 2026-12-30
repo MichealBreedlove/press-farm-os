@@ -104,6 +104,8 @@ export interface GreenhouseRack {
 export interface TraySpaces {
   lit: number;
   dark: number;
+  /** Harvest-stage trays use only the separate holding shelves. */
+  holding?: number;
 }
 
 const whole = (n: unknown, max: number): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= max;
@@ -317,14 +319,36 @@ export interface GreenhouseWeek {
   potsOutside: number;
 }
 
-/** Tray spaces and outside pots a batch takes on one day. */
-function useOn(b: GreenhouseBatch, date: string): TraySpaces & { outside: number } {
-  if (date < b.sow || date >= b.out) return { lit: 0, dark: 0, outside: 0 };
-  if (b.pots && date >= b.pots.date) {
-    return b.pots.outside ? { lit: 0, dark: 0, outside: b.pots.count } : { lit: b.pots.count / potsPerSpace(b.pots.inch), dark: 0, outside: 0 };
+/** Daily space by physical tray. A half tray cannot be shared across
+ * different sow dates or cell sizes. Pots can share when the size matches. */
+export function greenhouseDay(batches:GreenhouseBatch[], date:string) {
+  const groups = new Map<string,{lit:boolean;count:number;size:number;labels:Set<string>}>();
+  const unknown:string[]=[];
+  let outside=0;
+  for (const b of batches) {
+    if (date < b.sow || date >= b.out) continue;
+    const pots=b.pots && date>=b.pots.date ? b.pots : null;
+    if (pots?.outside) { outside+=pots.count; continue; }
+    const count=pots ? pots.count : b.traysNow ?? b.sowCells;
+    const size=pots ? potsPerSpace(pots.inch) : b.traysNow ? 1 : b.rule?.cells;
+    if (!count || !size || !Number.isSafeInteger(count) || !Number.isSafeInteger(size)) {
+      unknown.push(b.label);
+      continue;
+    }
+    const lit=!!pots || date>=addDaysISO(b.sow,SPROUT_DAYS);
+    const key=pots ? "pots:"+pots.inch : b.sow+"|"+size;
+    const group=groups.get(key)??{lit,count:0,size,labels:new Set<string>()};
+    group.count+=count;
+    group.labels.add(b.label);
+    groups.set(key,group);
   }
-  const trays = b.traysNow ?? (b.rule && b.sowCells ? b.sowCells / b.rule.cells : 0);
-  return date < addDaysISO(b.sow, SPROUT_DAYS) ? { lit: 0, dark: trays, outside: 0 } : { lit: trays, dark: 0, outside: 0 };
+  let lit=0,dark=0;
+  const loads=Array.from(groups.values(),g=>{
+    const qty=Math.ceil(g.count/g.size);
+    if (g.lit) lit+=qty; else dark+=qty;
+    return {lit:g.lit, qty, label:[...g.labels].join(", ")};
+  });
+  return {lit,dark,loads,unknown,outside};
 }
 
 /**
@@ -335,7 +359,6 @@ function useOn(b: GreenhouseBatch, date: string): TraySpaces & { outside: number
  * week; `over` is then how many fewer of them would make the week fit.
  */
 export function greenhouseWeeks(batches: GreenhouseBatch[], from: string, room: TraySpaces, others: TraySpaces = { lit: 0, dark: 0 }): GreenhouseWeek[] {
-  const up = (n: number) => Math.max(0, Math.ceil(n - 1e-9));
   const last = batches.reduce((d, b) => (b.out > d ? b.out : d), from);
   const weekday = (new Date(`${from}T12:00:00Z`).getUTCDay() + 6) % 7;
   const weeks: GreenhouseWeek[] = [];
@@ -343,12 +366,10 @@ export function greenhouseWeeks(batches: GreenhouseBatch[], from: string, room: 
     let best = { lit: 0, dark: 0, need: -1 };
     let potsOutside = 0;
     for (let d = 0; d < 7; d++) {
-      const day = batches.map((b) => useOn(b, addDaysISO(start, d)));
-      const lit = up(day.reduce((n, u) => n + u.lit, 0));
-      const dark = up(day.reduce((n, u) => n + u.dark, 0));
+      const { lit, dark, outside } = greenhouseDay(batches,addDaysISO(start,d));
       const need = lit + others.lit + Math.max(0, dark + others.dark - room.dark);
       if (need > best.need || (need === best.need && lit + dark > best.lit + best.dark)) best = { lit, dark, need };
-      potsOutside = Math.max(potsOutside, day.reduce((n, u) => n + u.outside, 0));
+      potsOutside = Math.max(potsOutside, outside);
     }
     weeks.push({ start, lit: best.lit, dark: best.dark, over: Math.max(0, best.need - room.lit), potsOutside });
   }

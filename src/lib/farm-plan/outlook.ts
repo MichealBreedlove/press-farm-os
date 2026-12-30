@@ -1,11 +1,13 @@
 import { addDays } from "@/lib/forecasting/dates";
 import { balances, extendedHarvest, recipe, sowings, type Balance, type PlanningData } from "@/lib/planning/plan";
-import { fitRuns, traySpace } from "@/lib/planning/succession";
+import { datesFor, proposeRows } from "./succession-options";
+import { traySpace } from "@/lib/planning/succession";
 import { WEEKS } from "@/lib/planning/supply";
 
 export type Rotation = {
   key:string; name:string; unit:string; week:number; weeks:number; target:number;
   sow:string; first:string; runs:number; feet:number; room:string; holds:string[];
+  alternative?:Rotation; dates?:ReturnType<typeof datesFor>;
   extension?:string|null; fromForecast:boolean; trays:boolean; usable:boolean; checkDate:boolean;
 };
 export type Gap = {name:string; unit:string; by:string; amount:number|null; week:number; booked:number; reason:string};
@@ -70,6 +72,7 @@ export function outlook(data:PlanningData, estimates=false):Outlook {
         sow:runs[0].sow,first,runs:runs.length,feet:runs.reduce((sum,s)=>sum+s.amount,0),
         room:trays ? "Check capacity for "+traySpace(data.today,runs)+" simultaneous trays" : "",
         extension:trays ? null : extendedHarvest(first,same.length,base.harvestDays),
+        dates:datesFor(runs,base.harvestDays,!trays && row.item.sow_method==="transplant" ? row.item.indoor_start_weeks??0 : 0),
         holds:[],usable:false,trays,checkDate:same.some(s=>s.reasons.some(reason=>reason.startsWith("Check timing"))),fromForecast:same.some(s=>s.need>s.booked),
       });
     }
@@ -79,22 +82,20 @@ export function outlook(data:PlanningData, estimates=false):Outlook {
   const space=data.succession ? {...data.succession,rows:data.succession.rows.map(r=>({...r,holds:[...r.holds]}))} : undefined;
   const rowMap=new Map(space?.rows.map(r=>[r.label,r]));
   plans.sort((a,b)=>Number(a.fromForecast)-Number(b.fromForecast)||a.sow.localeCompare(b.sow)||a.name.localeCompare(b.name));
+  const windows=new Map<string,NonNullable<PlanningData["sowingWindows"]>>();
+  for (const w of data.sowingWindows??[]) {
+    const list=windows.get(w.itemId)??[];
+    list.push(w);
+    windows.set(w.itemId,list);
+  }
   for (const plan of plans) {
     if (plan.trays) continue;
     if (!space?.rows.length || space.unresolved) {plan.room="Confirm row measurements and locations";continue;}
-    const row=byCrop.get(plan.key)!.find(r=>r.week===plan.week)!;
-    const base=recipe(row,data.crops);
-    const fits=fitRuns(data.today,sowings(plan.first,plan.unit,plan.target,plan.weeks,base),
-      base.harvestDays!,space,{wholeFeet:true,
-        indoorWeeks:row.item.sow_method==="transplant" ? row.item.indoor_start_weeks ?? 0 : 0});
-    if (!fits.length || fits.some(f=>f.left>0)) {plan.room="Insufficient free space for the complete run";continue;}
-    for (const fit of fits) for (const loc of fit.locations) {
-      rowMap.get(loc.label)!.holds.push({from:fit.fieldStart,through:fit.through,feet:loc.feet});
-      const start=fit.fieldStart===fit.sow ? fit.sow : "Sow "+fit.sow+" · Plant out "+fit.fieldStart;
-      plan.holds.push(start+" · "+loc.label+" · "+loc.feet+" ft through "+fit.through);
-    }
-    plan.room="Fits measured rows";
-    plan.usable=true;
+    const rows=byCrop.get(plan.key)!;
+    const itemId=rows[0].item.id;
+    const reserved=windows.get(itemId)??[];
+    proposeRows(data,space,rows,plan,reserved,rowMap);
+    windows.set(itemId,reserved);
   }
   const items=new Map(data.items.map(i=>[i.id,i]));
   const rates:CropRate[]=[], below:string[]=[];
