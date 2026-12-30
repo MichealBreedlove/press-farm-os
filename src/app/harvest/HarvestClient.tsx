@@ -1,7 +1,7 @@
 "use client";
 
 import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Activity, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { HarvestDates } from "./HarvestDates";
 import { CrewSubstitutions } from "./CrewSubstitutions";
@@ -246,7 +246,9 @@ export function HarvestClient({
         </p> : <FieldSync sheet={sheet} es={lang==="es"}/>}
         <WorkspaceGuide key={tab} kind={tab} lang={lang} />
 
-        {tab === "tasks" && (
+        {/* Preserve unsent notes in memory across tabs without writing to a shared device.
+            A hidden Activity suspends the task list's refresh and network listeners. */}
+        <Activity key={meId} mode={tab === "tasks" ? "visible" : "hidden"}>
           <FarmTasks
             lang={lang}
             today={today}
@@ -256,7 +258,7 @@ export function HarvestClient({
             meId={meId}
             preview={preview}
           />
-        )}
+        </Activity>
 
         {tab === "harvest" && (<>
         <HarvestDates {...{ date, dates, today, orderDates, invalidDate, lang }} />

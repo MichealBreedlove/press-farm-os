@@ -26,6 +26,7 @@ export function CrewFinish({actor,taskId,title,lang,startsOn,today,disabled,busy
   const [deleting,setDeleting]=useState(false);
   const [error,setError]=useState<"storage"|"changed"|"send"|null>(null);
   const lock=useRef(false);
+  const loadedKey=useRef<string|null>(null);
   const say=(en:string,es:string)=>lang==="both"?en+" / "+es:lang==="es"?es:en;
   const strings=HARVEST_STRINGS[lang==="es"?"es":"en"];
   const early=needsEarlyConfirmation("complete",startsOn,today);
@@ -38,7 +39,11 @@ export function CrewFinish({actor,taskId,title,lang,startsOn,today,disabled,busy
     if (sample) return;
     const network=()=>setOffline(!navigator.onLine);
     network();
-    try { setStored(window.localStorage.getItem(key)); } catch { setError("storage"); }
+    // Reopening the Tasks tab must preserve the version the worker reviewed.
+    if (loadedKey.current!==key) {
+      try { setStored(window.localStorage.getItem(key)); } catch { setError("storage"); }
+      loadedKey.current=key;
+    }
     setReady(true);
     window.addEventListener("online",network);
     window.addEventListener("offline",network);
@@ -65,6 +70,17 @@ export function CrewFinish({actor,taskId,title,lang,startsOn,today,disabled,busy
   async function finish() {
     if (locked || offline || lock.current || (draft && (!open || !text))) return;
     if ((early || text) && !review) {setReview(true);return;}
+    if (!sample) {
+      // A different tab can save a draft between opening this card and confirming it.
+      try {
+        if (window.localStorage.getItem(key)!==stored) {
+          setError("changed");setReview(false);return;
+        }
+      } catch {
+        // Ordinary completion remains available on devices with storage blocked.
+        if (stored!==null) {setError("storage");setReview(false);return;}
+      }
+    }
     lock.current=true;
     setError(null);
     try {

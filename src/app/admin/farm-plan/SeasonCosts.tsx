@@ -42,10 +42,10 @@ function Comparison({now,pin}:{now:Season;pin:Season|null}) {
   </div>;
 }
 
-export default function SeasonCosts({scenario,dimensions,unit,crop}:{scenario:Scenario;dimensions:Dimensions;unit:string;crop:string}) {
+export default function SeasonCosts({scenario,dimensions,unit,crop,layoutReady=true}:{scenario:Scenario;dimensions:Dimensions;unit:string;crop:string;layoutReady?:boolean}) {
   const [costs,setCosts]=useState(sampleCosts);
   const [pin,setPin]=useState<Season|null>(null);
-  const now=seasonModel(scenario,dimensions,costs,unit,crop);
+  const now=layoutReady ? seasonModel(scenario,dimensions,costs,unit,crop) : null;
   const site=now?.mapped;
   return <section className={card} aria-label="Season budget">
     <h2 className="font-display text-xl">Season budget</h2>
@@ -77,6 +77,7 @@ export default function SeasonCosts({scenario,dimensions,unit,crop}:{scenario:Sc
           href={"data:text/csv;charset=utf-8,"+encodeURIComponent(seasonCsv(now,pin))}>Download season budget</a>
       </div>
       <Comparison now={now} pin={pin}/>
-    </> : <p role="alert">Check the layout and budget. Enter whole growing weeks (1–52), whole workers, a loss of 0–100%, positive flow, weekly hours up to 168 and nonnegative rates.</p>}
+    </> : !layoutReady ? <p>Correct the trial inputs above to update the budget.</p> :
+      <p role="alert">Check the budget inputs. Enter whole growing weeks (1–52), whole workers, a loss of 0–100%, positive flow, weekly hours up to 168 and nonnegative rates.</p>}
   </section>;
 }

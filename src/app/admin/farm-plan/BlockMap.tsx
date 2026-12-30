@@ -51,7 +51,7 @@ function BlockDetails({plan}:{plan:MappedPlan}) {
   </>;
 }
 
-export default function BlockMap({scenario,unit,crop}:{scenario:Scenario;unit:string;crop:string}) {
+export default function BlockMap({scenario,unit,crop,validScenario=true}:{scenario:Scenario;unit:string;crop:string;validScenario?:boolean}) {
   const [dimensions,setDimensions]=useState(trialDimensions);
   const {plan,error}=useMemo(()=>blockPlan(scenario,dimensions),[scenario,dimensions]);
   const fields:[keyof Dimensions,string][]=[["width","Parcel width (ft)"],["headland","Clearance at each end (ft)"],
@@ -66,9 +66,10 @@ export default function BlockMap({scenario,unit,crop}:{scenario:Scenario;unit:st
           onChange={e=>setDimensions({...dimensions,[key]:e.target.valueAsNumber})}/>
       </label>)}</div>
     {plan?<BlockDetails key={JSON.stringify([scenario.acres,scenario.usable,scenario.length,scenario.pitch,dimensions])} plan={plan}/>:
-      <p className="font-semibold text-amber-950" role="alert">{error}</p>}
+      validScenario ? <p className="font-semibold text-amber-950" role="alert">{error}</p> :
+      <p>Correct the acreage and row inputs above to update the map.</p>}
     <button type="button" className="min-h-11 font-semibold text-farm-green-dark underline" onClick={()=>setDimensions(trialDimensions)}>Reset block spacing</button>
   </section>
-    <SeasonCosts scenario={scenario} dimensions={dimensions} unit={unit} crop={crop}/>
+    <SeasonCosts layoutReady={validScenario && !!plan} scenario={scenario} dimensions={dimensions} unit={unit} crop={crop}/>
   </>;
 }

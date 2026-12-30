@@ -46,7 +46,7 @@ export default function Performance({report,sample}:{report:PerformanceReport;sa
       <button className={chip+(g===group?" bg-farm-green-dark text-white":" bg-white")} key={g} aria-pressed={g===group} onClick={()=>setGroup(g)}>{g}</button>)}</div>
     {group==="Crops"&&<section className={tile+" space-y-3"}>
       <h2 className="font-display text-xl">Measured harvest per row foot</h2>
-      <p>Ranked within each unit. Repeated cuts from the same planting share its recorded bed feet. These figures cover only plantings with measured harvests in each period.</p>
+      <p>Ranked within each unit. Each planting contributes its recorded length times the number of rows, counted once per period even when picked several times. These figures cover only plantings with measured harvests in each period.</p>
       {units.length>0&&<label className="block font-semibold">Harvest unit
         <select value={unit} onChange={e=>setFilter(e.target.value)} className="ml-2 min-h-11 max-w-full rounded-lg border bg-white px-2 text-base">
           {units.map(u=><option key={u}>{u}</option>)}</select></label>}

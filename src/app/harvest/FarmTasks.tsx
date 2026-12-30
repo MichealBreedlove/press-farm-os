@@ -94,7 +94,8 @@ export function FarmTasks({ lang, today, todayTasks, upcomingTasks, doneTasks, m
       router.refresh();
       return outcome==="saved";
     } catch {
-      setError(true);
+      // CrewFinish reports completion failures beside the affected task.
+      if (action === "reopen") setError(true);
       return false;
     } finally {
       saving.current = false;
@@ -359,14 +360,14 @@ function TaskCard({
             {task.completed_at ? formatHarvestDate(todayPacific(new Date(task.completed_at)), lang) : ""}
             {task.completed_by_name ? ` · ${t.taskDoneBy} ${task.completed_by_name}` : ""}
           </p>
-          <button
+          {!preview && !task.is_microgreen && <button
             type="button"
             onClick={()=>void onAction()}
             disabled={disabled}
             className="flex-shrink-0 min-h-[44px] px-3 rounded-lg text-sm font-medium text-farm-dark border border-farm-dark/15 bg-white hover:bg-farm-cream/60 disabled:opacity-50 inline-flex items-center gap-1.5"
           >
             <RotateCcw className="w-4 h-4" aria-hidden="true" /> {busy ? t.taskSaving : t.taskUndo}
-          </button>
+          </button>}
         </div>
       ) : !preview && !task.is_microgreen && (
         <CrewFinish key={meId+":"+task.id} actor={meId} taskId={task.id} lang={lang} title={title}

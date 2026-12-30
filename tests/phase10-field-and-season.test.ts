@@ -1,9 +1,34 @@
 import { describe,expect,it } from "vitest";
+import { performanceReport,type Data } from "@/lib/reports/performance";
 import { sampleFieldGuide } from "@/lib/operations/field-guide";
 import { filters,rowAtlas } from "@/lib/operations/row-atlas";
 import { example } from "@/lib/farm-plan/capacity";
 import { trialDimensions } from "@/lib/farm-plan/blocks";
 import { sampleCosts,seasonModel,seasonCsv } from "@/lib/farm-plan/season-model";
+
+describe("measured performance",()=>{
+  const planting={item_id:"carrot",crop_name:"Carrot",variety:null,harvest_size:null,
+    bed_feet:25,location_quadrant:1,location_rows:"1-3"};
+  const cut={planting_id:"a",harvested_on:"2027-01-13",quantity:45,unit:"lb",
+    source:"manual",notes:null,field_estimate:false,plantings:planting};
+  const report=(cuts:Data["cuts"])=>performanceReport("2027-01-15","7",{cuts,waste:[],tasks:[],shifts:[]});
+
+  it("counts all rows once for repeated picks and compares full-size crops with older records",()=>{
+    const {current,prior}=report([cut,{...cut,quantity:30,harvested_on:"2027-01-14"},
+      {...cut,harvested_on:"2027-01-06",plantings:{...planting,harvest_size:"full"}}]);
+    expect(current.output).toHaveLength(1);
+    expect(current.output[0]).toMatchObject({quantity:75,feet:75,perFoot:1,entries:2});
+    expect(prior.output[0]).toMatchObject({id:current.output[0].id,feet:75,perFoot:0.6});
+  });
+
+  it("accepts recorded row feet but leaves an incomplete denominator unknown",()=>{
+    const missing={...planting,bed_feet:null};
+    const byFeet={...cut,plantings:{...missing,quantity:15,quantity_unit:"row_ft"}};
+    expect(report([byFeet]).current.output[0]).toMatchObject({feet:45,perFoot:1});
+    expect(report([byFeet,{...cut,planting_id:"b",plantings:missing}]).current.output[0])
+      .toMatchObject({quantity:90,feet:null,perFoot:null});
+  });
+});
 
 describe("measured row map",()=>{
   const base=sampleFieldGuide();

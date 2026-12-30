@@ -74,9 +74,10 @@ test("a failed save is retryable, and completion and undo apply until refresh", 
   await page.goto(fixture + "?crew");
   const pick = page.getByRole("button", {name: /Mark as finished: Pick carrots/});
   await pick.click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Finish not confirmed");
   await pick.click();
   await expect(pick).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByText("Show completed list").click();
   const undo = page.getByRole("button", {name: "Undo", exact: true});
   await undo.click();
@@ -84,6 +85,21 @@ test("a failed save is retryable, and completion and undo apply until refresh", 
   await expect(page.getByText("Task reopened", {exact: true})).toBeVisible();
   await page.getByText("Refresh list").click();
   await expect(page.getByRole("button", {name: /Mark as finished: Recheck carrots/})).toBeEnabled();
+});
+
+test("a newer field note blocks a stale completion before any request", async ({page}) => {
+  const key = "pressfarm:task-note:1:crew:row";
+  const writes:string[] = [];
+  page.on("request", req => { if(req.method() !== "GET") writes.push(req.url()); });
+  await page.goto(fixture + "?crew");
+  const finish = page.getByRole("button",{name:/Mark as finished: Pick carrots/});
+  await expect(finish).toBeEnabled();
+  const newer = JSON.stringify({note:"Second tab"});
+  await page.evaluate(([k,v])=>localStorage.setItem(k,v),[key,newer]);
+  await finish.click();
+  await expect(page.getByRole("alert")).toContainText("Draft changed elsewhere");
+  expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBe(newer);
+  expect(writes).toEqual([]);
 });
 
 test("an unchanged task leaves Anyone when its assignee joins the active roster", async ({page}) => {

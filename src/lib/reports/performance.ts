@@ -1,10 +1,13 @@
 import {addDaysISO,todayPacific} from "@/lib/utils";
 import {isMeasuredHarvest} from "@/lib/yield-capture/measurement";
+import {plantingRowFeet} from "@/lib/planting-calendar/supply";
+import type {PlantingRow} from "@/lib/planting-calendar/types";
 import {csvCell} from "@/lib/planting-calendar/view";
 import {reportPeriod,type Period,type StorageLoss} from "./field";
 
+type Placement=Pick<PlantingRow,"quantity"|"quantity_unit"|"location_quadrant"|"location_rows">;
 type Cut={planting_id:string;harvested_on:string;quantity:number;unit:string;source:string;notes:string|null;field_estimate:boolean|null;
-  plantings:{item_id:string|null;crop_name:string;variety:string|null;harvest_size:string|null;bed_feet:number|null}|null};
+  plantings:Partial<Placement> & {item_id:string|null;crop_name:string;variety:string|null;harvest_size:string|null;bed_feet:number|null}|null};
 export type Data={
   cuts:Cut[];
   waste:(StorageLoss & {created_at:string})[];
@@ -29,15 +32,22 @@ function summarize(data:Data,p:Period){
     const f=c.plantings;
     if(!isMeasuredHarvest(c)||!f||!c.unit?.trim()||!Number.isFinite(c.quantity)||c.quantity<0){excluded++;continue;}
     const unit=unitName(c.unit);
-    const id=JSON.stringify([f.item_id,f.crop_name,f.variety,f.harvest_size,unit]);
-    const name=[f.crop_name,f.variety,f.harvest_size].filter(Boolean).join(" · ");
+    const size=f.harvest_size??"full";
+    const id=JSON.stringify([f.item_id,f.crop_name,f.variety,size,unit]);
+    const name=[f.crop_name,f.variety,size].filter(Boolean).join(" · ");
     const r=rows.get(id)??{id,name,unit,quantity:0,feet:0,perFoot:null,entries:0};
     r.quantity+=c.quantity;
     r.entries++;
     const key=JSON.stringify([id,c.planting_id]);
     if(!covered.has(key)){
       covered.add(key);
-      r.feet=r.feet!==null&&f.bed_feet&&Number.isFinite(f.bed_feet)&&f.bed_feet>0?r.feet+f.bed_feet:null;
+      // Recorded feet apply to each occupied row. Never supply missing historical
+      // lengths from today's field layout or count repeat cuts as extra rows.
+      const feet=plantingRowFeet({
+        bed_feet:f.bed_feet,quantity:f.quantity??null,quantity_unit:f.quantity_unit??null,
+        location_quadrant:f.location_quadrant??null,location_rows:f.location_rows??null,
+      },{quadrants:{}});
+      r.feet=r.feet!==null && feet!==null && Number.isFinite(feet) && feet>0 ? r.feet+feet : null;
     }
     rows.set(id,r);
   }

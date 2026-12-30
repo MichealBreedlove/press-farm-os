@@ -49,6 +49,6 @@ export default function Expansion({value,setValue,crop,setCrop,unit,setUnit,rate
         </article>)}
         <p className="sm:col-span-2">This area estimate rounds down to full rows. Check the actual shape, water, crop rotation, market demand and growing season before committing. Labor scales with planted feet.</p>
       </section>}
-    <BlockMap scenario={{...value,rate:selected?.rate??value.rate}} unit={pack} crop={selected?.name??"Trial yield"}/>
+    <BlockMap validScenario={!!result} scenario={{...value,rate:selected?.rate??value.rate}} unit={pack} crop={selected?.name??"Trial yield"}/>
   </>;
 }
