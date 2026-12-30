@@ -32,7 +32,7 @@ export function samplePlan(): PlanningData {
     ] }],
     succession: { rows: [
       { label: "Q1 · Row 14", feet: 25, holds: [] },
-      { label: "Q1 · Row 15", feet: 25, holds: [{ from: today, through: "2027-02-15", feet: 23 }] },
+      { label: "Q1 · Row 15", feet: 25, holds: [{ from: today, through: "2027-01-05", feet: 23 }] },
     ], unresolved: 0, yields: [] },
     value: summarizeValue(today,
       [{ id: "last", delivery_date: "2026-12-16", total_value: 72, status: "finalized" }],

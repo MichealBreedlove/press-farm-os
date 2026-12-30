@@ -113,6 +113,9 @@ export interface HarvestOrderItem {
   quantity_requested: number | null;
   quantity_fulfilled: number | null;
   is_shorted: boolean | null;
+  replacement_label?: string | null;
+  replacement_quantity?: number | null;
+  replacement_unit?: string | null;
   unit_type: string | null;
   size_label?: string | null;
   color_key?: string | null;
@@ -138,6 +141,32 @@ export interface HarvestOrder {
   restaurant?: { id: string; name: string } | null;
   order_items?: HarvestOrderItem[] | null;
 }
+
+/** Substitutions describe a shortage. They never become picks or extras.
+ * Send only the recorded crop details to the crew, without chef notes or prices. */
+export function crewSubstitutions(orders: readonly (HarvestOrder & { delivery_date: string })[], date: string) {
+  return orders.flatMap(order => {
+    const kitchen = order.restaurant?.name.trim();
+    if (!kitchen || order.delivery_date !== date || order.status === "draft" || order.status === "cancelled") return [];
+    return (order.order_items ?? []).flatMap(line => {
+      const label = line.replacement_label?.trim();
+      if (!line.id || !line.is_shorted || !label) return [];
+      const crop = [line.availability_item?.item?.name, line.size_label, line.variety_key, line.color_key]
+        .map(value => value?.trim()).filter(Boolean).join(" · ");
+      const amount = line.replacement_quantity;
+      return [{
+        id: line.id, kitchen, crop,
+        requested: line.quantity_requested, filled: line.quantity_fulfilled,
+        unit: line.unit_type?.trim().toUpperCase() || "",
+        replacement: label,
+        amount: amount ?? null,
+        replacementUnit: amount == null ? "" : line.replacement_unit?.trim().toUpperCase() || "",
+      }];
+    });
+  });
+}
+
+export type CrewSubstitution = ReturnType<typeof crewSubstitutions>[number];
 
 export interface HarvestAggregate {
   /** Restaurants that placed an order, in harvester-friendly column order. */

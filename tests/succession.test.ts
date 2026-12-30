@@ -42,6 +42,26 @@ describe("space for successive sowings",()=>{
     expect(unknown.unresolved).toBe(1);
     expect(fitRuns(today,runs,14,unknown)[0].left).toBe(20);
   });
+  it("counts a sown transplant on the field date, then treats growing and uncertain records as occupied",()=>{
+    const plant = {...field, status:"planted", sow_date:today, transplant_date:addDays(today,15),
+      harvest_start:addDays(today,35), termination_date:addDays(today,42)};
+    const spaceFor = (p:DatedField)=>successionData(today,layout,[p],[],needed);
+    const opts = {onlyRow:"Q1 · Row 1"};
+    const free = (p:DatedField)=>fitRuns(today,[runs[0]],1,spaceFor(p),opts)[0].left;
+    expect(free(plant)).toBe(0);
+    expect(free({...plant,transplant_date:addDays(today,14)})).toBe(13);
+    expect(free({...plant,status:"growing"})).toBe(13);
+    expect(free({...plant,sow_date:null})).toBe(13);
+    expect(free({...plant,transplant_date:addDays(today,45)})).toBe(13);
+  });
+  it("checks consecutive transplant windows against one another including the last day",()=>{
+    const space = successionData(today,layout,[],[],needed);
+    const opts = {onlyRow:"Q1 · Row 1", indoorWeeks:1};
+    const fit = (duration:number)=>fitRuns(today,runs,duration,space,opts);
+    expect(fit(7).map(r=>[r.fieldStart,r.left])).toEqual([["2026-12-28",0],["2027-01-11",0]]);
+    expect(fit(8)[1].left).toBe(15);
+    expect(space.rows[0].holds).toEqual([]);
+  });
   it("counts simultaneous trays, including the harvest day",()=>{
     expect(traySpace(today,runs)).toBe(40);
     expect(traySpace(today,[runs[0],{...runs[1],sow:"2027-01-05"}])).toBe(20);

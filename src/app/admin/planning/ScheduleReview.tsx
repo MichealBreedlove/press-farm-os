@@ -6,7 +6,7 @@ import { control, day, qty } from "./format";
 
 type Props = {
   row: Balance; trays: boolean; example?: PlanningData;
-  draft: Omit<SowInput, "method" | "size" | "indoorWeeks" | "variety">;
+  draft: Omit<SowInput, "size" | "variety">;
 };
 const primary = "min-h-11 rounded-xl bg-farm-green-dark px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondary = "min-h-11 font-semibold underline disabled:opacity-50";
@@ -15,8 +15,6 @@ const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s")
 
 export default function ReviewSowing({ row, trays, example, draft }: Props) {
   const [open, setOpen] = useState(false);
-  const [method, setMethod] = useState(trays ? "trays" : row.item.sow_method ?? "");
-  const [indoor, setIndoor] = useState(String(row.item.indoor_start_weeks ?? ""));
   const baby = row.demand.filter(d => /\bsize baby\b/i.test(d.variant)).length;
   const [size, setSize] = useState(trays ? "full" : baby ? baby === row.demand.length ? "baby" : "" : "full");
   const [variety, setVariety] = useState("");
@@ -32,7 +30,7 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
   }
   async function submit() {
     if (busy) return;
-    const plan = { ...draft, method, size, variety, indoorWeeks: method === "transplant" ? Number(indoor) : 0 };
+    const plan = { ...draft, size, variety };
     const action = !review ? "review" : review.preview ? "simulate" : "approve";
     setBusy(true);
     setError("");
@@ -83,7 +81,8 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
         <ul className="divide-y divide-stone-200">
           {review.runs.map(run => <li key={run.sow} className="py-2">
             <strong>{run.rows}</strong>
-            <p>Sow {date(run.sow)} · First harvest {date(run.harvest)}</p>
+            <p>Sow {date(run.sow)}{run.transplant && " · Plant out " + date(run.transplant)} · First harvest {date(run.harvest)}
+              {run.through && " · Pull " + date(run.through)}</p>
           </li>)}
         </ul>
       </>}
@@ -105,7 +104,7 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
     <p>Ready to assign work? Review the dates and team first. You can still change or dismiss this plan.</p>
     <button type="button" className={primary} onClick={() => setOpen(true)}>Review {trays ? "tray tasks" : "calendar and tasks"}</button>
   </div>;
-  const valid = trays || (size && (method === "direct_seed" || (method === "transplant" && Number(indoor) > 0)));
+  const valid = trays || !!size;
   return <section aria-label="Manager review" className="min-w-0 space-y-3 rounded-xl bg-stone-50 p-3 text-stone-900">
     <h4 className="font-bold">Manager review · {review?.crop ?? row.item.name}</h4>
     <p>{row.supply == null ? "Harvest amount unknown" :
@@ -119,17 +118,6 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
     {!review ? <>
       <p>Change the amount, yield or harvest dates above to revise the plan. Check the space and dates with your team.</p>
       {!trays && <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <label>How will you start the crop?
-          <select value={method} className={control} onChange={e => setMethod(e.target.value)}>
-            <option value="">Choose how to sow</option>
-            <option value="direct_seed">Sow in the field</option>
-            <option value="transplant">Start in trays, transplant later</option>
-          </select>
-        </label>
-        {method === "transplant" && <label>Weeks in trays before transplanting
-          <input type="number" min={1} max={52} step={1} inputMode="numeric" className={control} value={indoor}
-            onChange={e => setIndoor(e.target.value)} />
-        </label>}
         <label>Harvest size
           <select value={size} className={control} onChange={e => setSize(e.target.value)}>
             <option value="">Choose a size</option>
@@ -154,10 +142,11 @@ export default function ReviewSowing({ row, trays, example, draft }: Props) {
       </p>
       {review.warning && <p className="font-semibold text-amber-900">{review.warning}</p>}
       {!trays && <p>{variety.trim() && variety.trim() + " · "}{size === "baby" ? "Baby" : "Full size"} · {
-        method === "transplant" ? "Start in trays for " + count(Number(indoor), "week") : "Sow in the field"}</p>}
+        draft.method === "transplant" ? "Start in trays for " + count(draft.indoorWeeks, "week") : "Sow in the field"}</p>}
       <ol className="max-h-64 divide-y divide-stone-200 overflow-auto">
         {review.runs.map(r => <li className="py-2" key={r.sow}>
           <b>Sow {date(r.sow)} · {r.amount} {trays ? "trays" : "row ft"}</b>
+          {r.transplant && <p>Plant out {date(r.transplant)}</p>}
           {r.rows && <p>{r.rows}</p>}
           <p>First harvest {date(r.harvest)}{r.through && " · Pull " + date(r.through)}</p>
         </li>)}

@@ -1,5 +1,5 @@
 import { addDays, daysBetween } from "@/lib/forecasting/dates";
-import { numberedCornRows, parseRows } from "@/lib/planting-calendar/compute";
+import { hasTrayStage, numberedCornRows, parseRows } from "@/lib/planting-calendar/compute";
 import { feetPerRow, isBackup, type FieldLayout } from "@/lib/planting-calendar/layout";
 import { measuredRates, type MeasuredRate } from "./field-history";
 import { balances, trySupply, type Balance, type PlanningData } from "./plan";
@@ -49,7 +49,13 @@ export function successionData(today:string, layout:FieldLayout, fields:DatedFie
     const numbers = parseRows(p.location_rows);
     if (!quadrant || !numbers.length || numbers.some(r=>!rows.has(quadrant+"/"+r))) unresolved++;
     if (!quadrant) continue;
-    const from = p.status === "planned" ? p.transplant_date || p.sow_date || today : today;
+    // "planted" means sown. A crop can still be in trays until the
+    // transplant step changes its status to "growing".
+    const inTrays = p.status === "planted" && hasTrayStage(p) && p.sow_date! <= today &&
+      p.transplant_date! > today && (!p.harvest_start || p.transplant_date! <= p.harvest_start) &&
+      (!p.termination_date || p.transplant_date! <= p.termination_date);
+    const from = p.status === "planned" ? p.transplant_date || p.sow_date || today :
+      inTrays ? p.transplant_date! : today;
     const through = p.termination_date && p.termination_date >= from ? p.termination_date : "9999-12-31";
     const occupied = !numbers.length ? [...rows].filter(([key])=>key.startsWith(quadrant+"/")).map(([,row])=>row) :
       numbers.flatMap(r=>rows.get(quadrant+"/"+r) ?? []);
@@ -110,19 +116,21 @@ function room(row:Row, from:string, through:string) {
   return Math.floor((row.feet-peak)*10+1e-8)/10;
 }
 
-/** A trial only. Each proposed sowing also occupies space when sizing the next.
- * Full time from sowing through last pick is a conservative bound for transplants. */
+/** Each trial reserves its field space from direct sowing or transplant
+ * through the pull date, inclusive. Never reserve a row during tray growth. */
 export function fitRuns(today:string, runs:Run[], duration:number, space?:SuccessionData,
-  options: { onlyRow?:string; wholeFeet?:boolean } = {}) {
+  options: { onlyRow?:string; wholeFeet?:boolean; indoorWeeks?:number } = {}) {
   const rows = space?.rows.filter(r=>!options.onlyRow || r.label===options.onlyRow)
     .map(r=>({...r,holds:[...r.holds]})) ?? [];
+  const lead = options.indoorWeeks ?? 0;
   return runs.map(run=>{
+    const fieldStart = addDays(run.sow,lead * 7);
     const through = addDays(run.harvest,duration-1);
     const locations: { label:string; feet:number }[] = [];
     let left = run.amount;
-    if (run.sow >= today) {
+    if (run.sow >= today && Number.isInteger(lead) && lead >= 0 && lead <= 52 && fieldStart < run.harvest) {
       const usable = rows.map(row=>{
-        const free = room(row,run.sow,through);
+        const free = room(row,fieldStart,through);
         // Calendar quantities are whole feet. Never round up a measured row.
         return {row,free:options.wholeFeet ? Math.floor(free) : free};
       }).filter(r=>r.free>0)
@@ -130,12 +138,12 @@ export function fitRuns(today:string, runs:Run[], duration:number, space?:Succes
       for (const {row,free} of usable) {
         const feet = Math.min(left,free);
         locations.push({label:row.label,feet});
-        row.holds.push({from:run.sow,through,feet});
+        row.holds.push({from:fieldStart,through,feet});
         left = Math.round((left-feet)*10)/10;
         if (left <= 0) break;
       }
     }
-    return { ...run, through, locations, left };
+    return { ...run, fieldStart, through, locations, left };
   });
 }
 

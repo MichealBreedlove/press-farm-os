@@ -89,8 +89,10 @@ describe("sizing a planting from what the kitchen needs", () => {
   it("one sowing when the weeks fit inside one harvest", () => {
     // 60 a week for 2 weeks = 120, at 12 a foot = 10 ft.
     expect(sizeFromTarget(RADISH, { perWeek: 60, weeks: 2 })).toEqual({ sowings: 1, everyDays: 14, feetPerSowing: 10, harvestDays: 14 });
-    // One week is half a harvest: it only has to cover the week asked for.
-    expect(sizeFromTarget(RADISH, { perWeek: 60, weeks: 1 })).toMatchObject({ sowings: 1, feetPerSowing: 5 });
+    // The row continues producing during week two. Week one must still yield 60.
+    const one = sizeFromTarget(RADISH, { perWeek: 60, weeks: 1 })!;
+    expect(one).toMatchObject({ sowings: 1, feetPerSowing: 10 });
+    expect(expectedYield(row({bed_feet:one.feetPerSowing,location_rows:"4"}), RADISH, LAYOUT)?.perWeek).toBeCloseTo(60);
   });
 
   it("more sowings, one harvest apart, when the weeks run longer", () => {
@@ -107,6 +109,8 @@ describe("sizing a planting from what the kitchen needs", () => {
     expect(sizeFromTarget({ ...RADISH, yield_per_row_ft: null }, { perWeek: 60, weeks: 8 })).toBeNull();
     expect(sizeFromTarget({ ...RADISH, harvest_window_days: null }, { perWeek: 60, weeks: 8 })).toBeNull();
     expect(sizeFromTarget(RADISH, { perWeek: 0, weeks: 8 })).toBeNull();
+    expect(sizeFromTarget(RADISH, { perWeek: Infinity, weeks: 1 })).toBeNull();
+    expect(sizeFromTarget(RADISH, { perWeek: 6, weeks: Infinity })).toBeNull();
     expect(sizeFromTarget(RADISH, { perWeek: 60, weeks: Number.NaN })).toBeNull();
   });
 

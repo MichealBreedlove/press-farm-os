@@ -1,12 +1,12 @@
 import { addDays } from "@/lib/forecasting/dates";
-import { balances, recipe, sowings, type Balance, type PlanningData } from "@/lib/planning/plan";
+import { balances, extendedHarvest, recipe, sowings, type Balance, type PlanningData } from "@/lib/planning/plan";
 import { fitRuns, traySpace } from "@/lib/planning/succession";
 import { WEEKS } from "@/lib/planning/supply";
 
 export type Rotation = {
   key:string; name:string; unit:string; week:number; weeks:number; target:number;
   sow:string; first:string; runs:number; feet:number; room:string; holds:string[];
-  fromForecast:boolean; trays:boolean; usable:boolean; checkDate:boolean;
+  extension?:string|null; fromForecast:boolean; trays:boolean; usable:boolean; checkDate:boolean;
 };
 export type Gap = {name:string; unit:string; by:string; amount:number|null; week:number; booked:number; reason:string};
 export type Pick = {name:string; unit:string; quantity:number; day:string; kitchen:string; variant:string};
@@ -69,6 +69,7 @@ export function outlook(data:PlanningData, estimates=false):Outlook {
       plans.push({key:row.id,name:row.item.name,unit:row.unit,week:row.week,weeks:same.length,target,
         sow:runs[0].sow,first,runs:runs.length,feet:runs.reduce((sum,s)=>sum+s.amount,0),
         room:trays ? "Check capacity for "+traySpace(data.today,runs)+" simultaneous trays" : "",
+        extension:trays ? null : extendedHarvest(first,same.length,base.harvestDays),
         holds:[],usable:false,trays,checkDate:same.some(s=>s.reasons.some(reason=>reason.startsWith("Check timing"))),fromForecast:same.some(s=>s.need>s.booked),
       });
     }
@@ -84,11 +85,13 @@ export function outlook(data:PlanningData, estimates=false):Outlook {
     const row=byCrop.get(plan.key)!.find(r=>r.week===plan.week)!;
     const base=recipe(row,data.crops);
     const fits=fitRuns(data.today,sowings(plan.first,plan.unit,plan.target,plan.weeks,base),
-      base.harvestDays!,space,{wholeFeet:true});
+      base.harvestDays!,space,{wholeFeet:true,
+        indoorWeeks:row.item.sow_method==="transplant" ? row.item.indoor_start_weeks ?? 0 : 0});
     if (!fits.length || fits.some(f=>f.left>0)) {plan.room="Insufficient free space for the complete run";continue;}
     for (const fit of fits) for (const loc of fit.locations) {
-      rowMap.get(loc.label)!.holds.push({from:fit.sow,through:fit.through,feet:loc.feet});
-      plan.holds.push(fit.sow+" · "+loc.label+" · "+loc.feet+" ft through "+fit.through);
+      rowMap.get(loc.label)!.holds.push({from:fit.fieldStart,through:fit.through,feet:loc.feet});
+      const start=fit.fieldStart===fit.sow ? fit.sow : "Sow "+fit.sow+" · Plant out "+fit.fieldStart;
+      plan.holds.push(start+" · "+loc.label+" · "+loc.feet+" ft through "+fit.through);
     }
     plan.room="Fits measured rows";
     plan.usable=true;

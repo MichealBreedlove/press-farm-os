@@ -6,7 +6,7 @@ import { MAX_PLANTING_BATCH } from "@/lib/planting-calendar/sanitize";
 import { planPlantingTasks, type PlantingTaskInsert } from "@/lib/planting-calendar/tasks";
 import type { PlantingRow } from "@/lib/planting-calendar/types";
 import type { TaskPerson } from "@/lib/tasks/people";
-import { sowings, type Balance, type PlanningData } from "./plan";
+import { extendedHarvest, sowings, type Balance, type PlanningData } from "./plan";
 import { fitRuns, successionData, traySpace, type DatedField } from "./succession";
 import { WEEKS } from "./supply";
 
@@ -32,7 +32,7 @@ export type ScheduleReview = {
   revision: string; preview: boolean; people: TaskPerson[];
   crop: string; warning: string | null; plantings: number;
   jobs: { title: string; date: string; location: string; detail: string | null }[];
-  runs: { sow: string; harvest: string; amount: number; through?: string; rows?: string }[];
+  runs: { sow: string; harvest: string; amount: number; transplant?: string; through?: string; rows?: string }[];
 };
 export class ScheduleProblem extends Error {}
 const fail = (message: string): never => { throw new ScheduleProblem(message); };
@@ -118,6 +118,8 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
       });
     }
   } else {
+    const extension = extendedHarvest(first, weeks, duration);
+    if (extension) warnings.push(extension);
     if (state.fieldTasks?.some(overlapsSowing))
       fail("A sow task already covers this crop on one of these dates. Check the task list.");
     // The recurring generator only creates the next 30 days of tasks. Check
@@ -140,13 +142,14 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
       warnings.push(why + " before live scheduling. These spaces are illustrative.");
       if (manual && v.capacity) space.rows.push({ label: "Example row", feet: v.capacity, holds: [] });
     }
-    const fit = fitRuns(today, runs, duration, space, { onlyRow:v.onlyRow, wholeFeet:true });
+    const fit = fitRuns(today, runs, duration, space, { onlyRow:v.onlyRow, wholeFeet:true, indoorWeeks:v.indoorWeeks });
     if (fit.some(r => r.left || !r.locations.length)) fail("The rows no longer have enough space. Try a smaller target or later harvest.");
     if (fit.reduce((n, r) => n + r.locations.length, 0) > MAX_PLANTING_BATCH)
       fail("Use fewer weeks or a smaller target to stay within the calendar batch limit.");
     const standardTasks = readStandardTasks(item.standard_tasks);
     for (const r of fit) {
       summary.push({ sow: r.sow, harvest: r.harvest, through: r.through, amount: r.amount,
+        ...(v.indoorWeeks ? { transplant: r.fieldStart } : {}),
         rows: r.locations.map(l => l.label + " · " + l.feet + " ft").join(", ") });
       for (const loc of r.locations) {
         const pos = /^Q(\d+) · Row (\d+)$/.exec(loc.label);
@@ -157,7 +160,7 @@ export function buildSchedule(v: SowInput, state: SowState, ctx: Context) {
           id: ctx.id(), farm_id: ctx.farmId, item_id: item.id, crop_name: item.name, variety: v.variety || null,
           category: plantingCategoryForItem(item.category), status: "planned", season: Number(r.sow.slice(0, 4)),
           planting_stock: "seeds", growing_location: "in_ground", sow_date: r.sow,
-          transplant_date: v.indoorWeeks ? addDays(r.sow, v.indoorWeeks * 7) : null,
+          transplant_date: v.indoorWeeks ? r.fieldStart : null,
           harvest_start: r.harvest, harvest_end: r.through, termination_date: r.through, harvest_size: v.size,
           days_to_maturity: maturity, quantity: loc.feet, quantity_unit: "row_ft", bed_feet: loc.feet,
           location: pos ? null : "Example row", location_place: "farm",

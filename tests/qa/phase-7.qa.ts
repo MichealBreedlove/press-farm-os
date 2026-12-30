@@ -14,6 +14,56 @@ function monitor(page: Page) {
 }
 
 for (const width of [320, 1280]) {
+  test("tray dates free a specific row and revised timing resets approval at " + width, async ({ page }) => {
+    page.setDefaultTimeout(9000);
+    const unexpected = monitor(page);
+    await page.setViewportSize({ width, height: 840 });
+    await page.goto(path);
+    const method = page.getByLabel("How will you start the crop?");
+    const indoor = page.getByLabel("Weeks in trays before transplanting");
+    const field = page.getByLabel("Field row");
+    const begin = page.getByRole("button",{name:"Review calendar and tasks"});
+    const check = page.getByRole("button",{name:"Check dates and tasks"});
+    await field.selectOption("Q1 · Row 15");
+    await expect(begin).toHaveCount(0);
+    await method.selectOption("transplant");
+    await indoor.fill("3");
+    await expect(page.getByText(/Allow 1 to 730 days/)).toBeVisible();
+    await expect(begin).toHaveCount(0);
+    await indoor.fill("1");
+    await expect(field).toHaveValue("Q1 · Row 15");
+    await expect(page.getByText(/Need 4 more ft/)).toBeVisible();
+    await indoor.fill("2");
+    await expect(page.getByText(/Plant out Jan 6, 2027/)).toBeVisible();
+    await page.getByRole("button",{name:"Approve draft for download"}).click();
+    const download = page.getByRole("link",{name:"Download sowing draft"});
+    expect(decodeURIComponent(await download.getAttribute("href") ?? "")).toContain("Plant out 2027-01-06");
+    await begin.click();
+    await check.click();
+    const review = page.getByRole("region",{name:"Manager review"});
+    await expect(review).toContainText("Plant out Jan 6, 2027");
+    await page.getByLabel("Who will do this work?").selectOption("hand");
+    await page.getByLabel(/I checked the quantities/).check();
+    await page.getByLabel("Days you can pick each sowing").fill("14");
+    await expect(review).toHaveCount(0);
+    await expect(download).toHaveCount(0);
+    await expect(field).toHaveValue("Q1 · Row 15");
+    await begin.click();
+    await check.click();
+    await expect(review).toContainText("Q1 · Row 15 · 12 ft");
+    await expect(review).toContainText("extends 7 days past your target");
+    await expect(page.getByRole("button",{ name:"Simulate approval" })).toBeDisabled();
+    await page.getByLabel("Who will do this work?").selectOption("hand");
+    await page.getByLabel(/I checked the quantities/).check();
+    await fits(page);
+    await page.getByRole("button",{name:"Simulate approval"}).click();
+    const result = page.getByRole("region",{name:"Approved work"});
+    await expect(result).toContainText("1 planting and 3 tasks for Sam");
+    await expect(result).toContainText("Plant out Jan 6, 2027");
+    await fits(page);
+    expect(unexpected).toEqual([]);
+  });
+
   test("sample shortage to planting, crew and reset at " + width, async ({ page }) => {
     page.setDefaultTimeout(9000);
     const unexpected = monitor(page);

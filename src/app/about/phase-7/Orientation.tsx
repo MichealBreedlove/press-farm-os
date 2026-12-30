@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CrewSubstitutions } from "@/app/harvest/CrewSubstitutions";
 import { KitchenChoice } from "@/app/signup/KitchenChoice";
 import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import type { GuideKind } from "@/lib/workspace-guide";
@@ -15,6 +16,7 @@ const kitchens = [
 ];
 
 export function Orientation() {
+  const [crewLang, setCrewLang] = useState<"en" | "es">("en");
   const [role, setRole] = useState<GuideKind>("chef");
   const [kitchen, setKitchen] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -40,6 +42,23 @@ export function Orientation() {
         Ready for {kitchens.find(k => k.id === kitchen)?.name}. Check the delivery date before adding items.
       </p>}
     </section>}
+    {role === "harvest" && <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium">Sample harvest notes</p>
+        <div role="group" aria-label="Note language" className="flex gap-1">
+          {(["en", "es"] as const).map(code => <button key={code} type="button" aria-pressed={crewLang === code}
+            onClick={() => setCrewLang(code)} className="min-h-11 min-w-11 rounded-lg border bg-white text-sm font-semibold aria-pressed:bg-farm-green aria-pressed:text-white">
+            {code.toUpperCase()}
+          </button>)}
+        </div>
+      </div>
+      <CrewSubstitutions lang={crewLang} notes={[
+        { id:"one", kitchen:"PRESS", crop:"Basil · Genovese", requested:5, filled:2, unit:"BU",
+          replacement:"Mint", amount:3, replacementUnit:"BU" },
+        { id:"two", kitchen:"Understudy", crop:"Calendula", requested:1, filled:0, unit:"SM",
+          replacement:"Marigold", amount:null, replacementUnit:"" },
+      ]}/>
+    </div>}
     <WorkspaceGuide key={role} kind={role} bilingual sample />
   </main>;
 }

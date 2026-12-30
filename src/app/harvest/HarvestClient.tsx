@@ -4,6 +4,7 @@ import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import { HarvestDates } from "./HarvestDates";
+import { CrewSubstitutions } from "./CrewSubstitutions";
 import { harvestTab, harvestTabUrl, type HarvestTab } from "@/lib/harvest-days";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
@@ -13,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { HarvestGrid } from "@/app/admin/orders/[date]/HarvestGrid";
 import { FieldSync, useFieldSheet } from "./FieldSync";
 import {
+  type CrewSubstitution,
   type HarvestGridCategory,
   type HarvestGridContainer,
 } from "@/lib/harvest";
@@ -51,6 +53,7 @@ interface Props {
   /** Restaurants with orders this date; orderId targets the extras API. */
   restaurants: { id: string; name: string; orderId: string | null }[];
   categories: HarvestGridCategory[];
+  substitutions?: CrewSubstitution[];
   /** Where each ordered crop is picked (Planting Calendar), in both languages. */
   pickSources?: Record<string, { where: string[]; whereEs: string[] }>;
   containers: HarvestGridContainer[];
@@ -100,6 +103,7 @@ export function HarvestClient({
   catalogUnavailable,
   restaurants,
   categories,
+  substitutions = [],
   pickSources,
   containers,
   itemCount,
@@ -267,6 +271,7 @@ export function HarvestClient({
           </div>
         )}
 
+        {!ordersUnavailable && !invalidDate && <CrewSubstitutions notes={substitutions} lang={lang} />}
         {!ordersUnavailable && !invalidDate && (itemCount === 0 ? (
           <div className="text-center py-12">
             <Image src="/assets/pressfarm/flowers/pea-flower.png" alt="" aria-hidden="true" width={96} height={96} sizes="96px" className="mx-auto h-24 w-auto mb-4" />

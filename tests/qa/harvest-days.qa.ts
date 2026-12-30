@@ -12,11 +12,11 @@ async function isolate(page: Page, lang: "en" | "es") {
   await page.route("**/*",async route => {
     const req = route.request();
     const url = new URL(req.url());
-    if (req.method() !== "GET") {
+    if (req.method() !== "GET" || url.pathname.startsWith("/api/")) {
       writes.push(req.method() + " " + url.pathname);
       return route.abort();
     }
-    if (url.hostname !== "127.0.0.1" || url.pathname.startsWith("/api/")) return route.abort();
+    if (url.hostname !== "127.0.0.1") return route.abort();
     if (req.isNavigationRequest() && url.pathname === "/harvest") {
       // Keep the real URL for tab state, date anchors and reloads, but serve only the local fixture.
       const html = await route.fetch({url:new URL("/tests/qa/harvest-days.html",url).href});
@@ -67,6 +67,47 @@ for (const lang of ["en","es"] as const) {
     await expect(page.getByText(empty,{exact:true})).toBeVisible();
     expect(writes).toEqual([]);
   });
+
+  for (const width of [320, 1280]) {
+    test("crew substitutions are notes only, scoped to the day and kitchen · " + lang + " · " + width, async ({page}) => {
+      const unexpected = await isolate(page,lang);
+      await page.setViewportSize({width,height:800});
+      const notes = page.getByRole("region",{name:es ? "Sustituciones registradas" : "Recorded substitutions"});
+      await page.goto(path(next) + "&sample=replaced");
+      await expect(notes).toContainText(es ? "0 de 4 LBS" : "0 of 4 LBS");
+      await expect(notes).toContainText("Arugula");
+      await expect(notes).not.toContainText("BU");
+      await expect(page.getByRole("checkbox")).toHaveCount(0);
+      await expect(page.getByRole("article")).toHaveCount(0);
+      await selected(page,next);
+
+      await page.goto(path(next) + "&sample=partial");
+      await expect(notes.getByRole("listitem")).toHaveCount(1);
+      await expect(notes).toContainText("PRESS");
+      await expect(notes).not.toContainText("Understudy");
+      await expect(notes).toContainText(es ? "2 de 4 LBS" : "2 of 4 LBS");
+      await expect(notes).toContainText("Butter lettuce · 3 BU");
+      await expect(notes.getByRole("button")).toHaveCount(0);
+      await expect(notes.getByRole("checkbox")).toHaveCount(0);
+      await expect(page.getByRole("article")).toHaveCount(1);
+      await expect(page.getByLabel(es ? "Cantidad total" : "Total quantity")).toHaveText("7");
+      await expect(page.getByRole("checkbox")).toHaveCount(2);
+      const other = page.getByRole("checkbox",{name:/Gem lettuce, Understudy, 5/});
+      await expect(other).not.toBeChecked();
+      await other.click();
+      await expect(other).toBeChecked();
+      await expect(notes).toContainText("Butter lettuce · 3 BU");
+      await selected(page,next);
+      await page.getByRole("tab",{name:es ? "Tareas" : "Tasks"}).click();
+      await expect(notes).toHaveCount(0);
+      await page.getByRole("tab",{name:es ? "Cosecha" : "Harvest"}).click();
+      await expect(notes).toBeVisible();
+      await page.goto(path(today) + "&sample=partial");
+      await expect(page.getByText(empty,{exact:true})).toBeVisible();
+      await expect(notes).toHaveCount(0);
+      expect(unexpected).toEqual([]);
+    });
+  }
 
   test("unavailable and fully shorted orders are distinct from an empty day · " + lang,async ({page}) => {
     const writes = await isolate(page,lang);

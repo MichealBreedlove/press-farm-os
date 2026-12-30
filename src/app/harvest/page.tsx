@@ -5,7 +5,7 @@ import { previewOnly } from "@/lib/operations/preview";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { aggregateHarvest, type HarvestOrder } from "@/lib/harvest";
+import { aggregateHarvest, crewSubstitutions, type HarvestOrder } from "@/lib/harvest";
 import { todayPacific } from "@/lib/utils";
 import { harvestTab } from "@/lib/harvest-days";
 import { loadHarvestDays } from "@/lib/harvest-days-server";
@@ -69,11 +69,12 @@ export default async function HarvestPage({ searchParams }: Props) {
     (admin as any)
       .from("orders")
       .select(`
-        id, status, updated_at,
+        id, delivery_date, status, updated_at,
         restaurant:restaurants(id, name),
         order_items(
           id, updated_at, received_at, field_version, pick_credit, packed_at,
           quantity_requested, quantity_fulfilled, is_shorted, unit_type, size_label, color_key, variety_key, picked_at,
+          replacement_label, replacement_quantity, replacement_unit,
           availability_item:availability_items(
             item:items(id, name, category, unit_type)
           )
@@ -163,6 +164,7 @@ export default async function HarvestPage({ searchParams }: Props) {
         orderId: orderIdByRestaurant[r.id] ?? null,
       }))}
       categories={agg.categories}
+      substitutions={crewSubstitutions(orders, selected)}
       pickSources={Object.fromEntries(Object.entries(pickSources).map(([id, s]) => [id, { where: s.where, whereEs: s.whereEs }]))}
       containers={agg.containers}
       itemCount={agg.itemCount}

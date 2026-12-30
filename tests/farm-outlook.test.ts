@@ -70,6 +70,17 @@ describe("succession review",()=>{
     expect(result.rotations[0]).toMatchObject({target:6,checkDate:true});
     expect(result.gaps[0].reason).toContain("Check timing");
   });
+  it("fits trays before field space opens and discloses the extra picking week",()=>{
+    const p=practicePlan();
+    Object.assign(p.items[0],{sow_method:"transplant",indoor_start_weeks:2,days_to_maturity:7,harvest_window_days:14});
+    p.succession!.rows = p.succession!.rows.filter(r=>r.label==="Q1 · Row 15");
+    const [plan]=outlook(p).rotations;
+    expect(plan).toMatchObject({usable:true,feet:24,sow:"2026-12-23"});
+    expect(plan.holds[0]).toContain("Sow 2026-12-23 · Plant out 2027-01-06 · Q1 · Row 15 · 12 ft");
+    expect(plan.extension).toMatch(/7 days past your target.*2027-02-09/);
+    p.succession!.rows[0].holds[0].through="2027-01-06";
+    expect(outlook(p).rotations[0].usable).toBe(false);
+  });
   it("prevents overlapping proposals and leaves the measured map unchanged",()=>{
     const p=practicePlan();
     const saved=JSON.stringify(p.succession);

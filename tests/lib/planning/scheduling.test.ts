@@ -33,6 +33,28 @@ describe("sowing review", () => {
     expect(result.tasks).toContainEqual(expect.objectContaining({type:"sow",title_es:expect.any(String),location_place:"greenhouse"}));
     expect(result.tasks).toContainEqual(expect.objectContaining({planting_step:"care",due_date:"2027-01-06"}));
   });
+  it("releases a row only after the old crop is pulled and uses the same date for review, planting and work", () => {
+    const plan = parseSowing({...input,target:8,onlyRow:"Q1 · Row 1",method:"transplant",indoorWeeks:2},today);
+    const old = {...buildSchedule(input,state,ctx).plantings[0], item_id:"another", sow_date:"2026-11-23",
+      harvest_start:"2026-12-30", harvest_end:"2027-01-03", termination_date:"2027-01-03"};
+    const held = {...state,fields:[old]};
+    const result = buildSchedule(plan,held,ctx);
+    expect(result.review.runs[0]).toMatchObject({sow:today,transplant:"2027-01-04",rows:"Q1 · Row 1 · 4 ft"});
+    expect(result.plantings[0].transplant_date).toBe("2027-01-04");
+    expect(result.tasks).toContainEqual(expect.objectContaining({type:"transplant",due_date:"2027-01-04",location_rows:"1"}));
+    expect(() => buildSchedule({...plan,method:"direct_seed",indoorWeeks:0},held,ctx)).toThrow(/space/);
+    for (const termination_date of ["2027-01-04", null]) {
+      expect(() => buildSchedule(plan,{...state,fields:[{...old,termination_date}]},ctx)).toThrow(/space/);
+    }
+  });
+  it("sizes and discloses a full picking window even for a one-week request", () => {
+    const plan = {...input,duration:14,target:8};
+    const result = buildSchedule(plan,state,ctx);
+    expect(result.review.runs[0]).toMatchObject({amount:8,through:"2027-01-24"});
+    expect(result.review.warning).toMatch(/7 days past your target.*2027-01-24/);
+    expect(result.plantings.map(p => p.bed_feet)).toEqual([4,4]);
+    expect(() => buildSchedule({...plan,target:9},state,ctx)).toThrow(/space/);
+  });
   it("restricts planting to a measured row and never spills into another row without permission", () => {
     const onlyRow = "Q1 · Row 2";
     const restricted = parseSowing({...input,onlyRow,target:8},today);

@@ -1168,7 +1168,9 @@ export function PlantingSheet({
                         </span>{" "}
                         · {sized.feetPerSowing} ft of row{sized.sowings === 1 ? "" : " each"}
                         {sizedRows.rows > 1 ? ` (${sizedRows.rows} rows, ${feetText(sizedRows.feetEach)} ft of each)` : ""}.
-                        {mode === "edit" && sized.sowings > 1 ? " This planting is one of them; add the others as their own plantings." : ""}
+                        {sized.sowings * sized.harvestDays > Math.round(Number(sizeWeeks) * 7) &&
+                          " The last harvest continues beyond the requested weeks. Allow for extra produce and row space."}
+                        {mode === "edit" && sized.sowings > 1 ? " This planting is one of them. Add the others as their own plantings." : ""}
                         {sizedRows.rows > Math.max(1, rowsChosen) && quadrant ? " Pick that many rows under Where." : ""}
                       </p>
                       <button
@@ -1181,9 +1183,9 @@ export function PlantingSheet({
                     </>
                   )}
                   <p className="text-[11px] text-farm-muted leading-snug">
-                    Worked from {pickedItem.name}&apos;s numbers: {aboutAmount(pickedItem.yield_per_row_ft ?? 0)}{" "}
-                    {unitLabel(pickedItem.yield_unit)} from a foot of row over a {pickedItem.harvest_window_days}-day harvest, spread
-                    evenly. One sowing covers one harvest; more follow as each runs out.
+                    Each foot of {pickedItem.name} yields about {aboutAmount(pickedItem.yield_per_row_ft ?? 0)}{" "}
+                    {unitLabel(pickedItem.yield_unit)} over {pickedItem.harvest_window_days} days. The estimate spreads that yield
+                    evenly and rounds up to whole feet for each sowing.
                   </p>
                 </div>
               ) : (
