@@ -74,6 +74,14 @@ describe("assigned packets and existing seed use",()=>{
     expect(lines.find(l=>l.earliestSow==="2027-01-02")).toMatchObject({toOrder:0,onHandSeeds:45});
     expect(lines.find(l=>!l.variety)).toMatchObject({toOrder:5,onHandSeeds:5});
   });
+  it("does not round a tiny conversion remainder up to an extra purchase",()=>{
+    const rows=plan([{...base,seed_id:"a"},{...base,id:"next",bed_feet:5}],
+      [{...lot,unit:"g",onHand:1,seedsPerUnit:50}]);
+    expect(rows.map(l=>l.toOrder)).toEqual([0,0]);
+    const short=plan([{...base,seed_id:"a"},{...base,id:"next",bed_feet:5.5}],
+      [{...lot,unit:"g",onHand:1,seedsPerUnit:50}]);
+    expect(short.find(l=>!l.assigned)?.toOrder).toBe(1);
+  });
   it("requires a review for an unavailable, short, incompatible or unreceived assignment",()=>{
     for (const patch of [{status:"exhausted"},{status:"discarded"},{onHand:0},{onHand:10},
       {itemId:"other"},{variety:"Winter"},{checkDelivery:true},{unit:"g"},{id:"gone"}]) {

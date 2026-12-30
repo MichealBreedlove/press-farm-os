@@ -34,7 +34,7 @@ export function SowingBreakdown({rows}:{rows?:SowingDetail[]}) {
   if (!rows?.length) return null;
   return <details className="mt-1 text-sm text-stone-700">
     <summary className="cursor-pointer py-3 font-medium text-farm-green-dark">
-      {sowTarget(rows[0])} · {rows.length===1?"View planting":"View all "+rows.length+" sowings"}
+      {rows.length===1 ? (rows[0].reason===LOGGED_REASON?"Seed use logged":sowTarget(rows[0]))+" · View planting" : "View all "+rows.length+" sowings"}
     </summary>
     <ul className="space-y-1 border-l-2 border-stone-200 pl-3">
       {rows.map(s=><li key={s.id}>

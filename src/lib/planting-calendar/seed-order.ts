@@ -277,12 +277,12 @@ export function seedOrderList(
   }
   for (const line of lines.values()) {
     if (line.assigned && !line.assigned.review && line.seedsNeeded>0 &&
-        (line.onHandSeeds===null || line.onHandSeeds<line.seedsNeeded)) {
+        (line.onHandSeeds===null || line.seedsNeeded-line.onHandSeeds>1e-9)) {
       line.assigned.review="Check the selected lot before using another packet.";
     }
     if (line.assigned?.review) line.onHandSeeds=null;
     if (!line.uncounted.length && line.seedsNeeded > 0 && line.onHandSeeds !== null) {
-      line.toOrder = Math.max(0, Math.ceil(line.seedsNeeded - line.onHandSeeds));
+      line.toOrder = Math.max(0, Math.ceil(line.seedsNeeded - line.onHandSeeds - 1e-9));
     }
   }
   return Array.from(lines.values()).sort((a, b) => a.earliestSow.localeCompare(b.earliestSow) || a.crop.localeCompare(b.crop) || norm(a.variety).localeCompare(norm(b.variety)));
