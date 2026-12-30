@@ -8,7 +8,6 @@ import { loadLeaveOff } from "@/lib/meeting/server";
 import { createClient } from "@/lib/supabase/server";
 import { LeaveOffWords } from "./LeaveOffWords";
 
-export const dynamic = "force-dynamic";
 
 /** /admin/meeting — every document for the farm meetings, each with a Print button. The list is MEETING_DOCS. */
 export default async function MeetingDocumentsPage() {
@@ -18,10 +17,7 @@ export default async function MeetingDocumentsPage() {
 
   return (
     <main className="pb-24">
-      <header className="page-header">
-        <h1 className="page-title">Meeting Documents</h1>
-      </header>
-      <EditorialHero eyebrow="Farm Meetings" title="Meeting Documents" subtitle="Drawn from the site’s records each time you print" flower="bachelor-button" backHref="/admin/dashboard" />
+      <EditorialHero eyebrow="Farm Meetings" title="Meeting Documents" subtitle="Drawn from the site’s records each time you print" flower="bachelor-button" />
       <div className="mx-auto max-w-3xl space-y-4 px-4 py-6">
         <ul className="space-y-3">
           {MEETING_DOCS.map((doc) => (

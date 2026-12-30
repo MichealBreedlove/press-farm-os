@@ -20,8 +20,8 @@ export interface MeetingDoc {
 export const sheetHref = (...keys: SheetKey[]) => `/admin/meeting/print?doc=${keys.join(",")}`;
 
 export const MEETING_DOCS: MeetingDoc[] = [
-  { key: "executive", title: "Executive summary", description: "Yearly P&L, revenue by restaurant, expenses and top items on one page", href: "/admin/reports/executive", paper: "portrait" },
-  { key: "income", title: "Income statement (P&L)", description: "The latest quarter: revenue, expenses, farmer pay and net income", href: "/admin/reports/income", paper: "portrait" },
+  { key: "executive", title: "Executive summary", description: "Yearly P&L, revenue by restaurant, expenses and top items on one page", href: "/admin/reports?section=executive", paper: "portrait" },
+  { key: "income", title: "Income statement (P&L)", description: "The latest quarter: revenue, expenses, farmer pay and net income", href: "/admin/reports?section=income", paper: "portrait" },
   { key: "farm-map", title: "Farm map", description: "Overview and one page per quadrant, with what is in each row now", href: sheetHref("farm-map"), paper: "landscape" },
   { key: "farm-map-summer", title: "Farm map, summer plan", description: "The same map with what is planned to be in each row on July 20", href: `${sheetHref("farm-map")}&map=summer`, paper: "landscape" },
   { key: "planter-boxes", title: "Planter box maps", description: "PRESS back garden and Under-Study, with what is in each box now", href: sheetHref("planter-boxes"), paper: "landscape" },

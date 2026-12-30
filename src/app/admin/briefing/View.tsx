@@ -6,7 +6,6 @@ import { todayPacific } from "@/lib/utils";
 import { loadBriefing } from "@/lib/briefing/server";
 import { Briefing } from "./Briefing";
 
-export const dynamic = "force-dynamic";
 export default async function DailyPage() {
   const auth = await requireAdmin(await createClient());
   if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");

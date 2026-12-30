@@ -47,7 +47,7 @@ export default async function CropDecisionsPage({ searchParams }: { searchParams
   return (
     <main className="min-h-screen pb-24">
       <div className="print-hide mx-auto max-w-3xl px-4 pt-4">
-        <Link href="/admin/meeting" className="inline-flex min-h-[44px] items-center text-sm text-farm-green">← Meeting documents</Link>
+        <Link href="/admin/reports?section=meeting" className="inline-flex min-h-[44px] items-center text-sm text-farm-green">← Meeting documents</Link>
         <h1 className="page-title">Crop decisions</h1>
         <div className="my-2 flex flex-wrap items-center gap-2 text-sm">
           <span className="text-farm-muted">Year</span>

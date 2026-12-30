@@ -1,4 +1,4 @@
-import { ReportTabs } from "@/components/admin/ReportTabs";
+import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -47,8 +47,8 @@ export default async function CropRevenueReportPage({ searchParams }: Props) {
   const { year: yearParam, category: categoryParam } = await searchParams;
 
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const admin = createAdminClient();
   // Planted against picked (Planting Calendar) — independent of the year filter below.
@@ -145,25 +145,20 @@ export default async function CropRevenueReportPage({ searchParams }: Props) {
 
   return (
     <main className="pb-24">
-      <header className="page-header">
-        <h1 className="page-title">Crop Revenue</h1>
-      </header>
       <EditorialHero
         eyebrow="Reports & Analytics"
         title="Crop Revenue"
         subtitle={`Per-crop revenue ranking · ${periodLabel}`}
         flower="green-leaf"
-        backHref="/admin/reports"
         accessory={<PrintButton />}
       />
-      <ReportTabs active="crops" />
 
       {/* Filters */}
       <div className="px-4 pt-4 flex flex-wrap gap-2 text-xs">
         {(["all", "current", "2026", "2025"] as const).map((y) => (
           <a
             key={y}
-            href={`/admin/reports/crops?year=${y}${categoryParam ? `&category=${categoryParam}` : ""}`}
+            href={`/admin/reports?section=crops&year=${y}${categoryParam ? `&category=${encodeURIComponent(categoryParam)}` : ""}`}
             className={`px-3 py-1.5 rounded-full border ${
               yearFilter === y
                 ? "bg-farm-green text-white border-farm-green"
@@ -175,7 +170,7 @@ export default async function CropRevenueReportPage({ searchParams }: Props) {
         ))}
         <span className="mx-1 text-farm-muted/40">·</span>
         <a
-          href={`/admin/reports/crops?year=${yearFilter}`}
+          href={`/admin/reports?section=crops&year=${yearFilter}`}
           className={`px-3 py-1.5 rounded-full border ${
             !categoryParam || categoryParam === "all"
               ? "bg-farm-green text-white border-farm-green"
@@ -187,7 +182,7 @@ export default async function CropRevenueReportPage({ searchParams }: Props) {
         {allCategories.map((c) => (
           <a
             key={c}
-            href={`/admin/reports/crops?year=${yearFilter}&category=${encodeURIComponent(c)}`}
+            href={`/admin/reports?section=crops&year=${yearFilter}&category=${encodeURIComponent(c)}`}
             className={`px-3 py-1.5 rounded-full border ${
               categoryParam === c
                 ? "bg-farm-green text-white border-farm-green"

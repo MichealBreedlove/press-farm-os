@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {lazy,Suspense,useState} from "react";
-import {ArrowUpRight,Compass,Leaf,Sprout,Users} from "lucide-react";
+import {Compass,Leaf,Sprout,Users} from "lucide-react";
 import {defaults,example,expansion,workload} from "@/lib/farm-plan/capacity";
 import {fmt,type Dashboard} from "@/lib/farm-plan/answers";
 import SuccessionCard from "./SuccessionCard";
@@ -33,17 +33,12 @@ export default function FarmPlan({data,practice=false,rehearse,simulate=false}:{
   const scaled=expansion({...scenario,rate:crop?.rate??scenario.rate});
   const capacity=work?workload(data.today,work,model):null;
   const day=data.today;
-  const guide=practice?"/about/phase-8?view=field":"/admin/field-guide";
-  const checks=practice?"/about/phase-8?view=counts":"/admin/reconciliation";
-  const stock=practice?"/about/phase-8?view=supplies":"/admin/supplies";
-  const links=[[guide,"Field map","Measure rows"],[checks,"Yield & stock","Check counts"],[stock,"Supplies","Review orders"],
-    ["/admin/operations/irrigation","Irrigation","Check moisture"],["/admin/crop-plan?view=greenhouse","Greenhouse","Check shelves"],
-    ["/admin/reports/weekly","Weekly report","Closed weeks"]];
+  const guide=practice?"/about/phase-8?view=field":"/admin/growing?section=map";
+  const checks=practice?"/about/phase-8?view=counts":"/admin/growing?section=counts";
   return <main id="main" className="mx-auto max-w-5xl space-y-4 px-4 pb-28 pt-5 text-sm text-stone-900 [overflow-wrap:anywhere] sm:px-6">
     <header className="rounded-3xl bg-farm-green-dark p-5 text-white sm:p-7">
       <div className="flex flex-wrap justify-between gap-2 text-xs font-medium text-white/85">
         <span className="uppercase tracking-widest">Press Farm · {day}</span>
-        {!practice&&<Link className="underline" prefetch={false} href="/admin/growing">Back to Growing</Link>}
       </div>
       <h1 className="mt-3 font-display text-3xl sm:text-4xl">Farm outlook</h1>
       <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/25 pt-4">
@@ -52,9 +47,6 @@ export default function FarmPlan({data,practice=false,rehearse,simulate=false}:{
             <div className="mt-1 text-xs text-white/85">{title}</div></div>)}
       </div>
     </header>
-    {!practice&&<div className="grid gap-2 sm:grid-cols-3">{links.map(([href,label,note])=>
-      <Link key={href} href={href} prefetch={false} className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-stone-200 bg-white p-3 text-farm-green-dark">
-        <div><strong>{label}</strong><div className="text-xs text-stone-600">{note}</div></div><ArrowUpRight size={17} aria-hidden/></Link>)}</div>}
     {(data.low===null||data.seedIssue||!plan||!data.work)&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-950">
       Some records could not load. Refresh before relying on totals. Missing figures are shown as dashes.</p>}
     <nav aria-label="Outlook tools" className="grid grid-cols-2 gap-1 rounded-2xl bg-stone-200/80 p-1 sm:grid-cols-4">
@@ -92,7 +84,7 @@ export default function FarmPlan({data,practice=false,rehearse,simulate=false}:{
             <span className="font-semibold text-amber-900">{g.amount===null?"Check supply":fmt(g.amount)+" "+g.unit.toUpperCase()+" short"}</span></div>
           <p className="text-stone-600">{g.by} · {fmt(g.booked)} ordered{g.reason?" · "+g.reason:""}</p></div>)}
         {plan.gaps.length>limit&&<button className={button} onClick={()=>setLimit(limit+20)}>Show more gaps</button>}
-        {!practice&&<Link href="/admin/planning" className="block py-3 font-semibold text-farm-green underline" prefetch={false}>Open full planning calendar</Link>}
+        {!practice&&<Link href="/admin/growing?section=planning" className="block py-3 font-semibold text-farm-green underline" prefetch={false}>Open full planning calendar</Link>}
       </section>
     </>}
     <Suspense fallback={<p role="status">Opening {active}…</p>}>

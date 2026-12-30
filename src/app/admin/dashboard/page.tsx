@@ -1,3 +1,6 @@
+import { AdminSections } from "@/components/admin/AdminSections";
+import type { SectionProps } from "@/lib/admin-workspaces";
+import Briefing from "../briefing/View";
 import Image from "next/image";
 import { Suspense } from "react";
 import { requireAdmin } from "@/lib/api-auth";
@@ -43,7 +46,14 @@ function pickKpiFlowers(): [string, string, string, string] {
   return [shuffled[0], shuffled[1], shuffled[2], shuffled[3]];
 }
 
-export default async function AdminDashboardPage() {
+export default async function AdminDashboardPage({ searchParams }: SectionProps) {
+  if ((await searchParams).section === "briefing") {
+    return <>
+      <header className="page-header"><h1 className="page-title">Today</h1></header>
+      <AdminSections name="dashboard" active="briefing" />
+      <Briefing />
+    </>;
+  }
   const supabase = await createClient();
   const auth = await requireAdmin(supabase);
   if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
@@ -203,6 +213,7 @@ export default async function AdminDashboardPage() {
       <header className="page-header">
         <h1 className="page-title">Today</h1>
       </header>
+      <AdminSections name="dashboard" active="overview" />
 
       {/* HERO — magazine-cover moment with weather */}
       <section className="px-5 pt-8 pb-6 bg-farm-cream/60 border-b border-pf-master-gold/20">
@@ -253,7 +264,7 @@ export default async function AdminDashboardPage() {
               const [revFlower, expFlower, pendFlower, labFlower] = pickKpiFlowers();
               return (
                 <>
-                  <Link href={`/admin/deliveries?month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
+                  <Link href={`/admin/orders?view=deliveries&month=${currentMonth}`} className="card-interactive p-4 relative overflow-hidden">
                     <Image width={96} height={96} src={`/assets/pressfarm/flowers/${revFlower}.png`} alt="" aria-hidden="true" className="absolute right-3 top-1/2 -translate-y-1/2 w-24 h-24 opacity-25 pointer-events-none" />
                     <p className="text-xs text-farm-muted relative">{monthName} Revenue</p>
                     <p className="text-2xl font-bold text-farm-green mt-1 relative">{monthDeliveriesResult.error ? "—" : formatCurrencyWhole(monthRevenue)}</p>
@@ -353,7 +364,7 @@ export default async function AdminDashboardPage() {
                     : "Update the farm note before the scheduled hour. The email can go out any time during that hour."}
                 </p>
                 <Link
-                  href="/admin/weekly-update"
+                  href="/admin/availability?section=weekly"
                   className="inline-flex items-center gap-1.5 mt-3 text-sm font-semibold text-amber-800 hover:underline"
                 >
                   Update it now
@@ -367,19 +378,6 @@ export default async function AdminDashboardPage() {
         )}
 
         <DashboardOperations today={today} work={work} days={deliveryDays} harvests={readySoonLines} />
-
-        <Link href="/admin/operations" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
-          <span><strong className="block text-farm-green-dark">Farm operations</strong>
-            <span className="text-sm text-stone-600">Assign crew tasks, check stock and weather, find crops and review costs</span>
-          </span>
-          <span aria-hidden="true" className="text-xl text-farm-green">→</span>
-        </Link>
-        <Link href="/admin/planning" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
-          <span><strong className="block text-farm-green-dark">Farm planning</strong>
-            <span className="text-sm text-stone-600">Compare kitchen demand, harvest windows, sow dates and farm value</span>
-          </span>
-          <span aria-hidden="true" className="text-xl text-farm-green">→</span>
-        </Link>
 
         {/* Footer signature */}
         <footer className="pt-8 text-center">

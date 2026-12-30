@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import FieldReportPage from "@/app/admin/reports/operations/page";
+import FieldReportPage from "@/app/admin/reports/operations/View";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fieldMoney, margins, production, reportPeriod, shortages, losses,

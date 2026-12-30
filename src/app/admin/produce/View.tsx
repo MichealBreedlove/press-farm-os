@@ -8,7 +8,6 @@ import { loadProduce } from "@/lib/produce-server";
 import { todayPacific } from "@/lib/utils";
 import Produce from "./Produce";
 
-export const dynamic = "force-dynamic";
 
 export default async function ProducePage() {
   const auth = await requireAdmin(await createClient());

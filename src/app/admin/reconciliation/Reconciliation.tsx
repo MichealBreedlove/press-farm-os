@@ -275,7 +275,7 @@ export default function Reconciliation(props:
           </article>;
         })}
         {rows.length>stockLimit && <button type="button" className={action} onClick={()=>setStockLimit(stockLimit+12)}>Show more crops</button>}
-        {!practice && <Link href="/admin/produce" prefetch={false} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline">Produce inventory &amp; recent activity</Link>}
+        {!practice && <Link href="/admin/growing?section=produce" prefetch={false} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold underline">Produce inventory &amp; recent activity</Link>}
       </section>
     </div>
   </main>;

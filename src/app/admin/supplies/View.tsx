@@ -11,7 +11,6 @@ import { todayPacific } from "@/lib/utils";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import Supplies from "./Supplies";
 
-export const dynamic = "force-dynamic";
 
 export default async function SuppliesPage({searchParams}:{searchParams?:Promise<{view?:string|string[]}>}) {
   const auth = await requireAdmin(await createClient());

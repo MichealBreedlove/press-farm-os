@@ -65,8 +65,47 @@ test("tapping the current page in More releases the scroll lock", async ({page})
   await page.getByRole("button", { name: "More", exact: true }).click();
   const menu = page.getByRole("dialog", { name: "All admin pages" });
   await expect.poll(overflow).toBe("hidden");
+  await expect(menu.getByRole("link")).toHaveCount(5);
+  for (const label of ["Calendar", "Expenses", "Reports", "Items", "Settings"]) {
+    await expect(menu.getByRole("link", {name: label, exact: true})).toBeVisible();
+  }
   await menu.getByRole("link", { name: "Calendar", exact: true }).click();
   await expect(menu).toHaveCount(0);
   await expect.poll(overflow).toBe(initial);
   await expect(page).toHaveURL(/\/admin\/calendar$/);
 });
+
+for (const width of [320, 1280]) {
+  test("admin sections fit at " + width + "px and only show related choices", async ({page}) => {
+    await page.setViewportSize({width, height: 780});
+    for (const [area, active, selected, target, count] of [
+      ["growing","overview","Crops","growing",4],
+      ["growing","planning","Harvest & sowing","growing?section=planning",7],
+      ["growing","supplies","Seeds & supplies","growing?section=supplies",7],
+      ["reports","income","Income","reports?section=income",8],
+      ["reports","weekly","Weekly","reports?section=weekly",7],
+      ["reports","meeting","Meetings","reports?section=meeting",4],
+      ["settings","emails","Email","settings?section=emails",4],
+      ["availability","weekly","Weekly update","availability?section=weekly",2],
+      ["orders","deliveries","Deliveries","orders?view=deliveries",3],
+      ["dashboard","briefing","Full briefing","dashboard?section=briefing",2],
+    ] as const) {
+      await page.goto(fixture + "?view=sections&area=" + area + "&active=" + active);
+      const links = page.getByRole("link");
+      await expect(links).toHaveCount(count);
+      const current = page.getByRole("link", {name:selected, exact:true});
+      await expect(current).toHaveAttribute("aria-current","page");
+      await expect(current).toHaveAttribute("href","/admin/"+target);
+      await expect(page.locator('[aria-current="page"]')).toHaveCount(1);
+      expect(await links.evaluateAll(items => items.every(item => {
+        const box = item.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth && box.height >= 44 && item.scrollWidth <= item.clientWidth + 1;
+      }))).toBe(true);
+      if (area === "orders") {
+        await expect(page.getByRole("link", {name:"By date"})).toHaveAttribute("href","/admin/orders?date=2026-12-30");
+      }
+    }
+    await page.emulateMedia({media:"print"});
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+  });
+}

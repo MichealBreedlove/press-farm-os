@@ -179,8 +179,8 @@ export default function ForecastReview({ data, sample = false }: {data: Review; 
     {field ? data.field ? <CropReview field={data.field} /> : <p role="alert">Incomplete field records. Refresh to check yields.</p> :
       data.demand ? <KitchenReview today={data.today} data={data.demand} /> : <p role="alert">Incomplete kitchen records. Refresh before planning.</p>}
     {!sample && <div className="flex flex-wrap gap-3 font-semibold underline">
-      <Link prefetch={false} className="py-3" href={field ? "/admin/reconciliation" : "/admin/orders"}>{field ? "Verify field counts" : "Review orders"}</Link>
-      <Link prefetch={false} className="py-3" href="/admin/planning">Open planning</Link>
+      <Link prefetch={false} className="py-3" href={field ? "/admin/growing?section=counts" : "/admin/orders"}>{field ? "Verify field counts" : "Review orders"}</Link>
+      <Link prefetch={false} className="py-3" href="/admin/growing?section=planning">Open planning</Link>
     </div>}
   </section>;
 }

@@ -1,3 +1,6 @@
+import { AdminSections } from "@/components/admin/AdminSections";
+import type { SectionProps } from "@/lib/admin-workspaces";
+import WeeklyUpdate from "../weekly-update/View";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -24,7 +27,14 @@ function formatDeliveryDate(dateStr: string): string {
   }).format(date);
 }
 
-export default async function AdminAvailabilityPage() {
+export default async function AdminAvailabilityPage({ searchParams }: SectionProps) {
+  if ((await searchParams).section === "weekly") {
+    return <>
+      <header className="page-header"><h1 className="page-title">Availability</h1></header>
+      <AdminSections name="availability" active="weekly" />
+      <WeeklyUpdate />
+    </>;
+  }
   const supabase = (await createClient()) as any;
   const today = todayPacific();
 
@@ -101,6 +111,7 @@ export default async function AdminAvailabilityPage() {
             : "No cycles scheduled — add delivery dates below"}
         </p>
       </header>
+      <AdminSections name="availability" active="overview" />
 
       <div className="px-4 py-4 max-w-3xl mx-auto space-y-3">
         {dates.length === 0 && (

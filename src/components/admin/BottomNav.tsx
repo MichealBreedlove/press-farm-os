@@ -54,16 +54,9 @@ const iconFor = (name: string): LucideIcon => ICONS[name] ?? Menu;
 
 const NAV_ITEMS = ADMIN_TABS.map((t) => ({ label: t.label, Icon: iconFor(t.icon), href: t.href }));
 
-/**
- * Full admin directory for the More sheet — generated from ADMIN_NAV_SECTIONS
- * (the same list the dashboard cards and Settings hub render from), so
- * anything is reachable in two taps from anywhere without a round-trip
- * through Home.
- */
-const MENU_SECTIONS = adminSheetSections().map((s) => ({
-  eyebrow: s.title,
-  links: s.links.map((l) => ({ label: l.label, Icon: iconFor(l.icon), href: l.href })),
-}));
+const MENU_LINKS = adminSheetSections().flatMap(s =>
+  s.links.map(({ label, icon, href, description }) => ({ label, Icon: iconFor(icon), href, description }))
+);
 
 interface BottomNavProps {
   /** Count of unread inbound replies — badge on the Inbox row + dot on More. */
@@ -121,7 +114,7 @@ function RouteNav({
 
   return (
     <>
-      {/* MORE SHEET — full directory of every admin page */}
+      {/* MORE SHEET — destinations outside the daily bar */}
       {menuOpen && (
         <div
           role="dialog"
@@ -142,45 +135,24 @@ function RouteNav({
               </button>
             </div>
 
-            {MENU_SECTIONS.map((section) => (
-              <section key={section.eyebrow} className="mt-5 first:mt-2">
-                <p
-                  className="text-[10px] tracking-[0.22em] uppercase text-pf-gold-700 mb-2"
-                  style={{ fontFamily: "'Bank Gothic LT', 'BankGothic Lt BT', 'Bank Gothic', sans-serif" }}
-                >
-                  {section.eyebrow}
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {section.links.map(({ label, Icon, href }) => {
-                    const active = isActive(href);
-                    const badge = badgeFor(href);
-                    return (
-                      <Link
-                        key={href}
-                        href={href}
-                        onClick={() => setMenuOpen(false)}
-                        className={cn(
-                          "flex items-center gap-2.5 rounded-xl border px-3 py-3 min-h-[48px] transition-colors",
-                          active
-                            ? "border-farm-green/40 bg-farm-green/5 text-farm-green"
-                            : "border-farm-dark/10 bg-farm-cream/40 text-farm-dark hover:bg-farm-cream"
-                        )}
-                      >
-                        <Icon className="w-5 h-5 flex-shrink-0" strokeWidth={active ? 2.5 : 1.5} />
-                        <span className="text-sm font-medium leading-tight flex-1 min-w-0">
-                          {label}
-                        </span>
-                        {badge > 0 && (
-                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold flex items-center justify-center leading-none flex-shrink-0">
-                            {badge > 9 ? "9+" : badge}
-                          </span>
-                        )}
-                      </Link>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
+            <nav aria-label="More tools" className="divide-y divide-farm-dark/10 rounded-2xl border border-farm-dark/10">
+              {MENU_LINKS.map(({ label, Icon, href, description }) => (
+                <Link key={href} href={href} prefetch={false} aria-label={label}
+                  aria-current={isActive(href) ? "page" : undefined}
+                  onClick={() => setMenuOpen(false)}
+                  className={cn(
+                    "flex min-h-14 items-center gap-3 px-3 py-3 first:rounded-t-2xl last:rounded-b-2xl hover:bg-farm-cream",
+                    isActive(href) ? "bg-farm-green-light text-farm-green-dark" : "text-farm-dark"
+                  )}>
+                  <Icon className="h-5 w-5 shrink-0 text-farm-green" strokeWidth={1.75} aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold">{label}</span>
+                    <span className="block text-xs leading-5 text-stone-600">{description}</span>
+                  </span>
+                  <span aria-hidden className="text-xl text-farm-muted">›</span>
+                </Link>
+              ))}
+            </nav>
 
             <button
               onClick={handleSignOut}

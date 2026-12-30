@@ -1,5 +1,5 @@
+import { requireAdmin } from "@/lib/api-auth";
 import { aggregateItemPerformance } from "@/lib/reports/item-performance";
-import { ReportTabs } from "@/components/admin/ReportTabs";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -7,7 +7,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { PrintButton } from "@/components/shared/PrintButton";
-import { EditorialHero } from "@/components/shared/EditorialHero";
 import { formatCurrency } from "@/lib/utils";
 
 function formatDate(d: string) {
@@ -28,8 +27,8 @@ export default async function ItemPerformancePage({
   searchParams: Promise<{ window?: string }>;
 }) {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const { window: windowParam } = await searchParams;
   const days = windowParam === "year" ? 365 : windowParam === "quarter" ? 90 : 30;
@@ -77,7 +76,6 @@ export default async function ItemPerformancePage({
     <main className="pb-24">
       <header className="page-header">
         <div className="flex items-center gap-3">
-          <Link href="/admin/reports" className="min-w-[44px] min-h-[44px] flex items-center justify-center -ml-2 text-white/70 hover:text-white">←</Link>
           <div className="flex-1">
             <h1 className="page-title">Item Performance</h1>
             <p className="text-xs text-white/60">{windowLabel}</p>
@@ -85,14 +83,6 @@ export default async function ItemPerformancePage({
           <div className="ml-auto"><PrintButton /></div>
         </div>
       </header>
-      <EditorialHero
-        eyebrow="By the Numbers"
-        title="Item Performance"
-        subtitle="Top revenue + quantity items + dead stock"
-        flower="gem-marigold"
-        backHref="/admin/reports"
-      />
-      <ReportTabs active="items" />
 
       <div className="px-4 py-5 space-y-6">
         {/* Window selector */}
@@ -104,7 +94,7 @@ export default async function ItemPerformancePage({
           ].map((opt) => (
             <Link
               key={opt.key}
-              href={`/admin/reports/items?window=${opt.key}`}
+              href={`/admin/reports?section=items&window=${opt.key}`}
               className={`flex-1 text-center min-h-[40px] flex items-center justify-center text-sm font-medium rounded-lg transition-colors ${
                 (windowParam ?? "month") === opt.key
                   ? "bg-white text-farm-dark shadow-sm"

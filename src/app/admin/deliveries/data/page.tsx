@@ -24,7 +24,7 @@ export default async function DeliveriesDataPage() {
     <main className="pb-24">
       <header className="page-header">
         <div className="flex items-center gap-3">
-          <Link href="/admin/deliveries" className="min-w-[44px] min-h-[44px] flex items-center justify-center -ml-2 text-white/70 hover:text-white">
+          <Link href="/admin/orders?view=deliveries" className="min-w-[44px] min-h-[44px] flex items-center justify-center -ml-2 text-white/70 hover:text-white">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
             </svg>
@@ -38,7 +38,7 @@ export default async function DeliveriesDataPage() {
         title="Delivery History Import"
         subtitle="Bulk-load historical deliveries from your Excel tracker."
         flower="thyme"
-        backHref="/admin/deliveries"
+        backHref="/admin/orders?view=deliveries"
       />
 
       <div className="px-4 py-6 max-w-3xl mx-auto">

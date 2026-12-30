@@ -2,7 +2,7 @@
 
 import { lazy, Suspense, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ChevronDown, Sprout, Scale, CalendarDays, ChartNoAxesColumn } from "lucide-react";
+import { ChevronDown, Sprout, Scale, CalendarDays, ChartNoAxesColumn } from "lucide-react";
 import { balances, trySupply, weekOf, type Balance, type PlanningData } from "@/lib/planning/plan";
 import { WEEKS } from "@/lib/planning/supply";
 import { day, qty, control, unitName, weekLabel } from "./format";
@@ -143,11 +143,6 @@ export default function Planning({ data, sample, initialRun }: { data: PlanningD
   };
   return (
     <main id="main" className="mx-auto max-w-5xl space-y-4 px-4 pb-10 pt-3 text-sm text-stone-900 [overflow-wrap:anywhere] sm:px-6">
-      {!sample && <div className="flex flex-wrap justify-between gap-x-4 font-semibold text-farm-green-dark">
-        <Link prefetch={false} href="/admin/dashboard" className="inline-flex min-h-11 items-center gap-2"><ArrowLeft size={17} aria-hidden /> Today</Link>
-        <Link href="/admin/farm-plan" prefetch={false} className="inline-flex min-h-11 items-center underline">Farm outlook</Link>
-        <Link href="/admin/operations" prefetch={false} className="inline-flex min-h-11 items-center underline">Farm operations</Link>
-      </div>}
       <header className="rounded-3xl bg-pf-master-dark-green p-5 text-white sm:p-7">
         <p className="text-xs font-semibold uppercase tracking-widest text-amber-200">Press Farm · {day(today)} · Pacific</p>
         <h1 className="my-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Farm planning</h1>

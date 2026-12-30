@@ -56,7 +56,7 @@ export default function Produce({initial,preview,sample=false}:{initial:ProduceD
         {!sample && <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <Link prefetch={false} href="/admin/dashboard" className="inline-flex min-h-11 items-center gap-1 font-semibold">
             <ArrowLeft size={16} aria-hidden />Today</Link>
-          <Link prefetch={false} href="/admin/operations" className="inline-flex min-h-11 items-center gap-1 font-semibold">
+          <Link prefetch={false} href="/admin/growing?section=operations" className="inline-flex min-h-11 items-center gap-1 font-semibold">
             Farm operations<ArrowRight size={16} aria-hidden /></Link>
         </div>}
         <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-white/85">{formatDateShort(data.today)} · Pacific</p>

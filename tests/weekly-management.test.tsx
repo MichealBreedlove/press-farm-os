@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { closedWeek, compareWeeks, parseWeek, summarizeWeek, weeklyCsv, weeklyKey, type WeeklyInput } from "@/lib/reports/weekly";
 import { weeklyPair } from "@/lib/reports/weekly-server";
 import { GET } from "@/app/api/cron/management-weekly/route";
-import WeeklyPage from "@/app/admin/reports/weekly/page";
+import WeeklyPage from "@/app/admin/reports/weekly/View";
 import ReportSample from "@/app/about/phase-9/ReportSample";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));

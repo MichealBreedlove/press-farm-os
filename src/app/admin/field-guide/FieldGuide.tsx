@@ -68,7 +68,7 @@ export default function FieldGuide({ initial,practice=false,journal }:{initial:F
       {practice ? <p className="text-amber-900">Practice only. Changes reset on reload.</p> :
         <nav className="flex flex-wrap gap-x-5 font-semibold text-farm-green-dark underline">
           <Link href="/admin/crop-plan" className="inline-flex min-h-11 items-center">Planting calendar</Link>
-          <Link href="/admin/planning" className="inline-flex min-h-11 items-center">Farm planning</Link>
+          <Link href="/admin/growing?section=planning" className="inline-flex min-h-11 items-center">Farm planning</Link>
         </nav>}
     </header>
 

@@ -8,8 +8,8 @@ import { attention, LOOKBACK, type Area, type BriefingData } from "@/lib/briefin
 
 const icons = { Harvest: Leaf, Deliveries: Truck, Planting: CalendarDays, Crew: Users };
 const shortcuts = [
-  ["Produce on hand", "/admin/produce"], ["Harvest & sowing", "/admin/planning"],
-  ["Crop margins", "/admin/reports/operations#value"], ["Crew & costs", "/admin/operations"],
+  ["Produce on hand", "/admin/growing?section=produce"], ["Harvest & sowing", "/admin/growing?section=planning"],
+  ["Crop margins", "/admin/reports?section=operations#value"], ["Crew & costs", "/admin/growing?section=operations"],
 ];
 
 export function Briefing({ data, demo = false }: { data: BriefingData; demo?: boolean }) {
@@ -26,7 +26,7 @@ export function Briefing({ data, demo = false }: { data: BriefingData; demo?: bo
     <header className="bg-farm-green-dark text-white">
       <div className="mx-auto max-w-4xl px-4 py-5 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {demo ? <strong>Sample shift</strong> : <Link href="/admin/dashboard" prefetch={false} className="inline-flex min-h-11 items-center font-semibold">← Today</Link>}
+          <strong>{demo ? "Sample shift" : "Daily briefing"}</strong>
           <span>{formatDeliveryDate(today)} · Pacific</span>
         </div>
         <h1 className="mt-2 font-serif text-4xl">Daily briefing</h1>

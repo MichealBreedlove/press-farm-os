@@ -5,7 +5,6 @@ import {useState} from "react";
 import {ArrowUpRight,Sunrise} from "lucide-react";
 import type {morning} from "@/lib/briefing/morning";
 
-const destinations=[["/admin/briefing","Daily briefing"],["/admin/forecast-review","Forecasts"],["/admin/reports/performance","Performance"]];
 export default function Morning({plan,practice=false}:{plan:ReturnType<typeof morning>;practice?:boolean}){
   const [expanded,setExpanded]=useState(false);
   const [choice,setChoice]=useState("");
@@ -34,7 +33,5 @@ export default function Morning({plan,practice=false}:{plan:ReturnType<typeof mo
     {practice&&choice&&<p role="status" className="mx-4 mb-2 rounded-lg bg-farm-cream p-3 text-sm">Practice only · {choice}. No records changed.</p>}
     {plan.actions.length>3&&<button type="button" className="min-h-12 w-full border-t border-stone-100 px-3 text-sm font-semibold text-farm-green-dark"
       aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?"Show top three":"Show all "+plan.actions.length+" actions"}</button>}
-    {!practice&&<nav aria-label="Manager tools" className="flex flex-wrap justify-between gap-x-3 rounded-b-3xl bg-farm-green-light px-4">
-      {destinations.map(([href,label])=><Link prefetch={false} key={href} href={href} className="inline-flex min-h-12 items-center text-sm font-semibold text-farm-green-dark underline">{label}</Link>)}</nav>}
   </section>;
 }

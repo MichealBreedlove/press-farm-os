@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/api-auth";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -6,7 +7,7 @@ import FinalizeButton from "./FinalizeButton";
 import { LogPastDelivery } from "./LogPastDelivery";
 import { GenerateDatesButton } from "./GenerateDatesButton";
 import { CalendarDays } from "lucide-react";
-import { EditorialHero } from "@/components/shared/EditorialHero";
+import { OrdersViewSwitch } from "../orders/OrdersViewSwitch";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { formatCurrency, todayPacific } from "@/lib/utils";
 
@@ -33,8 +34,8 @@ export default async function AdminDeliveriesPage({
 }) {
   const { month: filterMonth } = await searchParams;
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const admin = createAdminClient();
 
@@ -99,15 +100,14 @@ export default async function AdminDeliveriesPage({
   return (
     <main className="pb-24">
       <header className="page-header">
-        <h1 className="page-title">Deliveries</h1>
+        <h1 className="page-title">Orders</h1>
       </header>
-      <EditorialHero
-        eyebrow="Daily Operations"
-        title="Deliveries"
-        subtitle={`${monthLabel(today)} · ${formatCurrency(monthTotal)} across ${monthDeliveries.length} ${monthDeliveries.length === 1 ? "delivery" : "deliveries"}`}
-        flower="marigold"
-        backHref="/admin/dashboard"
-        accessory={
+      <OrdersViewSwitch view="deliveries" />
+      <div className="px-4 py-4 max-w-3xl mx-auto space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-farm-dark">
+            {monthLabel(today)} · {formatCurrency(monthTotal)} across {monthDeliveries.length} {monthDeliveries.length === 1 ? "delivery" : "deliveries"}
+          </p>
           <Link
             href="/admin/calendar"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-farm-green border border-farm-green/30 rounded-lg px-3 py-2 hover:bg-farm-green/5 whitespace-nowrap"
@@ -115,16 +115,13 @@ export default async function AdminDeliveriesPage({
             <CalendarDays className="w-3.5 h-3.5" strokeWidth={2} />
             Calendar
           </Link>
-        }
-      />
-
-      <div className="px-4 py-4 max-w-3xl mx-auto space-y-4">
+        </div>
         {filterMonth && (
           <div className="bg-farm-cream/60 border border-farm-green/15 rounded-xl px-4 py-2.5 flex items-center justify-between">
             <p className="text-sm text-farm-green">
               Filtered to <span className="font-semibold">{monthLabel(filterMonth + "-01")}</span>
             </p>
-            <Link href="/admin/deliveries" className="text-xs text-farm-green hover:text-farm-dark font-medium min-h-[36px] px-2 py-1.5">
+            <Link href="/admin/orders?view=deliveries" className="text-xs text-farm-green hover:text-farm-dark font-medium min-h-[36px] px-2 py-1.5">
               Clear filter
             </Link>
           </div>

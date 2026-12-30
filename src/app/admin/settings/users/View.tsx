@@ -1,14 +1,14 @@
+import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { UsersClient } from "./UsersClient";
-import { EditorialHero } from "@/components/shared/EditorialHero";
 
 export default async function AdminUsersPage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
+  const { user } = auth;
 
   const admin = createAdminClient();
 
@@ -43,28 +43,7 @@ export default async function AdminUsersPage() {
   }));
 
   return (
-    <main className="pb-24">
-      <header className="page-header">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin/settings"
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center -ml-2 text-farm-muted"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-          </Link>
-          <h1 className="page-title">Users</h1>
-        </div>
-      </header>
-      <EditorialHero
-        eyebrow="Configuration"
-        title="Users"
-        subtitle="Manage chef + admin accounts"
-        flower="pansy"
-        backHref="/admin/settings"
-      />
-
+    <main className="mx-auto max-w-3xl pb-24">
       <div className="px-4 py-6">
         <UsersClient
           users={users}

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ReportTabs } from "@/components/admin/ReportTabs";
 import { PrintButton } from "@/components/shared/PrintButton";
 import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
@@ -10,12 +9,11 @@ import { reportPeriod } from "@/lib/reports/field";
 import { loadActivity, loadField } from "@/lib/reports/field-server";
 import Summary from "./Summary";
 
-export const dynamic = "force-dynamic";
 const views = { summary: "Summary", activity: "Activity", changes: "Changes" };
 type View = keyof typeof views;
-const path = "/admin/reports/operations";
+const path = "/admin/reports";
 const url = (period: string, view: View, page = 1) =>
-  path + "?period=" + period + "&view=" + view + (page > 1 ? "&page=" + page : "");
+  path + "?section=operations&period=" + period + "&view=" + view + (page > 1 ? "&page=" + page : "");
 const pill = (on: boolean) => "inline-flex min-h-11 min-w-0 items-center justify-center rounded-xl px-2 py-1 font-semibold " +
   (on ? "bg-farm-green-dark text-white" : "bg-white text-farm-green-dark hover:bg-stone-100");
 
@@ -75,7 +73,6 @@ export default async function FieldReportPage({ searchParams }: Props) {
     .toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
   return <main id="main" className="pb-24 text-sm text-stone-900 [overflow-wrap:anywhere]">
     <header className="page-header"><h1 className="page-title">Operations report</h1></header>
-    <ReportTabs active="operations" />
     <div className="mx-auto max-w-3xl space-y-4 px-3 pt-4 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <div>
@@ -91,6 +88,7 @@ export default async function FieldReportPage({ searchParams }: Props) {
               aria-current={period.key === key ? "true" : undefined}>{label}</Link>)}
         </nav>
         <form action={path} method="get" className="flex flex-wrap items-end gap-2">
+          <input type="hidden" name="section" value="operations" />
           <input type="hidden" name="view" value={view} />
           <label className="min-w-0 flex-1">Choose a month
             <input type="month" key={period.key} name="period" required min="2000-01" max={current}

@@ -1,20 +1,61 @@
-import Link from "next/link";
-import { ReportTabs } from "@/components/admin/ReportTabs";
+import { AdminSections } from "@/components/admin/AdminSections";
+import { filters, sectionFor, type SectionProps } from "@/lib/admin-workspaces";
+import IncomeView from "@/app/admin/reports/income/View";
+import YoyView from "@/app/admin/reports/yoy/View";
+import ExecutiveView from "@/app/admin/reports/executive/View";
+import WeeklyView from "@/app/admin/reports/weekly/View";
+import PerformanceView from "@/app/admin/reports/performance/View";
+import OperationsView from "@/app/admin/reports/operations/View";
+import CropsView from "@/app/admin/reports/crops/View";
+import ItemsView from "@/app/admin/reports/items/View";
+import ProductionValueView from "@/app/admin/reports/production-value/View";
+import MeetingView from "@/app/admin/meeting/View";
+import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import ReportsDashboard from "./ReportsClient";
 import { PrintButton } from "@/components/shared/PrintButton";
-import { EditorialHero } from "@/components/shared/EditorialHero";
 import { rollupByMonth } from "@/lib/reports/aggregate";
 import { todayPacific } from "@/lib/utils";
 
+export const dynamic = "force-dynamic";
 
+// Render only the selected view. Each keeps its own access check and data reads.
+export default async function ReportsPage({ searchParams }: SectionProps) {
+  const query = await searchParams;
+  const { view } = sectionFor("reports", query);
+  const params = filters(query);
 
-export default async function AdminReportsPage() {
+  function content() {
+    switch (view.id) {
+      case "income": return <IncomeView searchParams={params} />;
+      case "yoy": return <YoyView />;
+      case "executive": return <ExecutiveView />;
+      case "weekly": return <WeeklyView searchParams={params} />;
+      case "performance": return <PerformanceView searchParams={params} />;
+      case "operations": return <OperationsView searchParams={params} />;
+      case "crops": return <CropsView searchParams={params} />;
+      case "items": return <ItemsView searchParams={params} />;
+      case "production-value": return <ProductionValueView />;
+      case "meeting": return <MeetingView />;
+      default: return <Summary />;
+    }
+  }
+
+  return <>
+    <header className="page-header print-hide print:hidden">
+      <h1 className="page-title">Reports</h1>
+    </header>
+    <AdminSections name="reports" active={view.id} />
+    {content()}
+  </>;
+}
+
+async function Summary() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const admin = createAdminClient();
   const today = todayPacific();
@@ -118,36 +159,10 @@ export default async function AdminReportsPage() {
 
   return (
     <main className="pb-24">
-      <header className="page-header">
-        <h1 className="page-title">Reports</h1>
-      </header>
-      <EditorialHero
-        eyebrow="Finances"
-        title="By the Numbers"
-        subtitle="Revenue, expenses, year-over-year growth, and benchmarks"
-        flower="green-leaf"
-        backHref="/admin/dashboard"
-        accessory={<PrintButton />}
-      />
-
-      <ReportTabs active="overview" />
-      <div className="mx-auto grid max-w-5xl gap-3 px-4 pt-3 sm:grid-cols-2 print:hidden">
-        <Link prefetch={false} href="/admin/reports/performance" className="block rounded-xl border bg-white p-4">
-          <strong className="text-farm-green-dark">Farm performance →</strong>
-          <span className="block text-sm">Measured harvests, work deadlines and stock waste.</span>
-        </Link>
-        <Link prefetch={false} href="/admin/forecast-review" className="block rounded-xl border bg-white p-4">
-          <strong className="text-farm-green-dark">Forecast review →</strong>
-          <span className="block text-sm">Field yields and demand by kitchen.</span>
-        </Link>
+      <div className="mx-auto flex max-w-5xl items-center justify-between px-4 pt-3">
+        <h2 className="font-display text-xl text-farm-dark">Financial summary</h2>
+        <PrintButton />
       </div>
-      <div className="mx-auto max-w-5xl px-4 py-3 print:hidden">
-        <Link prefetch={false} href="/admin/reports/weekly" className="block rounded-xl bg-farm-green-dark px-4 py-3 text-white">
-          <strong>Weekly management report →</strong>
-          <span className="block text-sm">Compare the last two closed weeks and review follow-up work.</span>
-        </Link>
-      </div>
-
       <ReportsDashboard
         currentMonth={displayMonth}
         currentData={{
