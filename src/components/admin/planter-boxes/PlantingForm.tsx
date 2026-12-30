@@ -200,7 +200,7 @@ export function PlantingForm({ boxId, items, boxes, initial, onDone, onCancel }:
         <p className="text-xs text-farm-muted mt-1">
           {basis === "total"
             ? "Spread evenly across the plant's life."
-            : "Accrues evenly day-by-day while the plant is producing."}
+            : "Accrues evenly day-by-day while the plant is producing, starting at its first pick if you enter one."}
         </p>
       </label>
 

@@ -109,13 +109,15 @@ const monthEnd = (iso: string) => {
   return new Date(Date.UTC(y!, m!, 0)).toISOString().slice(0, 10);
 };
 
-/** A perennial with no first pick on record is pickable in its months, or all year when it has none. */
+/** A perennial is pickable in its months, or all year when it has none, from its first pick when there is one. */
 function perennialSegments(p: BoxPlanting, until: string): StageSegment[] {
   const out: StageSegment[] = [];
   if (p.sow_date && p.sow_date < p.planted_date) out.push({ stage: "tray", start: p.sow_date, end: addDaysISO(p.planted_date, -1) });
   for (let start = p.planted_date; start <= until; ) {
-    const last = monthEnd(start) < until ? monthEnd(start) : until;
-    const stage = p.seasonal_months.length === 0 || p.seasonal_months.includes(Number(start.slice(5, 7))) ? "harvest" : "growing";
+    const waiting = p.harvest_start !== null && start < p.harvest_start;
+    const turn = waiting ? addDaysISO(p.harvest_start!, -1) : until;
+    const last = [monthEnd(start), turn, until].sort()[0]!;
+    const stage = !waiting && (p.seasonal_months.length === 0 || p.seasonal_months.includes(Number(start.slice(5, 7)))) ? "harvest" : "growing";
     const before = out[out.length - 1];
     if (before?.stage === stage) before.end = last;
     else out.push({ stage, start, end: last });
@@ -135,7 +137,7 @@ export interface BoxBar {
 export function boxBar(p: BoxPlanting, today: string, horizon: string): BoxBar | null {
   let segments: StageSegment[];
   let openEnd = false;
-  if (isPerennial(p) && !p.harvest_start) {
+  if (isPerennial(p) && !p.harvest_end) {
     const end = p.status === "active" ? null : p.end_date;
     openEnd = end === null;
     segments = perennialSegments(p, end ?? horizon);

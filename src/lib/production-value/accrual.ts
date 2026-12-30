@@ -91,16 +91,19 @@ export function trayAccrual(input: {
  *   annual              — value_amount is a TOTAL spread evenly over planted..end
  *   perennial_evergreen — value_amount is a MONTHLY rate, every day while active
  *   perennial_dormant   — value_amount is a MONTHLY rate, only in seasonalMonths
+ * A perennial with a first pick on record is worth nothing before it: a vine
+ * can stand in its tank a year before it bears.
  */
 export function plantingAccrual(input: {
   lifecycle: "annual" | "perennial_evergreen" | "perennial_dormant";
   valueAmount: number | null | undefined;
   plantedDate: string | null | undefined;
+  harvestStart?: string | null;
   endDate: string | null | undefined;
   seasonalMonths: number[] | null | undefined;
   today: string;
 }): DailyAccrual | null {
-  const { lifecycle, valueAmount, plantedDate, endDate, seasonalMonths, today } = input;
+  const { lifecycle, valueAmount, plantedDate, harvestStart, endDate, seasonalMonths, today } = input;
   if (!valueAmount || valueAmount <= 0) return null;
   if (!plantedDate) return null;
 
@@ -116,9 +119,10 @@ export function plantingAccrual(input: {
   // Perennials: monthly rate → daily. Accrue up to removal (end_date) or today.
   const dailyRate = valueAmount / DAYS_PER_MONTH;
   const end = minDate(endDate ?? today, today);
-  if (end < plantedDate) return null;
+  const start = harvestStart && harvestStart > plantedDate ? harvestStart : plantedDate;
+  if (end < start) return null;
 
-  const acc: DailyAccrual = { start: plantedDate, end, dailyRate };
+  const acc: DailyAccrual = { start, end, dailyRate };
   if (lifecycle === "perennial_dormant") {
     acc.activeMonths = seasonalMonths ?? [];
   }

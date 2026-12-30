@@ -105,7 +105,7 @@ export async function getProductionValue(today?: string): Promise<ProductionValu
     ),
     (admin as any)
       .from("planter_box_plantings")
-      .select("id, name, lifecycle, planted_date, end_date, value_amount, seasonal_months, planter_boxes(name)")
+      .select("id, name, lifecycle, planted_date, harvest_start, end_date, value_amount, seasonal_months, planter_boxes(name)")
       // Planned on the calendar, not in the box: nothing to value yet.
       .neq("status", "planned"),
     loadSplit(admin),
@@ -137,6 +137,7 @@ export async function getProductionValue(today?: string): Promise<ProductionValu
       lifecycle: p.lifecycle,
       valueAmount: Number(p.value_amount),
       plantedDate: p.planted_date,
+      harvestStart: p.harvest_start,
       endDate: p.end_date,
       seasonalMonths: p.seasonal_months,
       today: cap,
@@ -148,6 +149,7 @@ export async function getProductionValue(today?: string): Promise<ProductionValu
         lifecycle: p.lifecycle,
         valueAmount: Number(p.value_amount),
         plantedDate: p.planted_date,
+      harvestStart: p.harvest_start,
         endDate: p.end_date,
         seasonalMonths: p.seasonal_months,
         today: seasonEnd,

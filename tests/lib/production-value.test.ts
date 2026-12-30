@@ -116,6 +116,26 @@ describe("plantingAccrual — perennial evergreen", () => {
   });
 });
 
+describe("plantingAccrual — first pick", () => {
+  const vine = { lifecycle: "perennial_dormant" as const, valueAmount: 700, endDate: null, seasonalMonths: [8, 9, 10] };
+  const total = (acc: ReturnType<typeof plantingAccrual>, to: string) => (acc ? valueInRange(acc, "2026-01-01", to) : 0);
+
+  it("counts nothing for a perennial before its first pick", () => {
+    const planted = { ...vine, plantedDate: "2026-05-01", harvestStart: "2027-08-01" };
+    expect(plantingAccrual({ ...planted, today: "2026-12-30" })).toBeNull();
+    // The same money as a vine recorded as planted a year late.
+    const late = { ...vine, plantedDate: "2027-05-01" };
+    for (const today of ["2027-07-31", "2027-09-10", "2028-12-31"])
+      expect(total(plantingAccrual({ ...planted, today }), today)).toBeCloseTo(total(plantingAccrual({ ...late, today }), today), 6);
+  });
+
+  it("starts at planting without one, and leaves an annual's spread alone", () => {
+    expect(plantingAccrual({ ...vine, plantedDate: "2026-05-01", harvestStart: null, today: "2026-12-30" })!.start).toBe("2026-05-01");
+    const annual = { lifecycle: "annual" as const, valueAmount: 100, plantedDate: "2027-04-12", endDate: "2027-10-09", seasonalMonths: [], today: "2027-12-31" };
+    expect(plantingAccrual({ ...annual, harvestStart: "2027-05-24" })).toEqual(plantingAccrual(annual));
+  });
+});
+
 describe("plantingAccrual — perennial dormant", () => {
   it("accrues only during seasonal months", () => {
     const acc = plantingAccrual({

@@ -29,6 +29,15 @@ describe("boxBar", () => {
     expect(boxBar({ ...mint, status: "removed" }, today, horizon)!.span.end).toBe("2026-11-22");
   });
 
+  it("keeps a vine green until its first pick, then gold in its months every year", () => {
+    const vine = planting({ lifecycle: "perennial_dormant", status: "active", sow_date: null, planted_date: "2026-05-01", harvest_start: "2027-08-15", harvest_end: null, end_date: null, seasonal_months: [8, 9, 10] });
+    const bar = boxBar(vine, today, "2028-12-31")!;
+    expect(bar.openEnd).toBe(true);
+    expect(bar.segments.map((s) => [s.stage, s.start, s.end])).toEqual([
+      ["growing", "2026-05-01", "2027-08-14"], ["harvest", "2027-08-15", "2027-10-31"], ["growing", "2027-11-01", "2028-07-31"], ["harvest", "2028-08-01", "2028-10-31"], ["growing", "2028-11-01", "2028-12-31"],
+    ]);
+  });
+
   it("shows a crop still in its box after its end date up to today, and a removed one only to its end", () => {
     const borage = planting({ status: "active", sow_date: null, planted_date: "2026-01-01", harvest_start: null, harvest_end: null, end_date: "2026-11-22" });
     const bar = boxBar(borage, today, horizon)!;

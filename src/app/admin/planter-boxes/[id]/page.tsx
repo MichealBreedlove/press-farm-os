@@ -16,6 +16,7 @@ function valueToDate(p: any, today: string): number {
     lifecycle: p.lifecycle,
     valueAmount: Number(p.value_amount),
     plantedDate: p.planted_date,
+    harvestStart: p.harvest_start,
     endDate: p.end_date,
     seasonalMonths: p.seasonal_months,
     today,
