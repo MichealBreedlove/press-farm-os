@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import SowingPrep, { SowingBreakdown } from "./SowingPrep";
 import InventoryPanel from "@/app/admin/operations/InventoryPanel";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import { inventorySummary, type InventoryData } from "@/lib/operations/inventory";
@@ -21,6 +22,7 @@ function List({ title, rows, empty, practice }: { title:string; rows:Reorder[]; 
           </strong>
         </div>
         <p className="mt-1 text-sm text-stone-700">{row.context} · {row.explanation}</p>
+        <SowingBreakdown rows={row.sowings} />
         {row.lotChecks?.map(lot=><div key={lot.id} className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
           <strong>{lot.reason}</strong>
           {practice ? <p>{lot.label}</p> :
@@ -31,9 +33,11 @@ function List({ title, rows, empty, practice }: { title:string; rows:Reorder[]; 
   </section>;
 }
 
-export default function Supplies({initial, practice=false}:{initial:SupplyData; practice?:boolean}) {
+export default function Supplies({initial, practice=false, sowings=false}:{
+  initial:SupplyData; practice?:boolean; sowings?:boolean;
+}) {
   const [inventory,setInventory] = useState<InventoryData | null>(initial.inventory);
-  const [order,setOrder] = useState(false);
+  const [tab,setTab] = useState(sowings && SEEDS_ENABLED ? "Sowings" : "Stock counts");
   const [busy,setBusy] = useState(false);
   const current = inventory ?? initial.inventory;
   const stock = inventorySummary(current,"all");
@@ -67,18 +71,20 @@ export default function Supplies({initial, practice=false}:{initial:SupplyData; 
         Could not confirm the seed plan. Suggestions cover supplies only. Check the lot counts and reload before ordering.
       </p>}
     </header>
-    <div className="grid grid-cols-2 rounded-xl bg-stone-200 p-1 print:hidden">
-      {["Stock counts","Order list"].map((label,index)=>
-        <button type="button" key={label} disabled={busy} aria-pressed={order === !!index}
-          onClick={()=>setOrder(!!index)} className={"min-h-11 rounded-lg px-2 text-sm font-semibold disabled:opacity-60 " +
-            (order === !!index ? "bg-farm-green-dark text-white" : "text-farm-dark")}>{label}</button>)}
+    <div className={"grid rounded-xl bg-stone-200 p-1 print:hidden "+(SEEDS_ENABLED?"grid-cols-3":"grid-cols-2")}>
+      {["Stock counts","Order list",...(SEEDS_ENABLED?["Sowings"]:[])].map(label=>
+        <button type="button" key={label} disabled={busy} aria-pressed={tab===label}
+          onClick={()=>setTab(label)} className={"min-h-11 rounded-lg px-1 text-sm font-semibold disabled:opacity-60 " +
+            (tab===label ? "bg-farm-green-dark text-white" : "text-farm-dark")}>{label}</button>)}
     </div>
 
     {/* Keep the editor mounted so checking the list never discards a draft. */}
-    <div hidden={order}>
+    <div hidden={tab!=="Stock counts"}>
       <InventoryPanel data={current} site="all" preview={practice} onChange={setInventory} onSaving={setBusy} />
     </div>
-    {order && <div className="space-y-4">
+    {tab==="Sowings" && !!initial.plan && !seedIssue &&
+      <SowingPrep plan={initial.plan} today={initial.today} rangeEnd={initial.rangeEnd} practice={practice}/>}
+    {tab==="Order list" && <div className="space-y-4">
       <p className="text-sm leading-relaxed text-stone-700">
         Suggestions use saved counts and thresholds. Check outstanding orders first. No purchases are made here.
       </p>
@@ -86,7 +92,7 @@ export default function Supplies({initial, practice=false}:{initial:SupplyData; 
         empty={current.stock.length ? "All counted supplies are above their reorder points." : "Add an opening count and reorder point under Stock counts."} />
       {SEEDS_ENABLED && !seedIssue && <>
         <p className="text-sm leading-relaxed text-stone-700">
-          Seed needs include unsown plans up to two weeks overdue and through {initial.rangeEnd}.
+          Seed needs include planned sowings up to two weeks overdue and through {initial.rangeEnd}. Verify linked seed use before ordering.
           A low seed lot may be covered by another lot of the same crop and variety.
         </p>
         {list.seeds.some(r=>r.lotChecks?.length)&&<p className="rounded-xl bg-stone-100 p-3 text-sm">

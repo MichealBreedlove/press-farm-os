@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Download, Printer } from "lucide-react";
 import { onHandText, seedOrderCsv } from "@/lib/planting-calendar";
 import type { SeedOrderLine } from "@/lib/planting-calendar";
+import { SowingBreakdown } from "@/app/admin/supplies/SowingPrep";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -85,7 +86,7 @@ export function SeedOrderClient({ lines, todayIso, rangeEnd }: Props) {
                 </div>
                 <p className="text-xs text-farm-dark/80 mt-1">
                   {line.plantingIds.length} planting{line.plantingIds.length === 1 ? "" : "s"}
-                  {line.seedsNeeded > 0 ? ` · about ${count(line.seedsNeeded)} seeds` : ""}
+                  {line.seedsNeeded > 0 ? " · "+count(line.seedsNeeded)+" seeds"+(line.uncounted.length?" for counted sowings only":"") : ""}
                   {" · "}{line.lotChecks?.length ? "Exact match" : "On hand"} · {onHandText(line.onHand)}
                 </p>
                 <p
@@ -96,12 +97,17 @@ export function SeedOrderClient({ lines, todayIso, rangeEnd }: Props) {
                 >
                   {line.toOrder === null
                     ? line.uncounted.length
-                      ? "Check the incomplete plantings below before ordering."
+                      ? "Review the sowings below before ordering."
                       : "Check the available lots, units and earlier reservations by hand."
                     : short
                       ? `Order about ${count(line.toOrder ?? 0)} seeds${line.uncounted.length > 0 ? ", plus the plantings below" : ""}.`
                       : "Enough on hand."}
                 </p>
+                {line.assigned && <div className="rounded-lg bg-farm-cream px-3 py-2 text-sm">
+                  <p>Selected · {line.assigned.label}</p>
+                  {line.assigned.review && <p className="font-semibold text-amber-900">{line.assigned.review}</p>}
+                </div>}
+                <SowingBreakdown rows={line.sowings}/>
                 {line.lotChecks?.map(lot=><div className="mt-1 rounded-lg bg-amber-50 p-2 text-sm" key={lot.id}>
                   <p className="font-semibold">{lot.reason}</p>
                   <Link className="flex min-h-11 items-center underline" href={"/admin/seeds/"+lot.id} prefetch={false}>{lot.label}</Link>
@@ -113,7 +119,7 @@ export function SeedOrderClient({ lines, todayIso, rangeEnd }: Props) {
                 )}
                 {line.uncounted.length > 0 && (
                   <p className="mt-0.5 text-[11px] text-farm-muted leading-snug">
-                    Not worked out: {Array.from(new Set(line.uncounted.map((u) => u.reason))).join("; ")} ({line.uncounted.length} planting
+                    Review · {Array.from(new Set(line.uncounted.map((u) => u.reason))).join("; ")} ({line.uncounted.length} planting
                     {line.uncounted.length === 1 ? "" : "s"}).
                   </p>
                 )}

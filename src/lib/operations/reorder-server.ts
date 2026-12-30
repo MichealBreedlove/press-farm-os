@@ -11,6 +11,7 @@ import { checkSeedLots } from "./seed-checks";
 type Db = ReturnType<typeof createAdminClient>;
 type Tables = Database["public"]["Tables"];
 type Crop = Pick<Tables["items"]["Row"],"id" | "name" | "seeds_per_row_ft" | "seeds_per_cell">;
+type Planned = Tables["plantings"]["Row"] & {seed_sowings:{id:string}[]};
 type Factor = Pick<Tables["seeds"]["Row"],"id" | "seeds_per_unit">;
 
 export function season(today: string) {
@@ -22,7 +23,7 @@ export function season(today: string) {
 export async function loadReorderPlan(db: Db, farm: string, today: string, lots: SeedLot[]) {
   const range = season(today);
   const [rows,catalog,factors,layout] = await Promise.all([
-    fetchAllRows<Tables["plantings"]["Row"]>((lo,hi) => db.from("plantings").select("*")
+    fetchAllRows<Planned>((lo,hi) => db.from("plantings").select("*,seed_sowings(id)")
       .eq("farm_id",farm).gte("sow_date",range.start).lte("sow_date",range.end).order("id").range(lo,hi)),
     fetchAllRows<Crop>((lo,hi)=> db.from("items")
       .select("id,name,seeds_per_row_ft,seeds_per_cell").eq("farm_id",farm)
@@ -37,14 +38,18 @@ export async function loadReorderPlan(db: Db, farm: string, today: string, lots:
     if (!l.itemId || !l.unit || l.quantity == null || !Number.isFinite(l.quantity) || l.quantity < 0 || !perUnit.has(l.id))
       throw new Error("Verify seed lot counts.");
     return {
-      id:l.id, itemId:l.itemId, variety:l.variety ?? null, onHand:l.quantity,
+      id:l.id, name:l.name, checkDelivery:l.checkDelivery, itemId:l.itemId, variety:l.variety ?? null, onHand:l.quantity,
       unit:l.unit, status:l.status ?? null, packedForYear:l.packedForYear ?? null, seedsPerUnit:perUnit.get(l.id),
     };
   });
   const parsed = parseFieldLayout(layout.data?.value);
   // Default row lengths are illustrative and must never create a buy quantity.
   const lengths = parsed === DEFAULT_FIELD_LAYOUT ? { quadrants:{} } : parsed;
+  // Only presence is needed. The left join keeps unlogged plans and follows
+  // the same farm and date restrictions as the paginated parent rows.
+  if (rows.data.some(p=>!Array.isArray(p.seed_sowings))) throw new Error("Verify linked sowings.");
+  const logged = new Set(rows.data.filter(p=>p.seed_sowings.length).map(p=>p.id));
   const plantings = rows.data.map(toPlantingRow).filter(p=>!isBackup(p));
-  return seedOrderList(plantings,new Map(catalog.data.map(c=>[c.id,c])),shelf,lengths,range)
+  return seedOrderList(plantings,new Map(catalog.data.map(c=>[c.id,c])),shelf,lengths,range,logged)
     .map(line=>checkSeedLots(line,lots));
 }

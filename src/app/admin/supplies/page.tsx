@@ -12,7 +12,7 @@ import Supplies from "./Supplies";
 
 export const dynamic = "force-dynamic";
 
-export default async function SuppliesPage() {
+export default async function SuppliesPage({searchParams}:{searchParams:Promise<{view?:string|string[]}>}) {
   const auth = await requireAdmin(await createClient());
   if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
   const db = createAdminClient();
@@ -27,5 +27,5 @@ export default async function SuppliesPage() {
   </main>;
   const plan = SEEDS_ENABLED && !inventory.seedIssue ?
     await loadReorderPlan(db,id,today,inventory.seeds).catch(()=>null) : null;
-  return <Supplies initial={{today,inventory,plan,rangeEnd:season(today).end}} practice={previewOnly()} />;
+  return <Supplies sowings={(await searchParams).view==="sowings"} initial={{today,inventory,plan,rangeEnd:season(today).end}} practice={previewOnly()} />;
 }

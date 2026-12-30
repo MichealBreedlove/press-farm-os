@@ -1,3 +1,5 @@
+import { seedOrderList } from "@/lib/planting-calendar/seed-order";
+import type { PlantingRow } from "@/lib/planting-calendar/types";
 import { checkSeedLots } from "@/lib/operations/seed-checks";
 import type { SupplyData } from "@/lib/operations/reorder";
 
@@ -35,14 +37,35 @@ export function sampleLotReview(): SupplyData {
     {id:"compare",itemId:"lettuce",name:"Lettuce · Ruby Wave",variety:"Ruby Wave",status:"active",
       quantity:40,unit:"g",low:false},
   );
-  for (const [crop,variety,itemId] of [
-    ["Cherry tomato","Amber Drop","cherry"],["Lettuce","Ruby Wave (red)","lettuce"],
-  ]) {
-    data.plan!.push(checkSeedLots({
-      key:itemId,itemId,crop,variety,earliestSow:"2027-01-18",
-      plantingIds:[itemId],seedsNeeded:90,toOrder:90,otherVarieties:0,
-      uncounted:[],onHandSeeds:0,onHand:[],
-    },data.inventory.seeds));
-  }
+  const bed:PlantingRow={
+    id:"mustard-row",item_id:"mustard",crop_name:"Red Frills Mustard",variety:null,
+    category:"greens",status:"planned",planting_stock:"seeds",sow_date:"2027-01-12",
+    transplant_date:null,harvest_start:null,harvest_end:null,termination_date:null,
+    days_to_maturity:null,quantity:1,quantity_unit:"rows",bed_feet:null,location:null,
+    location_place:"farm",location_quadrant:1,location_rows:"2",notes:null,
+  };
+  const lettuce:PlantingRow={...bed,id:"early",item_id:"lettuce",crop_name:"Leaf lettuce",
+    variety:"Ruby Wave (red)",sow_date:"2027-01-18",transplant_date:"2027-02-15",
+    quantity:90,quantity_unit:"plants",location_rows:"4-5"};
+  const records=[
+    bed,lettuce,
+    {...lettuce,id:"late",sow_date:"2027-02-08",transplant_date:"2027-03-08",quantity:36,location_rows:"6"},
+    {...lettuce,id:"cherry-row",item_id:"cherry",crop_name:"Tomatoes",variety:"Amber Drop",
+      quantity:72,location_quadrant:2,location_rows:"5-8",transplant_date:"2027-03-15"},
+    {...bed,id:"logged",crop_name:"Parsley",item_id:"parsley",sow_date:"2026-12-27",location_rows:"8"},
+  ];
+  const catalog=new Map([
+    ["mustard",{name:bed.crop_name,seeds_per_row_ft:8,seeds_per_cell:null}],
+    ["lettuce",{name:"Lettuce",seeds_per_row_ft:null,seeds_per_cell:1}],
+    ["cherry",{name:"Cherry tomato",seeds_per_row_ft:null,seeds_per_cell:null}],
+    ["parsley",{name:"Parsley",seeds_per_row_ft:12,seeds_per_cell:null}],
+  ]);
+  data.inventory.seeds[0].itemId="mustard";
+  data.plan=seedOrderList(records,catalog,data.inventory.seeds.map(lot=>({
+    id:lot.id,itemId:lot.itemId??null,variety:lot.variety??null,onHand:lot.quantity??0,
+    unit:lot.unit,status:lot.status??"active",packedForYear:null,
+  })),{quadrants:{1:{rows:12,rowFeet:25},2:{rows:10,rowFeet:28}}},
+    {start:"2026-12-15",end:data.rangeEnd},new Set(["logged"]))
+    .map(line=>checkSeedLots(line,data.inventory.seeds));
   return data;
 }

@@ -13,13 +13,13 @@
  * Pure; tested in tests/lib/planting-seed-order.test.ts.
  */
 
-import { hasTrayStage, isIsoDate, plantingLabel } from "./compute";
+import { hasTrayStage, isIsoDate, plantingLabel, plantingWhereShort } from "./compute";
 import type { GrowingDefaults } from "./growing";
-import type { FieldLayout } from "./layout";
+import { isBackup, type FieldLayout } from "./layout";
 import { plantingRowFeet } from "./supply";
 import type { DateSpan, PlantingRow } from "./types";
 import { seedLabelKey as norm } from "@/lib/seed-lots";
-import { csvCell } from "./view";
+import { amountLabel, csvCell } from "./view";
 
 const positive = (n: number | null | undefined): number | null => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null);
 
@@ -31,7 +31,9 @@ export function cellsPerTrayFromText(text: string | null | undefined): number | 
   return n >= 6 && n <= 512 ? n : null;
 }
 
+export const LOGGED_REASON = "seed use already logged";
 export type SeedNeedReason =
+  | typeof LOGGED_REASON
   | "no catalog item"
   | "no seeds per cell on the crop"
   | "no seeds per foot on the crop"
@@ -68,6 +70,8 @@ export function seedNeedFor(p: PlantingRow, g: SeedNumbers | null, layout: Field
 
 /** A lot of seed on the shelf. */
 export interface SeedLot {
+  name?: string;
+  checkDelivery?: boolean;
   id: string;
   itemId: string | null;
   variety: string | null;
@@ -106,7 +110,23 @@ export function seedUnit(unit: string | null | undefined): string {
   return u || "units";
 }
 
+/** Only the schedule fields needed to prepare seed. Free-text notes stay on the server. */
+export interface SowingDetail {
+  id:string;
+  name:string;
+  date:string;
+  transplant:string | null;
+  where:string | null;
+  target:string | null;
+  starts:number | null;
+  feet:number | null;
+  seeds:number | null;
+  reason:SeedNeedReason | null;
+}
+
 export interface SeedOrderLine {
+  sowings?: SowingDetail[];
+  assigned?: { id:string; label:string; review?:string };
   key: string;
   itemId: string | null;
   crop: string;
@@ -147,14 +167,15 @@ export function seedOrderList(
   lots: SeedLot[],
   layout: FieldLayout,
   range: DateSpan,
+  logged: ReadonlySet<string> = new Set(),
 ): SeedOrderLine[] {
   const lines = new Map<string, SeedOrderLine>();
   for (const p of plantings) {
-    if ((p.status ?? "planned") !== "planned" || !isIsoDate(p.sow_date)) continue;
+    if ((p.status ?? "planned") !== "planned" || !isIsoDate(p.sow_date) || isBackup(p)) continue;
     if (p.sow_date < range.start || p.sow_date > range.end) continue;
     const crop = p.item_id ? crops.get(p.item_id) : undefined;
-    const key = `${p.item_id ?? `name:${norm(p.crop_name)}`}|${norm(p.variety)}`;
-    const line =
+    const key = JSON.stringify([p.item_id ?? "name:"+norm(p.crop_name),norm(p.variety),p.seed_id || null]);
+    const line: SeedOrderLine =
       lines.get(key) ??
       ({
         key,
@@ -162,6 +183,8 @@ export function seedOrderList(
         crop: crop?.name ?? p.crop_name.trim(),
         variety: p.variety?.trim() || null,
         plantingIds: [],
+        sowings: [],
+        ...(p.seed_id ? { assigned:{id:p.seed_id,label:"Selected seed lot"} } : {}),
         earliestSow: p.sow_date,
         seedsNeeded: 0,
         uncounted: [],
@@ -172,7 +195,20 @@ export function seedOrderList(
       } satisfies SeedOrderLine);
     line.plantingIds.push(p.id);
     if (p.sow_date < line.earliestSow) line.earliestSow = p.sow_date;
-    const need = seedNeedFor(p, crop ?? null, layout);
+    const tray = hasTrayStage(p);
+    const target = positive(p.quantity);
+    // Usage has already reduced seeds_with_on_hand. A manual log may only
+    // cover part of the work, so keep the planting visible for review.
+    const need:SeedNeed = logged.has(p.id) ? {seeds:null,reason:LOGGED_REASON}
+      : seedNeedFor(p, crop ?? null, layout);
+    line.sowings!.push({
+      id:p.id, name:p.crop_name.trim(), date:p.sow_date, where:plantingWhereShort(p),
+      transplant:tray ? p.transplant_date : null,
+      starts:tray && p.quantity_unit==="plants" ? target : null,
+      feet:tray ? null : positive(plantingRowFeet(p,layout)),
+      target:target && p.quantity_unit ? amountLabel(target,p.quantity_unit) : null,
+      seeds:need.seeds, reason:need.reason,
+    });
     if (need.seeds !== null) line.seedsNeeded += need.seeds;
     else line.uncounted.push({ plantingId: p.id, label: plantingLabel(p), reason: need.reason });
     lines.set(key, line);
@@ -183,15 +219,32 @@ export function seedOrderList(
   const remaining = new Map(active.map(lot => [lot.id, lot.onHand]));
   const uncertain = new Set<string>();
   const allocationOrder = [...lines.values()].sort((a, b) =>
+    Number(!!b.assigned) - Number(!!a.assigned) ||
     Number(Boolean(b.variety)) - Number(Boolean(a.variety)) ||
     a.earliestSow.localeCompare(b.earliestSow) || a.key.localeCompare(b.key));
   for (const line of allocationOrder) {
-    if (!line.itemId) continue;
+    line.sowings?.sort((a,b)=>a.date.localeCompare(b.date) || (a.where??"").localeCompare(b.where??"","en",{numeric:true}) || a.id.localeCompare(b.id));
+    if (!line.itemId) {
+      if (line.assigned) line.assigned.review="Link the crop before counting this lot.";
+      continue;
+    }
     const ofCrop = active.filter((lot) => lot.itemId === line.itemId);
     // A planting with no variety named can be sown from any lot of the crop.
-    const eligible = line.variety ? ofCrop.filter((lot) => norm(lot.variety) === norm(line.variety)) : ofCrop;
+    let eligible = line.variety ? ofCrop.filter((lot) => norm(lot.variety) === norm(line.variety)) : ofCrop;
+    if (line.assigned) {
+      const chosen = active.find(l=>l.id===line.assigned!.id);
+      if (!chosen) line.assigned.review="Selected lot unavailable. Check the packet or choose another lot.";
+      else {
+        line.assigned.label=chosen.name || chosen.variety || "Selected seed lot";
+        if (!eligible.includes(chosen)) {
+          line.assigned.review="Check the selected lot against the planned crop and variety.";
+          if (line.sowings?.some(s=>s.reason!==LOGGED_REASON)) uncertain.add(chosen.id);
+        } else if (chosen.checkDelivery) line.assigned.review="Check delivery of the selected lot.";
+      }
+      eligible=eligible.filter(l=>l.id===line.assigned!.id);
+    }
     const matching = eligible.map(lot => ({ ...lot, onHand: remaining.get(lot.id) ?? 0 })).filter(lot => lot.onHand > 0);
-    line.otherVarieties = line.variety ? new Set(ofCrop.filter((lot) => !eligible.includes(lot)).map((lot) => norm(lot.variety))).size : 0;
+    line.otherVarieties = line.variety ? new Set(ofCrop.filter((lot) => norm(lot.variety)!==norm(line.variety)).map((lot) => norm(lot.variety))).size : 0;
     const byUnit = new Map<string, { unit: string; amount: number; lots: number }>();
     for (const lot of matching) {
       const unit = seedUnit(lot.unit);
@@ -207,7 +260,8 @@ export function seedOrderList(
     // reservations before the flexible pool. Unknown conversions or sowings
     // make the remaining inventory uncertain; do not claim a known surplus.
     let demand = line.seedsNeeded;
-    if (line.uncounted.length || (line.onHandSeeds === null && demand > 0)) {
+    const incomplete=line.uncounted.some(u=>u.reason!==LOGGED_REASON);
+    if (incomplete || (line.onHandSeeds === null && demand > 0)) {
       for (const lot of matching) uncertain.add(lot.id);
     }
     for (const lot of matching) {
@@ -216,13 +270,18 @@ export function seedOrderList(
         // Unknown conversions are not safe to allocate numerically.
         continue;
       }
-      const used = line.uncounted.length ? count : Math.min(demand, count);
+      const used = incomplete ? count : Math.min(demand, count);
       remaining.set(lot.id, Math.max(0, lot.onHand - (count > 0 ? used / count * lot.onHand : 0)));
       demand -= Math.min(demand, count);
     }
   }
   for (const line of lines.values()) {
-    if (line.seedsNeeded > 0 && line.onHandSeeds !== null) {
+    if (line.assigned && !line.assigned.review && line.seedsNeeded>0 &&
+        (line.onHandSeeds===null || line.onHandSeeds<line.seedsNeeded)) {
+      line.assigned.review="Check the selected lot before using another packet.";
+    }
+    if (line.assigned?.review) line.onHandSeeds=null;
+    if (!line.uncounted.length && line.seedsNeeded > 0 && line.onHandSeeds !== null) {
       line.toOrder = Math.max(0, Math.ceil(line.seedsNeeded - line.onHandSeeds));
     }
   }
@@ -245,7 +304,8 @@ export function seedOrderCsv(lines: SeedOrderLine[]): string {
     l.plantingIds.length,
     l.seedsNeeded > 0 ? l.seedsNeeded : "",
     l.uncounted.length > 0 ? `${l.uncounted.length} (${Array.from(new Set(l.uncounted.map((u) => u.reason))).join("; ")})` : "",
-    l.lotChecks?.length ? ["Exact match - " + onHandText(l.onHand), ...l.lotChecks.map(v => v.reason+" - "+v.label)].join(" / ") : onHandText(l.onHand),
+    l.assigned ? [l.assigned.label,onHandText(l.onHand),l.assigned.review].filter(Boolean).join(" / ") :
+      l.lotChecks?.length ? ["Exact match - " + onHandText(l.onHand), ...l.lotChecks.map(v => v.reason+" - "+v.label)].join(" / ") : onHandText(l.onHand),
     l.toOrder === null ? "compare by hand" : l.toOrder,
   ]);
   return [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");

@@ -57,6 +57,9 @@ export default async function SeedOrderPage() {
       />
       <GrowingTabs active="seeds" />
       <div className="px-4 py-4 max-w-3xl mx-auto">
+        <Link href="/admin/supplies?view=sowings" className="inline-flex min-h-11 items-center text-sm font-semibold text-farm-green-dark underline">
+          View sowings by date
+        </Link>
         <SeedOrderClient lines={lines} todayIso={today} rangeEnd={range.end} />
       </div>
     </main>

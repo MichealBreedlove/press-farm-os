@@ -50,11 +50,11 @@ describe("seed and supply order list",()=>{
 });
 
 const lot = {id:"lot",itemId:"m",name:"Mustard",unit:"packet",status:"active",quantity:2,low:true};
-const planting = {id:"p",crop_name:"Mustard",item_id:"m",bed_feet:10,sow_date:"2027-01-05",status:"planned",
+const planting = {id:"p",seed_sowings:[],crop_name:"Mustard",item_id:"m",bed_feet:10,sow_date:"2027-01-05",status:"planned",
   location_quadrant:1,location_rows:"1"};
-function database(options:{fail?:string;feet?:number|null;conversion?:number|null}={}) {
+function database(options:{fail?:string;feet?:number|null;conversion?:number|null;logs?:{id:string}[]|null}={}) {
   const tables:Record<string,unknown[]> = {
-    plantings:[{...planting,bed_feet:options.feet===undefined ? 10 : options.feet},
+    plantings:[{...planting,seed_sowings:options.logs===undefined?[]:options.logs,bed_feet:options.feet===undefined ? 10 : options.feet},
       {...planting,id:"backup",crop_name:"Mustard (backup if needed)"}],
     items:[{id:"m",name:"Mustard",seeds_per_row_ft:20,seeds_per_cell:null}],
     seeds:[{id:"lot",seeds_per_unit:options.conversion===undefined ? 40 : options.conversion}],
@@ -72,6 +72,11 @@ function database(options:{fail?:string;feet?:number|null;conversion?:number|nul
 }
 
 describe("seed order from the calendar",()=>{
+  it("checks for a linked use before counting a planned row again",async()=>{
+    const lines=await loadReorderPlan(database({logs:[{id:"a"},{id:"b"}]}),"farm",today,[lot]);
+    expect(lines[0]).toMatchObject({seedsNeeded:0,toOrder:null,sowings:[{id:"p",reason:"seed use already logged"}]});
+    await expect(loadReorderPlan(database({logs:null}),"farm",today,[lot])).rejects.toThrow(/linked sowings/);
+  });
   it("uses known packet sizes only, and excludes backup plantings",async()=>{
     const lines = await loadReorderPlan(database(),"farm",today,[lot]);
     expect(lines).toHaveLength(1);

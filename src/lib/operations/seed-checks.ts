@@ -8,6 +8,8 @@ const wholePhrase=(text:string,phrase:string)=>(" "+words(text)+" ").includes(" 
 /** Never allocate a near match. An exact variety in another catalog entry
  * or a named component of a mix is evidence for a manual check only. */
 export function checkSeedLots(line:SeedOrderLine,lots:SeedLot[]):SeedOrderLine {
+  // A selected packet has already been checked and reserved independently.
+  if (line.assigned) return line;
   const checks:NonNullable<SeedOrderLine["lotChecks"]>=[];
   const active=lots.filter(l=>l.status!=="discarded" && l.status!=="exhausted" && (l.quantity??0)>0);
   const planned=norm(line.variety);
