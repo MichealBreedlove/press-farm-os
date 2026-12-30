@@ -17,6 +17,7 @@ import {
   findRowOverflows,
   freeRowsOn,
   greenhouseBatches,
+  greenhouseCapacity,
   groundRotations,
   harvestWindow,
   latestMove,
@@ -149,6 +150,8 @@ interface Props {
   greenhouseRules: GreenhouseRule[];
   greenhouseRacks: GreenhouseRack[];
   microgreenTrays: TraySpaces | null;
+  rackPractice?: boolean;
+  measuredForStarts?: boolean;
   /** False until migration 112 (quadrant / rows on plantings) has run. */
   locationReady: boolean;
   /** The planter boxes and what is planted or planned in them; null when they could not be read. */
@@ -283,6 +286,8 @@ export function PlantingCalendar({
   greenhouseRules,
   greenhouseRacks: initialRacks,
   microgreenTrays,
+  rackPractice,
+  measuredForStarts=true,
   locationReady,
   boxCalendar,
   leaveOff,
@@ -303,6 +308,7 @@ export function PlantingCalendar({
   const [filter, setFilter] = useState<PlantingFilter>(NO_FILTER);
   const [frost, setFrost] = useState<FrostDates>(initialFrost);
   const [layout, setLayout] = useState<FieldLayout>(initialLayout);
+  const [hasMeasuredRows,setHasMeasuredRows]=useState(measuredForStarts);
   const [greenhouseRacks, setGreenhouseRacks] = useState<GreenhouseRack[]>(initialRacks);
   const savedView = useBrowserPreference(VIEW_STORAGE_KEY);
   const [chosenView, setView] = useState<View | null>(null);
@@ -538,7 +544,9 @@ export function PlantingCalendar({
   }, [rows, items, layout, yieldRules]);
 
   // The greenhouse: starts are read from the whole calendar, then narrowed to what the filters show.
-  const allBatches = useMemo(() => greenhouseBatches(live, greenhouseRules, layout), [live, greenhouseRules, layout]);
+  const allBatches = useMemo(() => greenhouseBatches(live, greenhouseRules,
+    hasMeasuredRows ? layout : {quadrants:{}}), [live, greenhouseRules, layout, hasMeasuredRows]);
+  const capacityBatches = useMemo(() => greenhouseCapacity(live, allBatches, todayIso), [live, allBatches, todayIso]);
   const batches = useMemo(() => allBatches.filter((b) => b.plantingIds.some((id) => shownIds.has(id))), [allBatches, shownIds]);
   /** The starts, then trays in the greenhouse that have no planting-out date and so no start to show. */
   const startLanes = useMemo((): TimelineLane[] => {
@@ -924,9 +932,10 @@ export function PlantingCalendar({
       {view === "greenhouse" && (
         <GreenhouseView
           batches={batches}
-          allBatches={allBatches}
+          allBatches={capacityBatches}
           racks={greenhouseRacks}
           microgreens={microgreenTrays}
+          rackPractice={rackPractice}
           todayIso={todayIso}
           onOpen={openEdit}
           onRacksSaved={setGreenhouseRacks}
@@ -976,7 +985,7 @@ export function PlantingCalendar({
           <RotationCard rotations={rotations} noFamily={noFamily} todayIso={todayIso} onOpen={openEdit} />
           {/* Copies are made from the whole calendar, whatever the search or filters show. */}
           <CopySeason plantings={live} todayIso={todayIso} onAdded={upsert} />
-          <FieldLayoutSettings layout={layout} onSaved={setLayout} />
+          <FieldLayoutSettings layout={layout} onSaved={next=>{setLayout(next);setHasMeasuredRows(true);}} />
           <FrostSettings frost={frost} onSaved={setFrost} />
           <CropRecommendations />
         </>

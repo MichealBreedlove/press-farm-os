@@ -1,3 +1,4 @@
+import BlockMap from "./BlockMap";
 import {example,type Scenario,type expansion} from "@/lib/farm-plan/capacity";
 import type {CropRate} from "@/lib/farm-plan/outlook";
 import {fmt} from "@/lib/farm-plan/answers";
@@ -48,5 +49,6 @@ export default function Expansion({value,setValue,crop,setCrop,unit,setUnit,rate
         </article>)}
         <p className="sm:col-span-2">This area estimate rounds down to full rows. Check the actual shape, water, crop rotation, market demand and growing season before committing. Labor scales with planted feet.</p>
       </section>}
+    {result && <BlockMap scenario={value}/>}
   </>;
 }

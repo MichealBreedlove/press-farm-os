@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ReportTabs } from "@/components/admin/ReportTabs";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -130,6 +131,12 @@ export default async function AdminReportsPage() {
       />
 
       <ReportTabs active="overview" />
+      <div className="mx-auto max-w-5xl px-4 py-3 print:hidden">
+        <Link prefetch={false} href="/admin/reports/weekly" className="block rounded-xl bg-farm-green-dark px-4 py-3 text-white">
+          <strong>Weekly management report →</strong>
+          <span className="block text-sm">Compare the last two closed weeks and review follow-up work.</span>
+        </Link>
+      </div>
 
       <ReportsDashboard
         currentMonth={displayMonth}

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { SPROUT_DAYS, STAGE_META, greenhouseWeeks, parseGreenhouseRacks, rackSpaces, traysToSow } from "@/lib/planting-calendar";
 import type { GreenhouseBatch, GreenhouseRack, GreenhouseWeek, TraySpaces } from "@/lib/planting-calendar";
+import ShelfPlan from "./ShelfPlan";
 import { cn } from "@/lib/utils";
 import { monthDay, monthDayYear, shortDate } from "./format";
 
@@ -91,75 +92,92 @@ function weekList(weeks: GreenhouseWeek[], year: number, by: (over: number) => s
   return weeks.length > 6 ? `${first} and ${weeks.length - 6} more` : first;
 }
 
-const RACK_USE = { holding: "ready microgreens", spare: "equipment" } as const;
-
-function RacksForm({ racks, onSaved, onCancel }: { racks: GreenhouseRack[]; onSaved: (racks: GreenhouseRack[]) => void; onCancel: () => void }) {
-  const [draft, setDraft] = useState(() => racks.map((r) => String(r.trays)));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function save() {
-    const value = JSON.stringify(racks.map((r, i) => ({ ...r, trays: draft[i]!.trim() === "" ? null : Number(draft[i]) })));
-    const next = parseGreenhouseRacks(value);
-    if (next.length === 0) {
-      setError("Enter a whole number of trays for each rack.");
+type RackDraft = { shelves:string; dark:string; trays:string; use:"starts"|"holding"|"spare" };
+function RacksForm({ racks, onSaved, onCancel, practice }: {
+  racks: GreenhouseRack[]; onSaved: (racks: GreenhouseRack[]) => void; onCancel: () => void; practice:boolean;
+}) {
+  const [draft,setDraft] = useState<RackDraft[]>(()=>racks.map(r=>({
+    trays:String(r.trays),shelves:String(r.shelves),dark:String(r.dark),use:r.use??"starts"
+  })));
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  function change(i:number,patch:Partial<RackDraft>){
+    setDraft(list=>list.map((r,j)=>i===j?{...r,...patch}:r));
+    setError("");
+  }
+  function count(value:string){return /^\d+$/.test(value)?Number(value):null;}
+  async function save(){
+    const value=JSON.stringify(draft.map(r=>({shelves:count(r.shelves),dark:count(r.dark),
+      trays:count(r.trays),...(r.use!=="starts" && {use:r.use})})));
+    const next=parseGreenhouseRacks(value);
+    if(!next.length || next.some(r=>!r.shelves)){
+      setError("Enter 1 to 50 shelves, 0 to 100 trays per shelf and no more dark shelves than total shelves.");
       return;
     }
+    if(practice){onSaved(next);return;}
     setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ settings: { greenhouse_racks: value } }),
+    setError("");
+    try{
+      const res=await fetch("/api/settings",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({settings:{greenhouse_racks:value},previousRacks:racks}),
       });
-      const json = await res.json().catch(() => ({}));
-      // A signed-out session answers 200 with the login page, not JSON.
-      if (!res.ok || !json.success) throw new Error(json.error ?? "That didn't save. Sign in again if this keeps happening.");
+      const json=await res.json().catch(()=>({}));
+      if(!res.ok || !json.success) throw new Error(json.error || "Refresh and verify your racks before retrying.");
       onSaved(next);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't save the racks.");
+    }catch(err){
+      setError(err instanceof Error?err.message:"Check your racks before retrying.");
       setBusy(false);
     }
   }
-
-  return (
-    <div className="my-2 space-y-2">
-      <p className="form-label">Trays on each shelf</p>
-      <div className="flex flex-wrap gap-2">
-        {draft.map((value, i) => (
-          <label key={i} className="text-xs text-farm-muted">
-            Rack {i + 1}{racks[i]!.use && ` (${RACK_USE[racks[i]!.use!]})`}
-            <input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={value}
-              onChange={(e) => setDraft((list) => list.map((v, n) => (n === i ? e.target.value : v)))}
-              className="input-field mt-1 block w-20"
-            />
-          </label>
-        ))}
-      </div>
-      <div className="flex gap-2">
-        <button type="button" onClick={save} disabled={busy} className="btn-primary inline-flex items-center gap-2">
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Save
+  return <fieldset className="my-3 min-w-0 space-y-3 text-sm" disabled={busy}>
+    <legend className="font-semibold">Tray spaces by rack</legend>
+    {draft.map((r,i)=><div key={i} className="rounded-xl bg-farm-cream p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong>Rack {i+1}</strong>
+        <button type="button" className="min-h-11 underline" onClick={()=>setDraft(list=>list.filter((_,j)=>j!==i))}>
+          Remove rack {i+1}
         </button>
-        <button type="button" onClick={onCancel} className="btn-ghost min-h-[44px]">Cancel</button>
       </div>
-      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+      <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+        <label>Use
+          <select className="input-field mt-1 w-full" value={r.use}
+            onChange={e=>change(i,{use:e.target.value as RackDraft["use"]})}>
+            <option value="starts">Starts and microgreens</option>
+            <option value="holding">Ready microgreens</option>
+            <option value="spare">Equipment</option>
+          </select>
+        </label>
+        {(["shelves","dark","trays"] as const).map(key=><label key={key}>
+          {key==="shelves"?"Total shelves":key==="dark"?"Dark shelves":"Rack "+(i+1)+" trays per shelf"}
+          <input type="number" inputMode="numeric" min={key==="shelves"?1:0} max={key==="trays"?100:50}
+            className="input-field mt-1 block w-full" value={r[key]} onChange={e=>change(i,{[key]:e.target.value})}/>
+        </label>)}
+      </div>
+    </div>)}
+    <button type="button" disabled={draft.length>=50} className="min-h-11 underline" onClick={()=>
+      setDraft([...draft,{shelves:"",dark:"0",trays:"",use:"starts"}])}>Add rack</button>
+    {practice && <p>Preview only. Reload to restore the original racks.</p>}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" disabled={!draft.length} onClick={save} className="btn-primary inline-flex min-h-11 items-center gap-2">
+        {busy && <Loader2 className="h-4 w-4 animate-spin"/>}{practice?"Try capacity":"Save"}
+      </button>
+      <button type="button" className="btn-ghost min-h-11" onClick={onCancel}>Cancel</button>
     </div>
-  );
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+  </fieldset>;
 }
 
-function Room({
+export function Room({
   batches,
   racks,
   microgreens,
   todayIso,
   year,
   onSaved,
+  practice,
 }: {
+  practice:boolean;
   batches: GreenhouseBatch[];
   racks: GreenhouseRack[];
   microgreens: TraySpaces | null;
@@ -186,11 +204,12 @@ function Room({
     return Array.from(out.values());
   }, [alone, shared]);
   const scale = Math.max(all, 1, ...months.map((m) => m.lit + m.dark + others));
+  const incomplete=batches.some(b=>b.out>todayIso && (b.review || (!b.traysNow && !(b.rule && b.sowCells))));
   const line = (label: string, weeks: GreenhouseWeek[], by: (over: number) => string) => {
     const over = weeks.filter((w) => w.over > 0);
     return (
       <p className={cn("mt-1 text-xs", over.length > 0 ? "text-red-700" : "text-farm-dark")}>
-        <strong>{label}:</strong> {over.length === 0 ? "every week fits." : `too full in ${plural(over.length, "week")}: ${weekList(over, year, by)}.`}
+        <strong>{label}:</strong> {over.length === 0 ? incomplete ? "check missing counts and dates before relying on this estimate." : "every week fits." : `too full in ${plural(over.length, "week")}: ${weekList(over, year, by)}.`}
       </p>
     );
   };
@@ -209,14 +228,14 @@ function Room({
           </p>
           {line("Starts alone", alone, (n) => `${n} over`)}
           {shared && line(`With the ${plural(others, "microgreen tray")} growing now`, shared, (n) => (n > others ? "no room for microgreens" : `grow ${n} fewer`))}
-          {editing ? (
-            <RacksForm racks={racks} onSaved={(next) => { onSaved(next); setEditing(false); }} onCancel={() => setEditing(false)} />
-          ) : (
-            <button type="button" onClick={() => setEditing(true)} className="min-h-[44px] text-xs text-farm-green underline underline-offset-2">
-              Change the racks
-            </button>
-          )}
         </>
+      )}
+      {editing ? (
+        <RacksForm practice={practice} racks={racks} onSaved={(next) => { onSaved(next); setEditing(false); }} onCancel={() => setEditing(false)} />
+      ) : (
+        <button type="button" onClick={() => setEditing(true)} className="min-h-[44px] text-sm text-farm-green underline underline-offset-2">
+          {racks.length ? "Change the racks" : "Set up racks"}
+        </button>
       )}
       <ul className="mt-1 space-y-1.5">
         {months.map((m) => {
@@ -259,7 +278,9 @@ export function GreenhouseView({
   todayIso,
   onOpen,
   onRacksSaved,
+  rackPractice=false,
 }: {
+  rackPractice?:boolean;
   /** What the search and filters leave. */
   batches: GreenhouseBatch[];
   /** Everything: the room is always counted for the whole greenhouse. */
@@ -289,6 +310,7 @@ export function GreenhouseView({
 
   return (
     <div className="print-hide space-y-6">
+      <ShelfPlan batches={allBatches} racks={racks} microgreens={microgreens} todayIso={todayIso}/>
       {inside.length > 0 && (
         <section aria-label="In the greenhouse now" className={CARD}>
           <h3 className={cn(HEADING, "px-4 pt-4 pb-1")}>In the greenhouse now</h3>
@@ -328,7 +350,7 @@ export function GreenhouseView({
         )}
       </section>
 
-      <Room batches={allBatches} racks={racks} microgreens={microgreens} todayIso={todayIso} year={year} onSaved={onRacksSaved} />
+      <Room batches={allBatches} racks={racks} microgreens={microgreens} todayIso={todayIso} year={year} onSaved={onRacksSaved} practice={rackPractice} />
 
       {crops.length > 0 && (
         <section aria-label="How long each crop takes" className={CARD}>

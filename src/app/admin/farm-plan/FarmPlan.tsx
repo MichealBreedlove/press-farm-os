@@ -5,6 +5,8 @@ import {lazy,Suspense,useState} from "react";
 import {ArrowUpRight,Compass,Leaf,Sprout,Users} from "lucide-react";
 import {defaults,example,expansion,workload} from "@/lib/farm-plan/capacity";
 import {fmt,type Dashboard} from "@/lib/farm-plan/answers";
+import SuccessionCard from "./SuccessionCard";
+import type {Rotation} from "@/lib/farm-plan/outlook";
 import {control,card,button} from "./style";
 
 const Crew=lazy(()=>import("./Crew"));
@@ -13,24 +15,30 @@ const Assistant=lazy(()=>import("./Assistant"));
 const tabs=[["Succession",Sprout],["Crew",Users],["Expansion",Leaf],["Ask the farm",Compass]] as const;
 type Section=typeof tabs[number][0];
 
-export default function FarmPlan({data,practice=false}:{data:Dashboard;practice?:boolean}){
+export default function FarmPlan({data,practice=false,rehearse,simulate=false}:{data:Dashboard;practice?:boolean;simulate?:boolean;rehearse?:(r:Rotation)=>void}){
   const [active,setActive]=useState<Section>("Succession");
   const [estimates,setEstimates]=useState(false);
+  const [work,setWork]=useState(data.work);
   const [model,setModel]=useState(()=>defaults(data.work));
   const [scenario,setScenario]=useState(example);
   const [chosen,setChosen]=useState("");
   const [unit,setUnit]=useState("lb");
   const [limit,setLimit]=useState(10);
   const plan=estimates?data.estimated:data.confirmed;
+  const runs=plan?.rotations.map(p=>p.alternative??p).filter(r=>r.usable)??[];
+  const proposed=runs.reduce((n,r)=>n+r.runs,0);
+  const smaller=plan?.rotations.filter(p=>p.alternative).length??0;
   const rates=data.confirmed?.rates??[];
   const crop=chosen!=="" ? rates[Number(chosen)]:undefined;
   const scaled=expansion({...scenario,rate:crop?.rate??scenario.rate});
-  const capacity=data.work?workload(data.today,data.work,model):null;
+  const capacity=work?workload(data.today,work,model):null;
   const day=data.today;
   const guide=practice?"/about/phase-8?view=field":"/admin/field-guide";
   const checks=practice?"/about/phase-8?view=counts":"/admin/reconciliation";
   const stock=practice?"/about/phase-8?view=supplies":"/admin/supplies";
-  const links=[[guide,"Field map","Measure rows"],[checks,"Yield & stock","Check counts"],[stock,"Supplies","Review orders"]];
+  const links=[[guide,"Field map","Measure rows"],[checks,"Yield & stock","Check counts"],[stock,"Supplies","Review orders"],
+    ["/admin/operations/irrigation","Irrigation","Check moisture"],["/admin/crop-plan?view=greenhouse","Greenhouse","Check shelves"],
+    ["/admin/reports/weekly","Weekly report","Closed weeks"]];
   return <main id="main" className="mx-auto max-w-5xl space-y-4 px-4 pb-28 pt-5 text-sm text-stone-900 [overflow-wrap:anywhere] sm:px-6">
     <header className="rounded-3xl bg-farm-green-dark p-5 text-white sm:p-7">
       <div className="flex flex-wrap justify-between gap-2 text-xs font-medium text-white/85">
@@ -62,7 +70,10 @@ export default function FarmPlan({data,practice=false}:{data:Dashboard;practice?
     {active==="Succession"&&plan&&<>
       <section className={card}>
         <h2 className="font-display text-xl">Repeat plantings · 12 weeks</h2>
-        <p>Use the smallest recurring shortage for each pack. Confirmed runs get row space first in this scenario. Only approved runs reserve rows. Check final row assignments in the calendar.</p>
+        <p>Confirmed demand gets first use of measured space. If the full run cannot fit, the planner checks shorter runs and smaller amounts. Only approval reserves rows.</p>
+        {!!runs.length&&<p className="rounded-xl bg-farm-cream p-3 font-semibold text-farm-green-dark">
+          {proposed} proposed field {proposed===1?"sowing":"sowings"}{smaller>0&&" · "+smaller+(smaller===1?" smaller run":" smaller runs")}
+        </p>}
         {!estimates && (data.estimated?.skipped??0)>plan.skipped&&<p className="text-stone-600">Some past orders are incomplete. History-based suggestions are paused.</p>}
         {!!plan.skipped&&<p role="alert" className="text-amber-950">{plan.skipped} order lines need review. Repeat suggestions are paused.</p>}
         {(!plan.rows||!!plan.unresolved)&&<p className="rounded-xl bg-amber-50 p-3 text-amber-950">
@@ -70,25 +81,8 @@ export default function FarmPlan({data,practice=false}:{data:Dashboard;practice?
           <Link className="font-semibold underline" href={guide} prefetch={false}>Check the field map</Link></p>}
         {!plan.rotations.length&&<p className="text-stone-600">No repeat runs could be sized. Check the gaps below for missing supply or one-time needs.</p>}
         {!!plan.blocked&&<p>{plan.blocked} repeat gaps lack a usable sow date, growing time or yield rate. <Link href={checks} prefetch={false} className="underline">Review yields</Link></p>}
-        {plan.rotations.map(r=><article key={r.key+"/"+r.week} className="space-y-2 border-t border-stone-200 pt-4">
-          <div className="flex flex-wrap justify-between gap-2"><h3 className="text-lg font-bold">{r.name}</h3>
-            <span className="text-xs font-bold uppercase tracking-wider text-farm-green-dark">{r.fromForecast?"Includes estimates":"Ordered"}</span></div>
-          <p><strong>{fmt(r.target)} {r.unit.toUpperCase()} per week</strong> · {r.weeks} weeks · {r.runs} sowings</p>
-          <p>Sow from {r.sow} · First harvest {r.first}</p>
-          {r.checkDate&&<p className="text-amber-900">Check the first delivery date. Part of the weekly harvest may arrive later.</p>}
-          <p>{r.feet} {r.trays?"trays":"row ft"} across all sowings · {r.room}</p>
-          {r.extension&&<p className="text-amber-900">{r.extension}</p>}
-          {!!r.holds.length&&<details><summary className="min-h-11 cursor-pointer py-3 font-semibold">Suggested rows</summary>
-            <ul className="space-y-1">{r.holds.map(h=><li key={h}>{h}</li>)}</ul></details>}
-          {practice ? <div className="space-y-2">
-            {!estimates&&r.usable&&<Link prefetch={false} href="/about/phase-8?view=schedule"
-              className={button+" inline-flex items-center"}>Practice scheduling</Link>}
-            <p className="text-xs text-stone-600">Practice only. No calendar reservations.</p>
-          </div> :
-          <Link prefetch={false} className={button+" inline-flex items-center"}
-            href={"/admin/planning?run="+encodeURIComponent(r.key)+"&week="+r.week+"&basis="+(estimates?"estimate":"confirmed")+"&start="+data.today}>
-            Review in planting schedule</Link>}
-        </article>)}
+        {plan.rotations.map(r=><SuccessionCard key={r.key+"/"+r.week} plan={r} today={day} estimates={estimates}
+          practice={practice} rehearse={rehearse}/>)}
       </section>
       <section className={card}>
         <div className="flex items-center justify-between"><h2 className="font-display text-xl">Weekly gaps</h2><strong>{plan.gaps.length}</strong></div>
@@ -102,7 +96,8 @@ export default function FarmPlan({data,practice=false}:{data:Dashboard;practice?
       </section>
     </>}
     <Suspense fallback={<p role="status">Opening {active}…</p>}>
-      {active==="Crew"&&data.work&&<Crew work={data.work} model={model} setModel={setModel} results={capacity} practice={practice}/>}
+      {active==="Crew"&&work&&<Crew work={work} model={model} setModel={setModel} results={capacity} practice={practice}
+        today={day} setWork={setWork} simulate={practice||simulate}/>}
       {active==="Expansion"&&<Expansion value={scenario} setValue={setScenario} crop={chosen} setCrop={setChosen} unit={unit} setUnit={setUnit} rates={rates} result={scaled}/>}
       {active==="Ask the farm"&&<Assistant data={data} plan={plan} scale={scaled} crew={capacity} practice={practice}
         unit={crop?.unit??unit} assumption={crop?.name??"a trial yield"}/>}

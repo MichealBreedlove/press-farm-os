@@ -7,24 +7,24 @@ import {SEEDS_ENABLED} from "@/lib/constants";
 import {loadPlanning} from "@/lib/planning/server";
 import {previewOnly} from "@/lib/operations/preview";
 import {fetchAllRows} from "@/lib/fetch-all";
-import {buildWork,type Job} from "./capacity";
+import {staffWork,type StaffJob} from "./staffing";
 import type {Dashboard} from "./answers";
 import {outlook} from "./outlook";
 
 type Db=ReturnType<typeof createAdminClient>;
-async function jobs(db:Db,farmId:string,today:string){
+export async function loadCrewWork(db:Db,farmId:string,today:string){
   const [roster,tasks]=await Promise.all([
     fetchAllRows<{id:string;full_name:string|null;role:string}>((lo,hi)=>db.from("profiles")
       .select("id,full_name,role").eq("is_active",true).in("role",["admin","head_farmhand","harvester"])
       .order("id").range(lo,hi)),
-    fetchAllRows<Job>((lo,hi)=>(db as any).from("farm_tasks")
-      .select("id,status,type,due_date,source,assigned_to,assignee_ids,stage_group_id,stage_index,microgreen_crop_id,microgreen_batch_id")
+    fetchAllRows<StaffJob>((lo,hi)=>(db as any).from("farm_tasks")
+      .select("id,title,updated_at,status,type,due_date,due_time,starts_on,source,planting_id,assigned_to,assignee_ids,stage_group_id,stage_index,microgreen_crop_id,microgreen_batch_id")
       .eq("farm_id",farmId).in("status",["open","snoozed"]).order("id").range(lo,hi)),
   ]);
   if(roster.error || tasks.error) throw new Error("Incomplete crew data");
   const people=roster.data.map(p=>({id:p.id,name:p.full_name?.trim()|| (p.role==="admin"?"Farm owner":"Farm hand"),owner:p.role==="admin"}))
     .sort((a,b)=>Number(b.owner)-Number(a.owner)||a.name.localeCompare(b.name));
-  return buildWork(today,people,tasks.data);
+  return staffWork(today,people,tasks.data);
 }
 
 export async function loadDashboard(today:string):Promise<Dashboard>{
@@ -34,7 +34,7 @@ export async function loadDashboard(today:string):Promise<Dashboard>{
   const id=farm.data.id;
   const [planned,work,counts]=await Promise.all([
     loadPlanning(today,"outlook").then(p=>({confirmed:outlook(p),estimated:outlook(p,true)})).catch(()=>null),
-    jobs(db,id,today).catch(()=>null),
+    loadCrewWork(db,id,today).catch(()=>null),
     loadInventory(db,id).then(async inventory=>{
       const supplyPlan=SEEDS_ENABLED && !inventory.seedIssue
         ? await loadReorderPlan(db,id,today,inventory.seeds).catch(()=>null) : null;

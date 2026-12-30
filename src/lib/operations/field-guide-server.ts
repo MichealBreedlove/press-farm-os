@@ -14,7 +14,7 @@ export async function loadFieldGuide(db: Admin): Promise<{farmId:string; initial
   const [layout,rows]=await Promise.all([
     db.from("farm_settings").select("value").eq("farm_id",farmId).eq("key","field_layout").maybeSingle(),
     fetchAllRows<Planting>((lo,hi)=>(db as any).from("plantings")
-      .select("id,crop_name,variety,status,sow_date,transplant_date,harvest_start,harvest_end,termination_date,location_place,location_quadrant,location_rows,bed_feet,quantity,quantity_unit")
+      .select("id,item_id,crop_name,variety,status,sow_date,transplant_date,harvest_start,harvest_end,termination_date,location_place,location_quadrant,location_rows,bed_feet,quantity,quantity_unit")
       .eq("farm_id",farmId).or("status.is.null,status.not.in.(terminated,cancelled)").order("id").range(lo,hi)),
   ]);
   if (layout.error || rows.error) throw new Error("Incomplete field records");

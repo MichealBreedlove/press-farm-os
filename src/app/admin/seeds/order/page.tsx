@@ -61,6 +61,9 @@ export default async function SeedOrderPage() {
         <Link href="/admin/supplies?view=sowings" className="inline-flex min-h-11 items-center text-sm font-semibold text-farm-green-dark underline">
           {reviews.length ? "Check seed use ("+reviews.length+") and view sowings" : "View sowings by date"}
         </Link>
+        <Link href="/admin/supplies?view=orders" className="flex min-h-11 items-center text-sm font-semibold text-farm-green-dark underline">
+          Check packet quantities and order deadlines
+        </Link>
         <SeedOrderClient lines={lines} todayIso={today} rangeEnd={range.end} />
       </div>
     </main>

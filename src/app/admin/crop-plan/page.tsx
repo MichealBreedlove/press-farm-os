@@ -1,8 +1,12 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/fetch-all";
+import { previewOnly } from "@/lib/operations/preview";
+import type { Database } from "@/types/database";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatLocation, type TaskPlace } from "@/lib/tasks/location";
 import { frostFromSettings, growingFromItem, isPlantingTask, parseFieldLayout, parseGreenhouseRacks, parseGreenhouseRules, parseYieldRules, toPlantingRow } from "@/lib/planting-calendar";
+import { DEFAULT_FIELD_LAYOUT } from "@/lib/planting-calendar/layout";
 import { parseLeaveOff } from "@/lib/meeting/leave-off";
 import { loadBoxCalendar } from "@/lib/planter-beds/server";
 import { loadLeaveOff } from "@/lib/meeting/server";
@@ -42,12 +46,10 @@ export default async function PlantingCalendarPage() {
   const today = todayPacific();
 
   const [plantingsRes, itemsRes, tasksRes, locationProbe, frostRes, plantingTasks, people, notesRes, seedLots, seedLogs, harvests, leaveOff, traysRes, boxCalendar] = await Promise.all([
-    admin
-      .from("plantings")
-      .select("*")
+    fetchAllRows<Database["public"]["Tables"]["plantings"]["Row"]>((lo,hi)=>admin
+      .from("plantings").select("*")
       .order("sow_date", { ascending: false, nullsFirst: true })
-      .order("id")
-      .limit(1000),
+      .order("id").range(lo,hi)),
     admin
       .from("items")
       .select(
@@ -92,7 +94,8 @@ export default async function PlantingCalendarPage() {
     // Crops kept off paper (edited on Meeting Documents). Null = unreadable, and then the list does not print.
     loadLeaveOff().then(parseLeaveOff, () => null),
     // Microgreens grow on the same racks as the starts; the ready ones are moved to a rack of their own.
-    admin.from("microgreen_trays").select("status").in("status", ["soaking", "blackout", "light"]).limit(1000),
+    fetchAllRows<{status:string}>((lo,hi)=>admin.from("microgreen_trays").select("status")
+      .in("status", ["soaking", "blackout", "light","harvesting"]).order("id").range(lo,hi)),
     // The planter boxes, on their own tab. Null = unreadable, and the tab says so.
     loadBoxCalendar().catch((err) => {
       console.error("[crop-plan] planter boxes", err);
@@ -102,10 +105,13 @@ export default async function PlantingCalendarPage() {
 
   // Until they are moved into the light, microgreens stand on the bottom shelves.
   const underLights = traysRes.data?.filter((t) => t.status === "light").length ?? 0;
-  const microgreenTrays = traysRes.data ? { lit: underLights, dark: traysRes.data.length - underLights } : null;
+  const holding = traysRes.data.filter(t=>t.status==="harvesting").length;
+  const microgreenTrays = !traysRes.error ? { lit: underLights, dark: traysRes.data.length - underLights - holding, holding } : null;
+  if (plantingsRes.error) return <main className="mx-auto max-w-lg p-5" role="alert">Could not verify all calendar rows. Reload before checking space or editing a planting.</main>;
 
   const locationReady = !locationProbe.error;
-  const plantings = (plantingsRes.data ?? []).map(toPlantingRow);
+  const plantings = plantingsRes.data.map(toPlantingRow);
+  const fieldLayout=parseFieldLayout(frostRes.data?.find(r=>r.key==="field_layout")?.value);
 
   // What the kitchens ordered of the calendar's crops over the last eight
   // weeks, to set the expected weeks against (Crops view, "Expected by week").
@@ -177,11 +183,13 @@ export default async function PlantingCalendarPage() {
         scheduledSowings={scheduledSowings}
         todayIso={today}
         frost={frostFromSettings(frostRes.data)}
-        layout={parseFieldLayout(frostRes.data?.find((r) => r.key === "field_layout")?.value)}
+        layout={fieldLayout}
+        measuredForStarts={fieldLayout!==DEFAULT_FIELD_LAYOUT}
         yieldRules={parseYieldRules(frostRes.data?.find((r) => r.key === "yield_estimates")?.value)}
         greenhouseRules={parseGreenhouseRules(frostRes.data?.find((r) => r.key === "greenhouse_rules")?.value)}
         greenhouseRacks={parseGreenhouseRacks(frostRes.data?.find((r) => r.key === "greenhouse_racks")?.value)}
         microgreenTrays={microgreenTrays}
+        rackPractice={previewOnly()}
         locationReady={locationReady}
         boxCalendar={boxCalendar}
         leaveOff={leaveOff}

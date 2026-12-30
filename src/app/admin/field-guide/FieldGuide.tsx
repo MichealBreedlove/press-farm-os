@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import GroundJournal from "./GroundJournal";
+import type { GroundData } from "@/lib/operations/field-journal";
+import { useMemo, useRef, useState } from "react";
 import { isIsoDate, plantingLabel } from "@/lib/planting-calendar/compute";
 import { feetPerRow, feetText, type FieldLayout } from "@/lib/planting-calendar/layout";
 import { fieldRows, readMeasurements, serializeMeasurements, survey,
@@ -15,7 +17,9 @@ const numbers = (d:Measurements)=>Object.keys(d).map(Number);
 const total = (layout:FieldLayout)=>Object.values(layout.quadrants).reduce((s,q)=>s+q.rows*(q.rowFeet ?? 0),0);
 const dayLabel=(d:string)=>new Date(d+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
 
-export default function FieldGuide({ initial,practice=false }:{initial:FieldGuideData; practice?:boolean}) {
+export default function FieldGuide({ initial,practice=false,journal }:{initial:FieldGuideData; practice?:boolean;journal?:GroundData|null}) {
+  const history=useRef<HTMLDetailsElement>(null);
+  const [focus,setFocus]=useState<{id:string}>();
   const [data,setData]=useState(initial);
   const current=useMemo(()=>survey(data),[data]);
   const [draft,setDraft]=useState(current.draft);
@@ -123,6 +127,12 @@ export default function FieldGuide({ initial,practice=false }:{initial:FieldGuid
       {error && <p role="alert" className="text-red-800">{error}</p>}
     </section>
 
+    {journal===null && <p role="alert">Could not verify soil and rotation history. Reload before recording observations.</p>}
+    {journal && <details className={card} ref={history}>
+      <summary className="cursor-pointer py-2 font-display text-xl">Rotation and soil</summary>
+      <GroundJournal data={data} journal={journal} practice={practice} focus={focus}/>
+    </details>}
+
     <section className="space-y-3" aria-label="Row map">
       <h2 className="font-display text-2xl">Row map</h2>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -168,6 +178,12 @@ export default function FieldGuide({ initial,practice=false }:{initial:FieldGuid
               </button>
           {detail && <div className="mt-2 space-y-2 rounded-xl border border-farm-green/30 p-3" role="region" aria-label={detail.name+" bookings"}>
             <h4 className="font-bold">{detail.name} · {dayLabel(day)}</h4>
+            {journal && (current.saved?.quadrants[Number(detail.id.split("-")[0])]?.rows??0)>=(area.corn?1:detail.row) &&
+              <button className="min-h-11 text-left font-semibold text-farm-green-dark underline"
+              onClick={()=>{
+                setFocus({id:detail.id});
+                if (history.current) { history.current.open=true; history.current.scrollIntoView({block:"start"}); }
+              }}>Check rotation and soil</button>}
             {detail.over && <p role="alert" className="text-red-800">Recorded bookings exceed the measured row length.</p>}
             {!detail.current.length && <p>No booking recorded for this date.</p>}
             {detail.current.concat(detail.next).map(f=><div key={f.crop.id} className="border-t border-stone-200 pt-2">

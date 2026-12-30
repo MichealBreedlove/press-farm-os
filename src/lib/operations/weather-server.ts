@@ -9,7 +9,7 @@ export async function loadWeather(today: string): Promise<Outlook[]> {
     const params = new URLSearchParams({
       latitude: String(lat), longitude: String(lon), timezone: FARM_TIMEZONE, forecast_days: "4",
       temperature_unit: "fahrenheit", precipitation_unit: "inch", wind_speed_unit: "mph",
-      daily: "temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max",
+      daily: "temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max,et0_fao_evapotranspiration",
     });
     try {
       const options = { next: { revalidate: 1800 }, signal: AbortSignal.timeout(3500) };

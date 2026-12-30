@@ -171,7 +171,7 @@ export default async function GrowingHubPage() {
             <span aria-hidden>→</span>
           </Link>
           <div className="flex flex-wrap gap-2">
-            {[["field-guide","Field map"],["reconciliation","Yield & stock"],["supplies","Seeds & supplies"]].map(([route,title])=>
+            {[["field-guide","Field map"],["reconciliation","Yield & stock"],["supplies","Seeds & supplies"],["operations/irrigation","Irrigation"],["reports/weekly","Weekly report"]].map(([route,title])=>
               <Link key={route} href={"/admin/"+route} prefetch={false}
                 className="inline-flex min-h-11 items-center rounded-xl bg-farm-green-light px-3 text-sm font-semibold text-farm-green-dark">{title}</Link>)}
           </div>

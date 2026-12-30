@@ -15,7 +15,7 @@
  */
 
 import { addDaysISO } from "@/lib/utils";
-import { diffDays, hasTrayStage, packTracks, plantingLabel, plantingWhereShort } from "./compute";
+import { diffDays, hasTrayStage, isIsoDate, packTracks, plantingLabel, plantingWhereShort } from "./compute";
 import type { FieldLayout } from "./layout";
 import { isBackup, lineFactor } from "./layout";
 import type { PlantingRow, TimelineWindow } from "./types";
@@ -104,6 +104,8 @@ export interface GreenhouseRack {
 export interface TraySpaces {
   lit: number;
   dark: number;
+  /** Harvest-stage trays use only the separate holding shelves. */
+  holding?: number;
 }
 
 const whole = (n: unknown, max: number): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= max;
@@ -166,6 +168,9 @@ export interface GreenhouseBatch {
   timing: "long" | "short" | null;
   /** Grown only if the other crop for the row is not chosen. */
   backup: boolean;
+  /** Capacity-only reservations can have an unknown sow date or release date. */
+  review?: string;
+  assumeLit?: boolean;
 }
 
 const cropKey = (p: PlantingRow) => p.crop_name.trim().toLowerCase();
@@ -177,27 +182,49 @@ function plantsOf(p: PlantingRow, rule: GreenhouseRule | null, all: PlantingRow[
   return Math.ceil((feet / rowShare(p, all)) * lineFactor(p) * rule.plantsPerFoot);
 }
 
+const varietyKey = (p: PlantingRow) => (p.variety ?? "").trim().toLowerCase();
+const sowKey = (p: PlantingRow) => JSON.stringify([cropKey(p), p.sow_date]);
+const batchKey = (p: PlantingRow) => JSON.stringify([
+  sowKey(p), varietyKey(p), p.item_id, p.seed_id ?? null, p.transplant_date,
+  p.location_place === "greenhouse" && p.quantity_unit === "trays" ? "trays" : "start",
+]);
+
+function trayRecord(p: PlantingRow) {
+  return p.location_place === "greenhouse" && p.quantity_unit === "trays" &&
+    p.status !== "cancelled" && p.status !== "terminated";
+}
+
 /**
- * Every start with a tray stage, first sowing first. Trays that stand in the
- * greenhouse with no row are often on the calendar twice: once as the trays,
- * once as the row they are going to. Where a planned row has the same crop and
- * sow date, the trays are read as that row's and are shown once, with the
- * row's planting-out date.
+ * A tray record and a field planting can describe the same start. Only join
+ * them when one destination batch fits. Never let the order of field rows
+ * decide which variety gets the standing trays or when they leave.
  */
 export function greenhouseBatches(all: PlantingRow[], rules: GreenhouseRule[], layout: FieldLayout): GreenhouseBatch[] {
   const starts = all.filter((p) => p.status !== "cancelled" && p.status !== "terminated" && hasTrayStage(p));
-  const inTrays = all.filter(
-    (p) => p.location_place === "greenhouse" && p.status !== "cancelled" && p.status !== "terminated" && p.quantity_unit === "trays" && num(p.quantity),
-  );
-  const rowFor = new Map<string, PlantingRow>();
+  const inTrays = all.filter((p) => trayRecord(p) && num(p.quantity));
+  const candidates = new Map<string, Map<string, PlantingRow>>();
   for (const p of starts) {
-    const key = `${cropKey(p)}|${p.sow_date}`;
-    if (p.location_place !== "greenhouse" && p.status === "planned" && !rowFor.has(key)) rowFor.set(key, p);
+    if (p.location_place === "greenhouse" || p.status !== "planned") continue;
+    const rows = candidates.get(sowKey(p)) ?? new Map<string, PlantingRow>();
+    rows.set(batchKey(p), p);
+    candidates.set(sowKey(p), rows);
   }
   const traysFor = new Map<string, PlantingRow[]>();
   const claimed = new Set<string>();
   for (const t of inTrays) {
-    const row = rowFor.get(`${cropKey(t)}|${t.sow_date}`);
+    const rows = Array.from(candidates.get(sowKey(t))?.values() ?? []);
+    const matches = rows.filter((r) =>
+      !(t.item_id && r.item_id && t.item_id !== r.item_id) &&
+      !(t.seed_id && r.seed_id && t.seed_id !== r.seed_id) &&
+      !(varietyKey(t) && varietyKey(r) && varietyKey(t) !== varietyKey(r)));
+    // Older mixed-variety records have no item or lot IDs. Keep the batch
+    // together if one tray identifies the only row and the trays move together.
+    const only = rows.length === 1 ? rows[0] : undefined;
+    const mixed = !matches.length && only && !t.item_id && !only.item_id && !t.seed_id && !only.seed_id &&
+      hasTrayStage(t) && inTrays.some((s) => !s.item_id && !s.seed_id && sowKey(s) === sowKey(t) &&
+        s.transplant_date === t.transplant_date && varietyKey(s) === varietyKey(only));
+    const sameDate = matches.filter((r) => r.transplant_date === t.transplant_date);
+    const row = matches.length === 1 ? matches[0] : sameDate.length === 1 ? sameDate[0] : mixed ? only : undefined;
     if (!row) continue;
     claimed.add(t.id);
     traysFor.set(row.id, [...(traysFor.get(row.id) ?? []), t]);
@@ -206,7 +233,7 @@ export function greenhouseBatches(all: PlantingRow[], rules: GreenhouseRule[], l
   const groups = new Map<string, PlantingRow[]>();
   for (const p of starts) {
     if (claimed.has(p.id)) continue;
-    const key = [cropKey(p), (p.variety ?? "").trim().toLowerCase(), p.sow_date, p.transplant_date].join("|");
+    const key = batchKey(p);
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
 
@@ -251,6 +278,46 @@ export function greenhouseBatches(all: PlantingRow[], rules: GreenhouseRule[], l
     const total = batches.reduce((n, o) => n + (o.rule === b.rule && o.sow === b.sow ? (o.plants ?? 0) : 0), 0);
     return { ...b, sowCells: b.plants + Math.ceil((b.rule.extraCells * b.plants) / total - 1e-9) };
   });
+}
+
+/**
+ * Include the calendar's "Other trays" in both capacity views. An open-ended
+ * reservation lasts for the projection. It never creates a transplant date
+ * on the timeline or adds another sowing to the work list.
+ */
+export function greenhouseCapacity(all: PlantingRow[], starts: GreenhouseBatch[], today: string): GreenhouseBatch[] {
+  const covered = new Set(starts.flatMap((b) => [...b.plantingIds, ...b.trayIds]));
+  const other = all.filter((p) => trayRecord(p) && !covered.has(p.id));
+  if (!other.length) return starts;
+  let end = starts.reduce((latest, b) => b.out > latest ? b.out : latest, addDaysISO(today, 42));
+  for (const p of other) {
+    if (isIsoDate(p.sow_date) && !isIsoDate(p.transplant_date) && !isIsoDate(p.termination_date)) {
+      const horizon = addDaysISO(p.sow_date, 42);
+      if (horizon > end) end = horizon;
+    }
+    for (const date of [p.transplant_date, p.termination_date]) {
+      if (isIsoDate(date) && date > end) end = date;
+    }
+  }
+  const reservations: GreenhouseBatch[] = [];
+  for (const p of other) {
+    const sow = isIsoDate(p.sow_date) ? p.sow_date : today;
+    const release = [p.transplant_date, p.termination_date].filter(isIsoDate).sort()[0];
+    const out = release ?? end;
+    if (out <= sow) continue;
+    const issues: string[] = [];
+    if (!isIsoDate(p.sow_date)) issues.push("sow date missing, lights reserved");
+    if (!release) issues.push("no exit date, reserved through projection");
+    reservations.push({
+      key: "standing:" + p.id, plantingIds: [p.id], trayIds: [],
+      crop: p.crop_name, label: plantingLabel(p), where: ["Greenhouse"],
+      sow, out, days: diffDays(sow, out), started: true, rule: null,
+      plants: null, sowCells: null, traysNow: num(p.quantity) ? p.quantity : null,
+      pots: null, timing: null, backup: isBackup(p),
+      review: issues.join(", "), assumeLit: !isIsoDate(p.sow_date),
+    });
+  }
+  return starts.concat(reservations);
 }
 
 /** Longest crop and variety written on a start's bar, in letters; past it the variety is left to the tap. */
@@ -317,14 +384,37 @@ export interface GreenhouseWeek {
   potsOutside: number;
 }
 
-/** Tray spaces and outside pots a batch takes on one day. */
-function useOn(b: GreenhouseBatch, date: string): TraySpaces & { outside: number } {
-  if (date < b.sow || date >= b.out) return { lit: 0, dark: 0, outside: 0 };
-  if (b.pots && date >= b.pots.date) {
-    return b.pots.outside ? { lit: 0, dark: 0, outside: b.pots.count } : { lit: b.pots.count / potsPerSpace(b.pots.inch), dark: 0, outside: 0 };
+/** Daily space by physical tray. A half tray cannot be shared across
+ * different sow dates or cell sizes. Pots can share when the size matches. */
+export function greenhouseDay(batches:GreenhouseBatch[], date:string) {
+  const groups = new Map<string,{lit:boolean;count:number;size:number;labels:Set<string>}>();
+  const unknown:string[]=[];
+  let outside=0;
+  for (const b of batches) {
+    if (date < b.sow || date >= b.out) continue;
+    const pots=b.pots && date>=b.pots.date ? b.pots : null;
+    if (pots?.outside) { outside+=pots.count; continue; }
+    const count=pots ? pots.count : b.traysNow ?? b.sowCells;
+    const size=pots ? potsPerSpace(pots.inch) : b.traysNow ? 1 : b.rule?.cells;
+    if (!count || !size || !Number.isSafeInteger(count) || !Number.isSafeInteger(size)) {
+      unknown.push(b.review ? b.label + " (" + b.review + ", check tray count)" : b.label);
+      continue;
+    }
+    if (b.review) unknown.push(b.label + " (" + b.review + ")");
+    const lit=!!b.assumeLit || !!pots || date>=addDaysISO(b.sow,SPROUT_DAYS);
+    const key=pots ? "pots:"+pots.inch : b.sow+"|"+size;
+    const group=groups.get(key)??{lit,count:0,size,labels:new Set<string>()};
+    group.count+=count;
+    group.labels.add(b.label);
+    groups.set(key,group);
   }
-  const trays = b.traysNow ?? (b.rule && b.sowCells ? b.sowCells / b.rule.cells : 0);
-  return date < addDaysISO(b.sow, SPROUT_DAYS) ? { lit: 0, dark: trays, outside: 0 } : { lit: trays, dark: 0, outside: 0 };
+  let lit=0,dark=0;
+  const loads=Array.from(groups.values(),g=>{
+    const qty=Math.ceil(g.count/g.size);
+    if (g.lit) lit+=qty; else dark+=qty;
+    return {lit:g.lit, qty, label:[...g.labels].join(", ")};
+  });
+  return {lit,dark,loads,unknown,outside};
 }
 
 /**
@@ -335,7 +425,6 @@ function useOn(b: GreenhouseBatch, date: string): TraySpaces & { outside: number
  * week; `over` is then how many fewer of them would make the week fit.
  */
 export function greenhouseWeeks(batches: GreenhouseBatch[], from: string, room: TraySpaces, others: TraySpaces = { lit: 0, dark: 0 }): GreenhouseWeek[] {
-  const up = (n: number) => Math.max(0, Math.ceil(n - 1e-9));
   const last = batches.reduce((d, b) => (b.out > d ? b.out : d), from);
   const weekday = (new Date(`${from}T12:00:00Z`).getUTCDay() + 6) % 7;
   const weeks: GreenhouseWeek[] = [];
@@ -343,12 +432,10 @@ export function greenhouseWeeks(batches: GreenhouseBatch[], from: string, room: 
     let best = { lit: 0, dark: 0, need: -1 };
     let potsOutside = 0;
     for (let d = 0; d < 7; d++) {
-      const day = batches.map((b) => useOn(b, addDaysISO(start, d)));
-      const lit = up(day.reduce((n, u) => n + u.lit, 0));
-      const dark = up(day.reduce((n, u) => n + u.dark, 0));
+      const { lit, dark, outside } = greenhouseDay(batches,addDaysISO(start,d));
       const need = lit + others.lit + Math.max(0, dark + others.dark - room.dark);
       if (need > best.need || (need === best.need && lit + dark > best.lit + best.dark)) best = { lit, dark, need };
-      potsOutside = Math.max(potsOutside, day.reduce((n, u) => n + u.outside, 0));
+      potsOutside = Math.max(potsOutside, outside);
     }
     weeks.push({ start, lit: best.lit, dark: best.dark, over: Math.max(0, best.need - room.lit), potsOutside });
   }
