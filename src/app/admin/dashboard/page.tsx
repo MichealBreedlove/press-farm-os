@@ -1,4 +1,7 @@
 import Image from "next/image";
+import { Suspense } from "react";
+import { requireAdmin } from "@/lib/api-auth";
+import MorningLoader from "./MorningLoader";
 import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import Link from "next/link";
 import { activeDelay, slotTimeLabel, weeklyUpdateSendSlots } from "@/lib/weekly-update-schedule";
@@ -42,8 +45,8 @@ function pickKpiFlowers(): [string, string, string, string] {
 
 export default async function AdminDashboardPage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const admin = createAdminClient();
   const today = todayPacific();
@@ -232,6 +235,13 @@ export default async function AdminDashboardPage() {
 
       <div className="px-4 py-6 space-y-8 max-w-3xl mx-auto">
 
+        <Suspense key={today} fallback={<div><p role="status" className="mb-2 text-sm text-farm-muted">Checking weather, kitchen needs and field space…</p>
+          {!!needsYou.length && <NeedsYou lines={needsYou} />}</div>}>
+          <MorningLoader db={admin} input={{today, lines:needsYou, due:work?.due??null, upcoming:work?.upcoming??[],
+            days:deliveryDays, unchecked:harvestDays?.find(d=>d.date===today)?.unchecked??null,
+            incomplete:readySoonLines===null || receiptMonth===null || harvestDays===null || chefReplies==null || sowingsToConfirm==null}}/>
+        </Suspense>
+
         {/* AT A GLANCE — KPI tiles */}
         <section>
           <div className="flex items-center justify-between mb-3">
@@ -277,13 +287,7 @@ export default async function AdminDashboardPage() {
 
         {orderCountError && <p role="alert" className="text-sm text-amber-800">Some order counts could not load. <Link className="underline" href="/admin/orders?view=pending">Check pending orders.</Link></p>}
         {(orderCountError || readySoonLines === null || receiptMonth === null || harvestDays === null) && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Some reminder data could not load. Refresh before relying on this list.</p>}
-        <Link href="/admin/briefing" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
-          <span><strong className="block text-farm-green-dark">Daily briefing</strong>
-            <span className="text-sm text-stone-600">Shortages, handoffs, crew and planting deadlines</span></span>
-          <span aria-hidden>→</span>
-        </Link>
         <WorkspaceGuide kind="manager" />
-        <NeedsYou lines={needsYou} />
 
         {/* Off-schedule orders banner — flagged when a chef ordered for
             a date outside the standard Thu/Sat/Mon schedule. Drops off

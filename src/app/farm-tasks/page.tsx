@@ -1,3 +1,4 @@
+import { previewOnly } from "@/lib/operations/preview";
 import { CrewToday } from "@/components/shared/CrewToday";
 import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
 import { redirect } from "next/navigation";
@@ -44,6 +45,7 @@ export default async function FarmTasksPage({
 
   const admin = createAdminClient();
   const today = todayPacific();
+  const preview = previewOnly();
   const full = await loadTaskBoard(admin, today, {
     upcomingDays: 14,
     doneDays: 7,
@@ -75,9 +77,14 @@ export default async function FarmTasksPage({
         flower="green-leaf"
       />
       <div className="px-4 py-6 max-w-3xl mx-auto space-y-8">
-        <CrewToday rows={[...full.todo,...full.upcoming]} today={today} me={user.id} lang="both" />
+        <CrewToday browse rows={[...full.todo,...full.upcoming]} today={today} me={user.id} lang="both" />
         <WorkspaceGuide kind="head" bilingual />
-        <AddMyTask today={today} />
+        {preview ? <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-950">Tasks are read-only in preview.
+          <span lang="es" className="block">Vista previa de tareas de solo lectura.</span></p> :
+          <details className="rounded-xl border border-farm-green/25 bg-white">
+            <summary className="min-h-12 cursor-pointer px-4 py-3 font-semibold text-farm-green">Add a task for myself <span lang="es">/ Agregar una tarea para mí</span></summary>
+            <AddMyTask today={today} />
+          </details>}
         <nav aria-label="Whose tasks" className="grid grid-cols-2 gap-2">
           {[
             { href: "/farm-tasks", label: "Everyone's", es: "De todos", active: !mineOnly, count: full.todo.length },
@@ -106,7 +113,7 @@ export default async function FarmTasksPage({
             </Link>
           ))}
         </nav>
-        <TaskBoardView board={board} today={today} bilingual whoHasWhat={!mineOnly} canComplete />
+        <TaskBoardView board={board} today={today} bilingual whoHasWhat={!mineOnly} canComplete crew={{actor:user.id,preview}} />
         <div>
           <p className="section-eyebrow text-farm-muted mb-2">Account</p>
           <SignOutButton />
