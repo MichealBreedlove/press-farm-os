@@ -1,5 +1,6 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { ADMIN_EMAIL } from "@/lib/constants";
+import { reportRows } from "@/lib/reports/complete";
 import { RECEIPTS_RECIPIENT_KEY, goesInReceiptEmail, isReceiptPath, monthBounds, receiptsSentKey, type ReceiptExpense } from "@/lib/receipts";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -20,15 +21,15 @@ export interface ReceiptMonth {
 export async function loadReceiptMonth(admin: AdminClient, month: string): Promise<ReceiptMonth> {
   const { start, end } = monthBounds(month);
   const [expensesRes, settingsRes] = await Promise.all([
-    admin
-      .from("farm_expenses")
+    reportRows((lo, hi) => admin.from("farm_expenses")
       .select("id, date, vendor, category, description, amount, receipt_path, receipt_name, receipt_type, receipt_send, receipt_in_person")
       .gte("date", start)
       .lte("date", end)
       .order("date", { ascending: true })
-      .order("created_at", { ascending: true }),
+      .order("created_at", { ascending: true }).order("id").range(lo, hi)),
     admin.from("farm_settings").select("key, value").in("key", [RECEIPTS_RECIPIENT_KEY, receiptsSentKey(month), "email_admin"]),
   ]);
+  if (settingsRes.error || !settingsRes.data) throw new Error("Could not verify prior receipt mail.");
   const setting = (key: string) => settingsRes.data?.find((r) => r.key === key)?.value?.trim() || null;
   let sent: ReceiptMonth["sent"] = null;
   try {
@@ -38,7 +39,7 @@ export async function loadReceiptMonth(admin: AdminClient, month: string): Promi
       sent = { sentAt: parsed.sentAt, to: String(parsed.to ?? ""), count: Number(parsed.count) || 0, total: Number(parsed.total) || 0 };
     }
   } catch {
-    sent = null;
+    throw new Error("Could not verify the previous receipt email.");
   }
   return {
     month,

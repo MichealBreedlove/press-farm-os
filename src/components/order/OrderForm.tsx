@@ -40,6 +40,7 @@ interface OrderFormProps extends DraftScope {
    *  unavailable). Saving an edit REPLACES the order's items, so these are
    *  named in the banner before the chef silently loses them. */
   editingDropped?: string[];
+  editingConflicts?: string[];
   /** Non-edit mode: the chef-editable order that already exists for this
    *  restaurant + date. A plain submit MERGES into it (the route sums
    *  matching lines), so the form says so and offers the edit path. */
@@ -128,6 +129,7 @@ function OrderEditor({
   editingOrderId,
   editingOrderRevision,
   editingDropped = [],
+  editingConflicts = [],
   existingOrder = null,
   reorderNotice,
   lastOrderItemIds = [],
@@ -363,6 +365,15 @@ function OrderEditor({
     setStorageError(false);
     router.push("/order/review");
   }
+
+  if (editingOrderId && editingConflicts.length) return (
+    <div role="alert" className="m-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950 space-y-3">
+      <p>The saved order contains separate selections for {editingConflicts.join(", ")}.
+        Editing here would combine them. Contact the farm to change those lines or add items separately.</p>
+      <Link className="block underline" href={`/history/${editingOrderId}`}>View saved order</Link>
+      <Link className="block underline" href={`/order?date=${deliveryDate}`}>Add items to this delivery</Link>
+    </div>
+  );
 
   return (
     <div className="flex flex-col min-h-screen bg-farm-cream">

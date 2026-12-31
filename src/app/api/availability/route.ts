@@ -130,41 +130,14 @@ export async function POST(request: Request) {
       }));
   const upsertRows = rowsFor(delivery_date).map((r) => ({ ...r, published_at: now }));
 
-  const { error: upsertError } = await adminClient
-    .from("availability_items")
-    .upsert(upsertRows, {
-      onConflict: "item_id,restaurant_id,delivery_date",
-      ignoreDuplicates: false,
-    });
-
-  if (upsertError) {
-    console.error("Upsert availability error:", upsertError);
-    return NextResponse.json(
-      { error: "Failed to save availability" },
-      { status: 500 }
-    );
-  }
-
-  // Carry this save forward. Later dates that only hold carried-over rows
-  // are snapshots written ahead of time (a chef opening the order form for a
-  // future date materializes it; Copy last cycle copies it), and without
-  // this they freeze whatever was available back then — the admin publishes
-  // 13 items, but next Thursday still shows the old 24 (2026-10-05). They
-  // get the whole list; published_at is left untouched so they stay
-  // "carried" and keep following the next publish.
-  //
-  // Later dates the admin published themselves (and everything after them)
-  // get only the items this save changed: the bouquet marked unavailable
-  // today stays unavailable on every later date, but the rest of a later
-  // publish is kept (2026-10-08). Best-effort: the publish itself already
-  // landed.
-  const carriedForward: string[] = [];
+  // Decide the entire write before changing the source menu. A single PostgREST
+  // upsert is transactional, so a failed later date leaves the diff retryable.
   const issues: string[] = [];
   const { data: laterRows, error: laterError } = await fetchAllRows(
     (from, to) =>
       adminClient
         .from("availability_items")
-        .select("delivery_date, published_at")
+        .select("item_id, delivery_date, published_at")
         .eq("restaurant_id", restaurant_id)
         .gt("delivery_date", delivery_date)
         .order("id", { ascending: true })
@@ -172,30 +145,25 @@ export async function POST(request: Request) {
   );
   if (laterError) {
     console.error("Carry-forward read error:", laterError);
-    issues.push("later menus could not be verified; review later dates");
-  } else {
-    const plan = planCarryForward(laterRows as any[], delivery_date, todayPacific());
-    const changedSet = new Set(changedItemIds ?? []);
-    const targets: Array<{ date: string; rows: ReturnType<typeof rowsFor> }> = [
-      ...plan.carried.map((date) => ({ date, rows: rowsFor(date) })),
-      ...(changedSet.size > 0
-        ? plan.published.map((date) => ({ date, rows: rowsFor(date, changedSet) }))
-        : []),
-    ];
-    for (const { date, rows } of targets) {
-      const { error: cfError } = await adminClient
-        .from("availability_items")
-        .upsert(rows, {
-          onConflict: "item_id,restaurant_id,delivery_date",
-          ignoreDuplicates: false,
-        });
-      if (cfError) {
-        console.error(`Carry-forward to ${date} error:`, cfError);
-        issues.push(`carry-forward failed for ${date}`);
-        continue;
-      }
-      carriedForward.push(date);
-    }
+    return NextResponse.json({ success: false, partial: false, error: "Later menus could not be verified. No changes saved." }, { status: 503 });
+  }
+
+  const plan = planCarryForward(laterRows, delivery_date, todayPacific());
+  const changedSet = new Set(changedItemIds);
+  const carriedForward = [...plan.carried, ...(changedSet.size ? plan.published : [])];
+  const stamps = new Map(laterRows.map(row => [row.delivery_date + ":" + row.item_id, row.published_at]));
+  const later = carriedForward.flatMap(date =>
+    rowsFor(date, plan.published.includes(date) ? changedSet : undefined)
+      .map(row => ({ ...row, published_at: stamps.get(date + ":" + row.item_id) ?? null }))
+  );
+  const { error: upsertError } = await adminClient.from("availability_items")
+    .upsert([...upsertRows, ...later], {
+      onConflict: "item_id,restaurant_id,delivery_date",
+      ignoreDuplicates: false,
+    });
+  if (upsertError) {
+    console.error("Availability publication failed:", upsertError);
+    return NextResponse.json({ success: false, partial: false, error: "The menus could not be published together. Check the menu and retry." }, { status: 503 });
   }
 
   // Keep the item-level menu flags in step with per-restaurant availability.

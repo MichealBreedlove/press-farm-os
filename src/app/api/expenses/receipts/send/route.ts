@@ -1,3 +1,4 @@
+import { sendClaimed } from "@/lib/mail-claim";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { FROM_ADDRESSES } from "@/lib/constants";
@@ -29,24 +30,19 @@ export async function POST(request: Request) {
   const auth = await requireAdmin(supabase);
   if (!auth.ok) return auth.response;
 
-  const body = (await request.json().catch(() => null)) as { month?: unknown; test?: unknown; again?: unknown; recipient?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { month?: unknown; test?: unknown; again?: unknown; previousSentAt?: unknown; recipient?: unknown } | null;
   if (!isMonth(body?.month)) return NextResponse.json({ error: "Pick a month." }, { status: 400 });
   const test = body?.test === true;
   const admin = createAdminClient();
 
-  if (typeof body?.recipient === "string" && body.recipient.trim()) {
-    const address = body.recipient.trim().toLowerCase();
-    if (!EMAIL_RE.test(address) || address.length > 200) return NextResponse.json({ error: "That email address does not look right." }, { status: 400 });
-    const { data: farm } = await admin.from("farms").select("id").limit(1).single();
-    if (!farm) return NextResponse.json({ error: "Farm not found" }, { status: 500 });
-    const { error } = await admin.from("farm_settings").upsert({ farm_id: farm.id, key: RECEIPTS_RECIPIENT_KEY, value: address }, { onConflict: "farm_id,key" });
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
   const month = await loadReceiptMonth(admin, body.month);
-  if (!test && !month.recipient) return NextResponse.json({ error: "Enter who the receipts go to first." }, { status: 400 });
-  if (!test && month.sent && body?.again !== true) {
-    return NextResponse.json({ error: "This month was already sent.", alreadySent: month.sent }, { status: 409 });
+  const address = !test && typeof body?.recipient === "string" ? body.recipient.trim().toLowerCase() : "";
+  const recipient = address || month.recipient;
+  if (!test && (!recipient || !EMAIL_RE.test(recipient) || recipient.length > 200)) {
+    return NextResponse.json({ error: "Enter a valid purchasing email." }, { status: 400 });
+  }
+  if (!test && month.sent && (body?.again !== true || body.previousSentAt !== month.sent.sentAt)) {
+    return NextResponse.json({ error: "This month was already sent. Refresh before sending again.", alreadySent: month.sent }, { status: 409 });
   }
   const rows = receiptsToSend(month);
   if (rows.length === 0) return NextResponse.json({ error: "No ticked receipts in this month." }, { status: 400 });
@@ -64,12 +60,13 @@ export async function POST(request: Request) {
 
   const total = rows.reduce((n, r) => n + r.amount, 0);
   const batches = batchBySize(files, RECEIPT_EMAIL_BYTES);
-  const to = test ? month.adminEmail : (month.recipient as string);
+  const to = test ? month.adminEmail : (recipient as string);
+  const sentAt = new Date().toISOString();
   let sentEmails = 0;
   for (const [i, batch] of batches.entries()) {
     const mail = receiptsEmail({ month: month.month, rows: batch.map((f) => f.row), monthCount: rows.length, part: i + 1, parts: batches.length, test });
     try {
-      const res = await safeResendSend({
+      const send = (key?: string) => safeResendSend({
         from: FROM_ADDRESSES.receipts,
         to,
         ...(test ? {} : { cc: month.adminEmail }),
@@ -78,8 +75,14 @@ export async function POST(request: Request) {
         html: mail.html,
         text: mail.text,
         attachments: batch.map((f) => ({ filename: f.filename, content: f.content })),
-      });
-      if (res.error) throw new Error(res.error.message);
+      }, key ? { idempotencyKey: key } : undefined);
+      if (test) {
+        const res = await send();
+        if (res.error || !res.data?.id) throw new Error("Test email not confirmed.");
+      } else {
+        await sendClaimed(admin, `receipts-${month.month}-${month.sent?.sentAt ?? "initial"}-${i}`,
+          [to, month.adminEmail], send);
+      }
       sentEmails += 1;
     } catch (err) {
       console.error("[RECEIPTS] send failed", err);
@@ -88,7 +91,7 @@ export async function POST(request: Request) {
           error:
             sentEmails > 0
               ? `Email ${i + 1} of ${batches.length} failed after ${sentEmails} went out. The month is NOT marked as sent — check with ${to} before sending again.`
-              : "The email could not be sent. Nothing went out.",
+              : "Could not confirm the email. Check mail history before retrying.",
         },
         { status: 502 },
       );
@@ -97,14 +100,15 @@ export async function POST(request: Request) {
 
   if (!test) {
     const { data: farm } = await admin.from("farms").select("id").limit(1).single();
-    if (farm) {
-      await admin
-        .from("farm_settings")
-        .upsert(
-          { farm_id: farm.id, key: receiptsSentKey(month.month), value: JSON.stringify({ sentAt: new Date().toISOString(), to, count: rows.length, total: Math.round(total * 100) / 100, by: auth.user.id }) },
-          { onConflict: "farm_id,key" },
-        );
-    }
+    const summary = { sentAt, to, count: rows.length, total: Math.round(total * 100) / 100 };
+    const saved = farm && await admin.from("farm_settings").upsert([
+      { farm_id: farm.id, key: receiptsSentKey(month.month), value: JSON.stringify(summary) },
+      { farm_id: farm.id, key: RECEIPTS_RECIPIENT_KEY, value: to },
+    ], { onConflict: "farm_id,key" });
+    if (!saved || saved.error) return NextResponse.json({
+      error: "Purchasing mail was accepted. Its status did not save. Retry the same batch to restore its receipt.",
+      accepted: true,
+    }, { status: 503 });
   }
-  return NextResponse.json({ ok: true, test, to, emails: sentEmails, count: rows.length, total: Math.round(total * 100) / 100 });
+  return NextResponse.json({ ok: true, test, to, sentAt, emails: sentEmails, count: rows.length, total: Math.round(total * 100) / 100 });
 }

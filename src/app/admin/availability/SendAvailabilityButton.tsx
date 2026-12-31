@@ -6,6 +6,8 @@ import { Send } from "lucide-react";
 export function SendAvailabilityButton({ date, itemCount }: { date: string; itemCount: number }) {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [retryIds, setRetryIds] = useState<string[]>();
+  const [skipped, setSkipped] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSend() {
@@ -15,12 +17,14 @@ export function SendAvailabilityButton({ date, itemCount }: { date: string; item
       const res = await fetch("/api/availability/notify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ delivery_date: date }),
+        body: JSON.stringify({ delivery_date: date, retryIds }),
       });
-      if (res.ok) {
+      const data = await res.json();
+      setSkipped(data.skipped ?? 0);
+      if (res.ok && data.success) {
         setSent(true);
       } else {
-        const data = await res.json();
+        if (data.failedIds?.length) setRetryIds(data.failedIds);
         setError(data.error ?? "Failed to send");
       }
     } catch {
@@ -32,7 +36,7 @@ export function SendAvailabilityButton({ date, itemCount }: { date: string; item
   if (sent) {
     return (
       <span className="text-xs text-white/70 flex items-center gap-1">
-        <Send className="w-3.5 h-3.5" /> Sent to chefs
+        <Send className="w-3.5 h-3.5" /> Sent to chefs{skipped ? ` · ${skipped} skipped` : ""}
       </span>
     );
   }
@@ -45,7 +49,7 @@ export function SendAvailabilityButton({ date, itemCount }: { date: string; item
         className="w-full flex items-center justify-center gap-1.5 bg-farm-green text-white text-sm font-medium rounded-xl px-4 py-3 min-h-[44px] hover:bg-farm-green-dark transition-colors disabled:opacity-50"
       >
         <Send className="w-3.5 h-3.5" />
-        {sending ? "Sending..." : "Email Chefs"}
+        {sending ? "Sending..." : retryIds ? "Retry failed emails" : "Email Chefs"}
       </button>
       {error && <p className="text-xs text-red-300 mt-1">{error}</p>}
     </div>

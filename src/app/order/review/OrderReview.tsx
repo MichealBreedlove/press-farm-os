@@ -29,6 +29,7 @@ function ReviewSnapshot({ actorId }: { actorId: string }) {
   const [orderData] = useState(() => parseDraft(raw, actorId));
   const sending = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [savedOrderId, setSavedOrderId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!orderData || !raw) {
@@ -107,6 +108,7 @@ function ReviewSnapshot({ actorId }: { actorId: string }) {
       const json = await res.json();
 
       if (!res.ok || json?.error) {
+        setSavedOrderId(typeof json?.savedOrderId === "string" ? json.savedOrderId : null);
         setError(typeof json?.error === "string" ? json.error : "Could not confirm submission. Retry this review.");
         sending.current = false;
         setIsSubmitting(false);
@@ -231,6 +233,8 @@ function ReviewSnapshot({ actorId }: { actorId: string }) {
         {error && (
           <div role="alert" className="bg-red-50 border border-red-200 rounded-xl px-4 py-3">
             <p className="text-sm text-red-700">{error}</p>
+            {savedOrderId && <button type="button" className="underline py-2"
+              onClick={() => router.push(`/history/${encodeURIComponent(savedOrderId)}`)}>View saved order</button>}
           </div>
         )}
       </div>

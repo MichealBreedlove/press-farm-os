@@ -236,6 +236,7 @@ export default async function OrderPage({
     quantities: initialQuantities, itemColors: initialColors, itemVarieties: initialVarieties,
     itemNotes: initialItemNotes, eventChecked: initialEventChecked, splitOpen: initialSplitOpen,
     missing: editingDropped,
+    conflicts: editingConflicts,
   } = placeChefLines(isEditing ? editLines : [], availabilityItems);
 
   // ── Reorder: prefill from a past order, mapped onto THIS date's rows ──
@@ -399,6 +400,7 @@ export default async function OrderPage({
         editingOrderId={isEditing ? editOrderId : undefined}
         editingOrderRevision={isEditing ? editingOrderRevision : null}
         editingDropped={isEditing ? editingDropped : undefined}
+        editingConflicts={isEditing ? editingConflicts : undefined}
         existingOrder={isEditing ? null : existingOrder}
         reorderNotice={
           reorderPrefill && reorderFromDate
