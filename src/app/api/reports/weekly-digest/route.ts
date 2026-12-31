@@ -7,7 +7,7 @@ import { ADMIN_EMAIL } from "@/lib/constants";
 import { getAnthropicClient, HAIKU_MODEL } from "@/lib/anthropic/client";
 import WeeklyDigest from "@/emails/weekly-digest";
 import { formatCurrency } from "@/lib/utils";
-import { readFarmSettings, upsertFarmSetting } from "@/lib/weekly-update";
+import { upsertFarmSetting } from "@/lib/weekly-update";
 import { requireCronSecret } from "@/lib/api-auth";
 
 // Three table reads + an Anthropic call + one Resend call per recipient.
@@ -60,8 +60,9 @@ async function sendDigest({ isCron }: { isCron: boolean }) {
   // Cron never re-sends a window that already went out (double fire, retry,
   // or a manual Send Now earlier the same day). Manual sends always go.
   if (isCron) {
-    const stamp = await readFarmSettings(admin, [SENT_STAMP_KEY]);
-    if (stamp[SENT_STAMP_KEY] === end) {
+    const { data: stamp, error } = await admin.from("farm_settings").select("value").eq("key", SENT_STAMP_KEY).maybeSingle();
+    if (error) return NextResponse.json({ success: false, error: "Could not verify digest history." }, { status: 503 });
+    if (stamp?.value === end) {
       const message = `Digest through ${end} already sent — skipping scheduled send.`;
       console.log(`[DIGEST] ${message}`);
       return NextResponse.json({ success: true, skipped: true, message });

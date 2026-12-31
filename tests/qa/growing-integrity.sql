@@ -139,15 +139,15 @@ begin
   assert (select status from farm_tasks where generator_key='rec:a:2026-12-30') = 'open';
   perform reconcile_growing_tasks(farm,'recurring-item','[]','{}');
   assert (select status from farm_tasks where generator_key='rec:a:2026-12-30') = 'superseded';
-end $;
+end $$;
 
 -- Even a suppressed tray update must roll back the cut.
-create function suppress_status_change() returns trigger language plpgsql as $
+create function suppress_status_change() returns trigger language plpgsql as $$
 begin
   return null;
-end $;
+end $$;
 create trigger suppress_tray before update on microgreen_trays for each row execute function suppress_status_change();
-do $
+do $$
 declare
   tray uuid := gen_random_uuid();
   batch uuid := (select id from microgreen_batches limit 1);
@@ -160,5 +160,5 @@ begin
     assert sqlerrm = 'Could not update tray.';
   end;
   assert not exists (select from microgreen_harvests where tray_id = tray);
-end $;
+end $$;
 rollback;

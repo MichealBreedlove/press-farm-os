@@ -9,7 +9,7 @@ export class IncompleteReport extends Error {
 export async function reportRows<T = any>(query: (lo: number, hi: number) =>
   PromiseLike<{ data: T[] | null; error: unknown }>) {
   const result = await fetchAllRows<T>(async (lo, hi) => {
-    const page = await query(lo, hi);
+    const page = await Promise.resolve(query(lo, hi)).catch(() => { throw new IncompleteReport(); });
     if (!Array.isArray(page.data)) throw new IncompleteReport();
     return page;
   });

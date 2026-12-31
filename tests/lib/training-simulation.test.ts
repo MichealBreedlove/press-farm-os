@@ -50,9 +50,14 @@ describe("large four-department simulated delivery",()=>{
     const short=press.find(l=>l.dbId===DEMO_SHORT_ID)!;
     expect(short).toMatchObject({ordered:9,delivered:7,status:"short"});
     expect(receivingDifference(short)).toBe(-2);
-    const extra=bar.find(l=>l.item.name==="Mint")!;
+    const mint=bar.filter(l=>l.item.name==="Mint");
+    expect(mint).toHaveLength(2);
+    const extra=mint.find(l=>l.kind==="delivery_item")!;
     expect(receivingDifference(extra)).toBe(3);
-    expect(extra.status).toBe("ready");
+    expect(extra.status).toBe("extra");
+    expect(mint.reduce((sum,line)=>sum+receivingDifference(line),0)).toBe(3);
+    const checked=demoReceiving(state,"demo-bar",{[extra.dbId]:true}).lines;
+    expect(checked.filter(l=>l.receivedAt).map(l=>l.dbId)).toEqual([extra.dbId]);
     expect(demoReceiving(state,"demo-understudy").lines.every(l=>receivingDifference(l)===0)).toBe(true);
     expect(demoReceiving(state,"demo-events").lines).toHaveLength(30);
   });

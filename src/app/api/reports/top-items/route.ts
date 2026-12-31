@@ -26,23 +26,23 @@ export async function GET(request: Request) {
   // rows in PostgREST — it only nulls the embed, so start/end were silently
   // ignored and this endpoint returned all-time totals regardless of range.
   const result = await reportRows<any>((lo, hi) => {
-  let query = admin
-    .from("delivery_items")
-    .select(`
-      item_id, quantity, line_total, unit, size_label,
-      items ( id, name, category, unit_type ),
-      deliveries!inner ( delivery_date )
-    `);
+    let query = admin
+      .from("delivery_items")
+      .select(`
+        item_id, quantity, line_total, unit, size_label,
+        items ( id, name, category, unit_type ),
+        deliveries!inner ( delivery_date )
+      `);
 
-  if (start) query = query.gte("deliveries.delivery_date", start);
-  if (end) query = query.lte("deliveries.delivery_date", end);
+    if (start) query = query.gte("deliveries.delivery_date", start);
+    if (end) query = query.lte("deliveries.delivery_date", end);
 
-  return query.order("id").range(lo, hi);
+    return query.order("id").range(lo, hi);
   }).catch(() => null);
   if (!result) return NextResponse.json({ error: "Unable to load the complete report." }, { status: 503 });
   const { data } = result;
 
-  // Aggregate by item
+  // Aggregate quantities only within one unit and size
   const itemMap: Record<string, {
     item_id: string;
     name: string;

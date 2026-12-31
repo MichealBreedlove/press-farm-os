@@ -18,9 +18,9 @@ describe("POST /api/microgreens/trays/:id/advance", () => {
     });
     const read = sb.from("microgreen_trays");
     read.maybeSingle.mockResolvedValue({ data: { id: "t1", batch_id: "b1", status: "light" }, error: null });
-    const from = vi.fn(sb.from).mockReturnValueOnce(read);
+    const from = vi.fn((table: string) => sb.from(table)).mockReturnValueOnce(read);
     (createAdminClient as any).mockReturnValue({ ...sb, from });
-    (createClient as any).mockResolvedValue(sb);
+    (createClient as any).mockResolvedValue(makeSupabaseMock({profiles: [{ id: "test-admin", role: "admin" }]}));
     const res = await POST(new Request("http://test/x", { method: "POST" }), { params: Promise.resolve({ id: "t1" }) });
     expect(res.status).toBe(409);
     expect(sb._data.microgreen_trays[0].status).toBe("terminated");
