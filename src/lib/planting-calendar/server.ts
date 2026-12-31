@@ -403,7 +403,14 @@ export async function loadPickSources(admin: AdminClient, itemIds: string[], dat
  *
  * Never throws — a pick that saved must not fail because of the record.
  */
-export async function recordPicks(admin: AdminClient, lineIds: string[], picked: boolean, actorId: string | null): Promise<void> {
+export async function recordPicks(
+  admin: AdminClient,
+  lineIds: string[],
+  picked: boolean,
+  actorId: string | null,
+  // A validated Pacific day from the field queue, or each order's day for delayed fulfillment.
+  occurredOn?: string,
+): Promise<void> {
   const ids = Array.from(new Set(lineIds.filter(Boolean)));
   if (ids.length === 0) return;
   try {
@@ -456,14 +463,17 @@ export async function recordPicks(admin: AdminClient, lineIds: string[], picked:
       const itemId = line.availability_items?.item_id;
       const quantity = Number(line.is_shorted ? line.quantity_fulfilled : line.quantity_requested) || 0;
       if (!itemId || quantity <= 0) continue;
-      const planting = pickPlanting(plantings, itemId, today) ?? (line.orders?.delivery_date ? pickPlanting(plantings, itemId, line.orders.delivery_date) : null);
+      const day = occurredOn === "delivery" ? line.orders?.delivery_date : occurredOn ?? today;
+      if (!day) continue;
+      const planting = pickPlanting(plantings, itemId, day)
+        ?? (!occurredOn && line.orders?.delivery_date ? pickPlanting(plantings, itemId, line.orders.delivery_date) : null);
       const farmId = planting ? farmOf.get(planting.id) : null;
       if (!planting || !farmId) continue;
       const unit =
         (line.unit_type ?? "").trim().toLowerCase() ||
         (line.availability_items?.items?.unit_type ?? "").split(",").map((u) => u.trim().toLowerCase()).filter(Boolean)[0] ||
         "ea";
-      inserts.push({ farm_id: farmId, planting_id: planting.id, harvested_on: today, quantity, unit, source: "pick", order_item_id: line.id, created_by: actorId });
+      inserts.push({ farm_id: farmId, planting_id: planting.id, harvested_on: day, quantity, unit, source: "pick", order_item_id: line.id, created_by: actorId });
     }
     if (inserts.length === 0) return;
     const { error } = await admin.from("planting_harvests").insert(inserts);
@@ -707,7 +717,7 @@ export async function afterTaskCompleted(admin: AdminClient, farmId: string, tas
     const { data: made, error } = await admin
       .from("plantings")
       .insert({ ...values, farm_id: farmId } as PlantingInsert)
-      .select("id")
+      .select("id, updated_at")
       .single();
     if (error || !made) {
       console.error("[PLANTING] recurring sow → planting failed", error);
@@ -715,7 +725,7 @@ export async function afterTaskCompleted(admin: AdminClient, farmId: string, tas
     }
     await admin
       .from("farm_tasks")
-      .update({ planting_id: made.id, planting_step: "sow", source_ref: { ...asRecord(task.source_ref), made_planting: true } as Json })
+      .update({ planting_id: made.id, planting_step: "sow", source_ref: { ...asRecord(task.source_ref), made_planting: true, made_version: made.updated_at ?? null } as Json })
       .eq("id", task.id);
     // A tray start has more steps ahead of it; a direct sowing has none and this adds nothing.
     await syncPlantingTasks(admin, farmId, [made.id], actorId);
@@ -745,15 +755,27 @@ export async function afterTaskReopened(admin: AdminClient, farmId: string, task
 
     if (task.source === "recurring-item") {
       if (ref.made_planting === true && isLatestStep(planting, "sow")) {
-        await retirePlantingTasks(admin, planting.id, "sowing undone");
-        await admin.from("plantings").delete().eq("id", planting.id);
-        const { made_planting: _made, before: _before, ...rest } = ref;
+        // Only the original, untouched sowing belongs to this undo. The
+        // database guards both the dependent rows and task retirement.
+        if (row.updated_at && ref.made_version !== row.updated_at) return;
+        const [harvests, uses] = await Promise.all([
+          admin.from("planting_harvests").select("id").eq("planting_id", planting.id).limit(1),
+          admin.from("seed_sowings").select("id").eq("planting_id", planting.id).limit(1),
+        ]);
+        if (harvests.error || uses.error || harvests.data?.length !== 0 || uses.data?.length !== 0) return;
+        let deletion = admin.from("plantings").delete().eq("farm_id", farmId).eq("id", planting.id).eq("status", "planted");
+        if (row.updated_at) deletion = deletion.eq("updated_at", row.updated_at);
+        const removed = await deletion.select("id").maybeSingle();
+        if (removed.error || !removed.data) return;
+        const { made_planting: _made, made_version: _version, before: _before, ...rest } = ref;
         await admin.from("farm_tasks").update({ planting_id: null, planting_step: null, source_ref: rest as Json }).eq("id", task.id);
         return;
       }
       if (ref.made_planting !== true && isLatestStep(planting, "sow")) {
-        // It was tied to a planting already on the calendar: put that one back and let go of it.
-        await patchPlanting(admin, planting.id, readSnapshot(ref) ?? { status: statusBeforeStep(planting, "sow") }, planting.status);
+        // An already planted match was only linked. It has no prior
+        // state to restore, and its existing seed use belongs to it.
+        const before = readSnapshot(ref);
+        if (before && !await patchPlanting(admin, planting.id, before, planting.status)) return;
         const { before: _before, ...rest } = ref;
         await admin.from("farm_tasks").update({ planting_id: null, planting_step: null, source_ref: rest as Json }).eq("id", task.id);
         await syncPlantingTasks(admin, farmId, [planting.id], null);

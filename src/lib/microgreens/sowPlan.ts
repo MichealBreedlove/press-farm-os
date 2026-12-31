@@ -6,6 +6,7 @@ import type {
 } from "./types";
 import { isReadyToAdvance, isReadyToHarvest, nextStatus } from "./stages";
 import { PLAN_HORIZON_DAYS } from "./constants";
+import { todayPacific } from "@/lib/utils";
 
 export type SowPlanInput = {
   crops: MicrogreenCrop[];
@@ -138,7 +139,7 @@ function isOverdueAdvance(
   }
   if (tray.status === "blackout") {
     const blackoutStart = tray.blackout_start ?? tray.sow_date;
-    const todayIso = isoDateUtc(now);
+    const todayIso = todayPacific(now);
     return daysBetween(blackoutStart, todayIso) > crop.blackout_days;
   }
   return false;
@@ -146,7 +147,7 @@ function isOverdueAdvance(
 
 export function computeSowPlan(input: SowPlanInput): SowPlan {
   const { crops, demand, batches, trays, deliveryDates, now } = input;
-  const todayIso = isoDateUtc(now);
+  const todayIso = todayPacific(now);
 
   const sow_today: SowTask[] = [];
   const overdueSow: SowTask[] = [];

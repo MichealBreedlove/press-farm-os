@@ -36,18 +36,32 @@ export async function POST(_req: Request, ctx: RouteCtx) {
   const { id } = await ctx.params;
 
   const admin = createAdminClient(auth.userId);
-  // Microgreen tasks are the farm owner's alone — farm hands can't touch them.
-  if (!isTaskManager(auth.role)) {
-    const { data: existing } = await admin
-      .from("farm_tasks")
-      .select("source, microgreen_crop_id, microgreen_batch_id")
-      .eq("farm_id", auth.farmId)
-      .eq("id", id)
-      .maybeSingle();
-    if (existing && isMicrogreenTask(existing)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const existing = await admin.from("farm_tasks")
+    .select("source, microgreen_crop_id, microgreen_batch_id, source_ref, planting_id, planting_step, status")
+    .eq("farm_id", auth.farmId).eq("id", id).maybeSingle();
+  if (existing.error) return NextResponse.json({ error: "Could not verify task history." }, { status: 503 });
+  const task = existing.data;
+  if (!task) return NextResponse.json({ error: "Task not found." }, { status: 404 });
+  if (!isTaskManager(auth.role) && isMicrogreenTask(task)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (task.planting_id && task.planting_step === "sow") {
+    const ref = (task.source_ref ?? {}) as Record<string, unknown>;
+    const [planting, harvests, uses] = await Promise.all([
+      admin.from("plantings").select("id, updated_at").eq("farm_id", auth.farmId).eq("id", task.planting_id).maybeSingle(),
+      admin.from("planting_harvests").select("id").eq("planting_id", task.planting_id).limit(1),
+      admin.from("seed_sowings").select("id").eq("planting_id", task.planting_id).limit(1),
+    ]);
+    if (planting.error || harvests.error || uses.error || !planting.data || !harvests.data || !uses.data) {
+      return NextResponse.json({ error: "Could not verify the planting history. Retry before reopening." }, { status: 503 });
+    }
+    const changed = ref.made_planting === true && (uses.data.length > 0 ||
+      (planting.data.updated_at && planting.data.updated_at !== ref.made_version));
+    if (changed || harvests.data.length > 0) {
+      return NextResponse.json({ error: "This planting has later records. Review it in the calendar before undoing the sowing." }, { status: 409 });
     }
   }
+
   let query = admin
     .from("farm_tasks")
     .update({
@@ -60,7 +74,8 @@ export async function POST(_req: Request, ctx: RouteCtx) {
       snoozed_until: null,
     })
     .eq("farm_id", auth.farmId)
-    .eq("id", id);
+    .eq("id", id)
+    .eq("status", task.status);
   if (!isTaskManager(auth.role)) query = query.eq("status", "completed");
   const { data, error } = await query.select("*").maybeSingle();
 

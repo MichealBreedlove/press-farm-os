@@ -12,14 +12,15 @@ export async function sendClaimed(
   occurrence: string,
   recipients: string[],
   send: (idempotencyKey: string) => Promise<Result>,
+  manifest: string | null = null,
 ): Promise<string> {
   const claims = () => (admin as any).from("farm_mail_claims");
-  const { error } = await claims().insert({ occurrence, recipients });
+  const { error } = await claims().insert({ occurrence, recipients, manifest });
   if (error) {
     if (error.code !== "23505") throw new Error("Cannot reserve the email. No new message sent.");
-    const { data, error: lookup } = await claims().select("recipients, provider_id")
+    const { data, error: lookup } = await claims().select("recipients, provider_id, manifest")
       .eq("occurrence", occurrence).maybeSingle();
-    if (!lookup && data?.provider_id && JSON.stringify(data.recipients) === JSON.stringify(recipients)) {
+    if (!lookup && data?.provider_id && (data.manifest ?? null) === manifest && JSON.stringify(data.recipients) === JSON.stringify(recipients)) {
       return data.provider_id;
     }
     throw new Error("A send is pending or its recipients changed. Check mail history before retrying.");

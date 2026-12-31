@@ -8,45 +8,39 @@ const { createAdminClient } = await import("@/lib/supabase/admin");
 const { createClient } = await import("@/lib/supabase/server");
 const { POST } = await import("@/app/api/microgreens/harvests/route");
 
+// The transaction itself (including both harvest types and retries) runs in
+// tests/qa/growing-integrity.sql. Verify the HTTP contract here.
 describe("POST /api/microgreens/harvests", () => {
-  it("creates a harvest event and moves single-cut tray to terminated", async () => {
-    const sb = makeSupabaseMock({
-      profiles: [{ id: "test-admin", role: "admin" }],
-      microgreen_trays: [{ id: "t1", batch_id: "b1", status: "light", sow_date: "2026-05-07" }],
-      microgreen_batches: [{ id: "b1", crop_id: "c1" }],
-      microgreen_crops: [{ id: "c1", is_continuous_harvest: false }],
-      microgreen_harvests: [],
-    });
-    (createAdminClient as any).mockReturnValue(sb);
+  function setup(result: { data: unknown; error: unknown }) {
+    const sb = makeSupabaseMock({ profiles: [{ id: "test-admin", role: "admin" }] });
+    const rpc = vi.fn(() => ({ single: vi.fn().mockResolvedValue(result) }));
+    (createAdminClient as any).mockReturnValue({ ...sb, rpc });
     (createClient as any).mockResolvedValue(sb);
+    return { sb, rpc };
+  }
+  const post = (body: object) => POST(new Request("http://test/x", { method: "POST", body: JSON.stringify(body) }));
 
-    const req = new Request("http://test/x", {
-      method: "POST",
-      body: JSON.stringify({ tray_id: "t1", yield_oz: 8 }),
+  it("sends the cut and request ID to one transaction, including legacy ounces", async () => {
+    const { sb, rpc } = setup({ data: { id: "cut" }, error: null });
+    const response = await post({ tray_id: "tray", yield_oz: 8, cut_request_id: "token" });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ harvest: { id: "cut" } });
+    expect(rpc).toHaveBeenCalledWith("record_microgreen_cut", {
+      p_tray: "tray", p_quantity: 8, p_unit: "oz", p_delivery: null, p_restaurant: null, p_notes: null, p_request: "token",
     });
-    const res = await POST(req);
-    expect(res.status).toBe(201);
-    expect(sb._data.microgreen_harvests).toHaveLength(1);
-    expect(sb._data.microgreen_trays[0].status).toBe("terminated");
+    expect(sb._calls).toHaveLength(0);
   });
 
-  it("for continuous-harvest, leaves tray in 'harvesting'", async () => {
-    const sb = makeSupabaseMock({
-      profiles: [{ id: "test-admin", role: "admin" }],
-      microgreen_trays: [{ id: "t1", batch_id: "b1", status: "light", sow_date: "2026-04-20" }],
-      microgreen_batches: [{ id: "b1", crop_id: "c1" }],
-      microgreen_crops: [{ id: "c1", is_continuous_harvest: true, productive_life_days: 30 }],
-      microgreen_harvests: [],
-    });
-    (createAdminClient as any).mockReturnValue(sb);
-    (createClient as any).mockResolvedValue(sb);
+  it.each([["23514",409],["23505",409],["P0002",404],["08006",503]] as const)(
+    "never reports success for database result %s", async (code, status) => {
+      setup({ data: null, error: { code, message: "Conflicting cut" } });
+      expect((await post({ tray_id: "tray", quantity: 1, unit: "lg" })).status).toBe(status);
+    },
+  );
 
-    const req = new Request("http://test/x", {
-      method: "POST",
-      body: JSON.stringify({ tray_id: "t1", yield_oz: 3 }),
-    });
-    const res = await POST(req);
-    expect(res.status).toBe(201);
-    expect(sb._data.microgreen_trays[0].status).toBe("harvesting");
+  it("rejects zero quantities before recording the cut", async () => {
+    const { rpc } = setup({ data: null, error: null });
+    expect((await post({ tray_id: "tray", quantity: 0 })).status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

@@ -18,7 +18,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  *
  * This is the ONLY thing that sends them: there is no automatic send. It
  * runs when Micheal presses the button on the review page.
- *  - `recipient` saves who they go to (farm_settings) before sending.
+ *  - Save the purchasing address only with a confirmed live receipt.
  *  - `test: true` sends to the admin address only, with a [TEST] subject,
  *    and records nothing.
  *  - A month already sent is refused (409) unless `again: true`.
@@ -62,6 +62,8 @@ export async function POST(request: Request) {
   const batches = batchBySize(files, RECEIPT_EMAIL_BYTES);
   const to = test ? month.adminEmail : (recipient as string);
   const sentAt = new Date().toISOString();
+  // Refuse to credit an earlier batch if the selection or files changed.
+  const manifest = JSON.stringify(files.map(({ row, bytes }) => [row.id, row.receipt_path, row.amount, bytes]));
   let sentEmails = 0;
   for (const [i, batch] of batches.entries()) {
     const mail = receiptsEmail({ month: month.month, rows: batch.map((f) => f.row), monthCount: rows.length, part: i + 1, parts: batches.length, test });
@@ -81,7 +83,7 @@ export async function POST(request: Request) {
         if (res.error || !res.data?.id) throw new Error("Test email not confirmed.");
       } else {
         await sendClaimed(admin, `receipts-${month.month}-${month.sent?.sentAt ?? "initial"}-${i}`,
-          [to, month.adminEmail], send);
+          [to, month.adminEmail], send, manifest);
       }
       sentEmails += 1;
     } catch (err) {

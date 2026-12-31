@@ -4,6 +4,7 @@ create table if not exists public.farm_mail_claims (
   occurrence text primary key,
   recipients text[] not null,
   provider_id text,
+  manifest text,
   claimed_at timestamptz not null default now(),
   accepted_at timestamptz,
   check (cardinality(recipients) > 0),

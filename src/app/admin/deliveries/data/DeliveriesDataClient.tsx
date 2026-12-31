@@ -6,22 +6,17 @@ import { todayPacific } from "@/lib/utils";
 type Tab = "export" | "import";
 
 interface PreviewResult {
-  deliveries?: number;
-  lines?: number;
-  skipped: number;
-  sample?: { key: string; items: { item: string; qty: number; unit: string; price: number }[] }[];
-  format?: "legacy-delivery-tracker" | "deliveries-csv";
-  skippedRows?: { row: number; reason: string }[];
+  token: string;
+  deliveries: number;
+  lines: number;
+  sample: { key: string; count: number; status: string; action: string }[];
+  format: "legacy-delivery-tracker" | "deliveries-csv";
 }
 
 interface ImportResult {
-  importedDeliveries?: number;
-  importedLines?: number;
-  lineErrors?: number;
-  skipped: number;
-  format?: "legacy-delivery-tracker" | "deliveries-csv";
-  unknownItems?: string[];
-  unknownRestaurants?: string[];
+  importedDeliveries: number;
+  importedLines: number;
+  lineErrors: number;
 }
 
 interface Props {
@@ -90,16 +85,20 @@ export function DeliveriesDataClient({ deliveryCount, lineCount }: Props) {
   }
 
   async function runImport() {
-    if (!file) return;
+    if (!file || !preview?.token) return;
     setLoading(true);
     setError(null);
     setResult(null);
     try {
       const form = new FormData();
       form.append("file", file);
+      form.append("token", preview.token);
       const res = await fetch("/api/import/deliveries-csv?preview=false", { method: "POST", body: form });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Import failed");
+      if (!res.ok) {
+        setPreview(null);
+        throw new Error(json.error ?? "Import failed");
+      }
       setResult(json);
       setPreview(null);
     } catch (e: any) {
@@ -187,7 +186,7 @@ export function DeliveriesDataClient({ deliveryCount, lineCount }: Props) {
             <p className="text-[10px] tracking-[0.18em] uppercase text-farm-green/80 font-semibold">CSV Snapshot</p>
             <p className="font-display text-xl text-farm-dark mt-1">Download delivery history</p>
             <p className="text-sm text-farm-muted mt-1.5 leading-relaxed">
-              One row per fulfilled line item, joined with delivery date + restaurant + item name.
+              This report includes every delivery line in the range and IDs for editing open logs. Keep a separate database backup for recovery.
             </p>
           </div>
           <div className="p-5 space-y-4">
@@ -222,7 +221,7 @@ export function DeliveriesDataClient({ deliveryCount, lineCount }: Props) {
                 <p className="text-[10px] tracking-[0.18em] uppercase text-farm-muted font-semibold">Columns</p>
               </div>
               <div className="px-3 py-2.5 flex flex-wrap gap-1">
-                {["Date", "Restaurant", "Item", "Quantity", "Unit", "Unit Price", "Line Total", "Status", "Notes"].map((col) => (
+                {["Date", "Restaurant", "Item", "Quantity", "Unit", "Unit Price", "Line Total", "Status", "Notes", "Size", "Bonus", "Bonus Note", "Restaurant ID", "Item ID", "Delivery ID", "Line ID", "Line Count", "Updated At", "Source Tray ID", "Closed At"].map((col) => (
                   <span key={col} className="text-[10px] bg-farm-cream/60 text-farm-dark/80 px-2 py-0.5 rounded">{col}</span>
                 ))}
               </div>
@@ -252,14 +251,13 @@ export function DeliveriesDataClient({ deliveryCount, lineCount }: Props) {
       <div className="bg-gradient-to-br from-blue-50 to-farm-cream/30 border border-blue-100 rounded-2xl p-4">
         <p className="text-[10px] tracking-[0.18em] uppercase text-blue-700/80 font-semibold">Two formats accepted</p>
         <p className="text-sm text-farm-dark mt-1.5 leading-relaxed">
-          Drop the export CSV from the tab above to round-trip edits, <em>or</em> drop your
-          original <em>Daily Delivery Tracking Sheet</em> — we&apos;ll detect the
-          <strong> DELIVERY TRACKER</strong> tab automatically.
+          Upload a delivery CSV or the original Daily Delivery Tracking Sheet. Use full kitchen names
+          and existing crops. Review every kitchen and date in the preview before confirming.
         </p>
         <p className="text-xs text-farm-muted/80 mt-2 leading-relaxed">
-          Either way: rows are grouped by date + restaurant. If a delivery already exists for that
-          pair, its line items are wiped and re-inserted from the file. Items not in your catalog are
-          skipped with a warning — import items first via the items page.
+          To edit an open delivery, use a fresh export and keep every line, ID and version for that date.
+          Use the delivery log to add or remove lines. Exclude signed and finalized logs from edits.
+          If any row fails, the entire import stops.
         </p>
       </div>
 
@@ -279,7 +277,7 @@ export function DeliveriesDataClient({ deliveryCount, lineCount }: Props) {
             type="file"
             accept=".csv,.xlsx,.xls"
             className="sr-only"
-            onChange={(e) => { reset(); setFile(e.target.files?.[0] ?? null); }}
+            onChange={(e) => { const selected = e.target.files?.[0] ?? null; reset(); setFile(selected); }}
           />
           <div className="w-14 h-14 mx-auto rounded-2xl bg-farm-green/10 flex items-center justify-center mb-3">
             <svg className="w-7 h-7 text-farm-green" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -303,7 +301,7 @@ export function DeliveriesDataClient({ deliveryCount, lineCount }: Props) {
             <p className="text-sm font-semibold text-farm-dark truncate">{file.name}</p>
             <p className="text-xs text-farm-muted">{(file.size / 1024).toFixed(1)} KB</p>
           </div>
-          <button type="button" onClick={reset} className="min-w-[36px] min-h-[36px] flex items-center justify-center text-farm-muted hover:text-farm-dark" aria-label="Remove file">
+          <button type="button" onClick={reset} disabled={loading} className="min-w-[36px] min-h-[36px] flex items-center justify-center text-farm-muted hover:text-farm-dark" aria-label="Remove file">
             ✕
           </button>
         </div>
@@ -318,13 +316,6 @@ export function DeliveriesDataClient({ deliveryCount, lineCount }: Props) {
             className="flex-1 min-h-[48px] bg-white border border-farm-dark/15 text-farm-dark/85 rounded-xl text-sm font-semibold disabled:opacity-50 hover:border-farm-green hover:text-farm-green transition-colors"
           >
             {loading ? "Parsing…" : "Preview First"}
-          </button>
-          <button
-            onClick={runImport}
-            disabled={loading}
-            className="flex-1 min-h-[48px] bg-farm-green text-white rounded-xl text-sm font-semibold disabled:opacity-50 hover:bg-farm-dark transition-colors shadow-sm"
-          >
-            {loading ? "Importing…" : "Import Now"}
           </button>
         </div>
       )}
@@ -353,24 +344,18 @@ export function DeliveriesDataClient({ deliveryCount, lineCount }: Props) {
                 Detected legacy <strong>DELIVERY TRACKER</strong> tab
               </p>
             )}
-            {preview.skipped > 0 && (
-              <p className="text-sm text-amber-700 mt-1">
-                {preview.skipped} rows skipped
-                {preview.skippedRows && preview.skippedRows.length > 0 && ` — e.g. row ${preview.skippedRows[0].row}: ${preview.skippedRows[0].reason}`}
-              </p>
-            )}
           </div>
 
           {preview.sample && preview.sample.length > 0 && (
             <div className="bg-white rounded-2xl border border-farm-dark/5 overflow-hidden shadow-sm">
               <div className="px-4 pt-3 pb-2 border-b border-farm-dark/5 bg-farm-cream/30">
-                <p className="text-[10px] tracking-[0.18em] uppercase text-farm-muted font-semibold">Sample deliveries</p>
+                <p className="text-[10px] tracking-[0.18em] uppercase text-farm-muted font-semibold">Review changes by date and kitchen</p>
               </div>
               <div className="divide-y divide-farm-dark/5 max-h-80 overflow-y-auto">
                 {preview.sample.map((s, i) => (
                   <div key={i} className="px-4 py-2.5">
                     <p className="text-sm font-medium text-farm-dark">{s.key.replace("::", " — ")}</p>
-                    <p className="text-xs text-farm-muted">{s.items.length} items</p>
+                    <p className="text-xs text-farm-muted">{s.action} · {s.count} lines · {s.status}</p>
                   </div>
                 ))}
               </div>
@@ -378,7 +363,7 @@ export function DeliveriesDataClient({ deliveryCount, lineCount }: Props) {
           )}
 
           <div className="flex gap-3">
-            <button onClick={reset} className="flex-1 min-h-[48px] bg-white border border-farm-dark/15 text-farm-muted rounded-xl text-sm font-semibold hover:bg-farm-cream/40 transition-colors">
+            <button onClick={reset} disabled={loading} className="flex-1 min-h-[48px] bg-white border border-farm-dark/15 text-farm-muted rounded-xl text-sm font-semibold hover:bg-farm-cream/40 transition-colors">
               Cancel
             </button>
             <button
@@ -419,33 +404,6 @@ export function DeliveriesDataClient({ deliveryCount, lineCount }: Props) {
             </div>
           </div>
 
-          {result.skipped > 0 && (
-            <p className="text-xs text-farm-muted text-center">{result.skipped} rows skipped</p>
-          )}
-
-          {result.unknownItems && result.unknownItems.length > 0 && (
-            <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">
-              <p className="text-sm font-semibold text-amber-800 mb-1">
-                {result.unknownItems.length} item name{result.unknownItems.length === 1 ? "" : "s"} not in catalog
-              </p>
-              <p className="text-xs text-amber-700 leading-relaxed">
-                These rows were dropped — add them via items first, then re-import:
-              </p>
-              <ul className="text-xs text-amber-800 mt-2 space-y-0.5 ml-4 list-disc">
-                {result.unknownItems.map((n, i) => (<li key={i}>{n}</li>))}
-              </ul>
-            </div>
-          )}
-
-          {result.unknownRestaurants && result.unknownRestaurants.length > 0 && (
-            <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">
-              <p className="text-xs text-amber-800">
-                <strong>Note:</strong> {result.unknownRestaurants.length} restaurant name{result.unknownRestaurants.length === 1 ? "" : "s"} not matched
-                — fell back to the first restaurant: {result.unknownRestaurants.join(", ")}
-              </p>
-            </div>
-          )}
-
           <button onClick={reset} className="w-full min-h-[48px] bg-white border border-farm-dark/15 text-farm-dark/85 rounded-xl text-sm font-semibold hover:border-farm-green hover:text-farm-green transition-colors">
             Import Another File
           </button>
@@ -465,12 +423,11 @@ export function DeliveriesDataClient({ deliveryCount, lineCount }: Props) {
             Date, Restaurant, Item, Quantity, Unit, Unit Price, Line Total, Status, Notes
           </code>
           <ul className="space-y-1 ml-4 list-disc">
-            <li><strong>Date</strong>: ISO YYYY-MM-DD, M/D/YY, or any standard date string.</li>
-            <li><strong>Restaurant</strong>: matches by full name first, then first-word fuzzy fallback.</li>
-            <li><strong>Item</strong>: matches by name (case-insensitive). Items not in catalog are skipped.</li>
-            <li><strong>Unit</strong>: ea, sm, lg, gb, bu, qt, pt, lbs, bx, cs, kit (or full names like &ldquo;Bunch&rdquo;).</li>
-            <li><strong>Status</strong>: pending, logged, finalized (defaults to <code>finalized</code> for legacy XLSX, <code>logged</code> for CSV).</li>
-            <li><strong>Re-imports</strong>: existing delivery for that date+restaurant has its line items wiped and re-inserted from the file.</li>
+            <li>Use YYYY-MM-DD, M/D/YYYY or an Excel date.</li>
+            <li>Provide the full restaurant name and the crop name. Include IDs for duplicate names.</li>
+            <li>Choose ea, sm, lg, gb, bu, qt, pt, lbs, bx, cs or kit. Zero is a valid price. Leave line totals blank to recalculate them.</li>
+            <li>New CSV deliveries default to logged and legacy tracker entries default to finalized.</li>
+            <li>For edits, keep all the exported columns. Restore means recreating the named delivery and lines from an export. Verify that the date and kitchen are correct.</li>
           </ul>
         </div>
       </details>

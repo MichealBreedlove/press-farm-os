@@ -44,6 +44,16 @@ it.skipIf(!run)("reconciles real generated lines, header trigger and crop view i
       ${source("050_delivery_item_size.sql")}
       ALTER TABLE delivery_items ADD COLUMN IF NOT EXISTS is_bonus boolean DEFAULT false;
       ${source("065_report_item_revenue_view.sql")}
+      CREATE ROLE anon;
+      CREATE ROLE authenticated;
+      CREATE ROLE service_role;
+      CREATE TABLE farms(id uuid PRIMARY KEY);
+      INSERT INTO farms VALUES (gen_random_uuid());
+      CREATE TABLE farm_settings(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), farm_id uuid, key text, value text, UNIQUE(farm_id,key));
+      ALTER TABLE deliveries ADD COLUMN closed_at timestamptz;
+      ALTER TABLE delivery_items ADD COLUMN received_at timestamptz, ADD COLUMN packed_at timestamptz,
+        ADD COLUMN dropped_at timestamptz, ADD COLUMN source_tray_id uuid, ADD COLUMN bonus_note text;
+      ${source("135_delivery_integrity.sql")}
       INSERT INTO restaurants VALUES ('${restaurant}');
       INSERT INTO items VALUES ('${crop}', 'Kale Mix', 'greens', 'lg');
     `);
@@ -82,6 +92,44 @@ it.skipIf(!run)("reconciles real generated lines, header trigger and crop view i
       const month = rollupByMonth([{ delivery_date: date, total_value: result[0] }], [], () => restaurant);
       expect(month["2026-12"].by_restaurant[restaurant]).toBe(expected);
     }
+    const group = {
+      delivery_date: date, restaurant_id: restaurant, status: "logged", action: "Create",
+      lines: [{ item_id: crop, unit: "lg", quantity: 2, unit_price: 10, size_label: "Palm" },
+              { item_id: crop, unit: "lg", quantity: 3, unit_price: 11, is_bonus: true, bonus_note: "fresh" }],
+    };
+    const save = (groups: unknown[], importing = true, preview = false) =>
+      `SELECT save_delivery_logs('${JSON.stringify(groups)}'::jsonb,${importing},${preview});`;
+    const count = () => sql("SELECT count(*) FROM deliveries;");
+    expect(JSON.parse(sql(save([group], true, true))).actions).toEqual(["Create"]);
+    expect(count()).toBe("0");
+    const receipt = JSON.parse(sql(save([group])));
+    expect(receipt.lines).toBe(2);
+    expect(receipt.deliveries[0].total_value).toBe(53);
+    const snapshot = () => sql(`SELECT jsonb_build_object('id',d.id,'updated_at',d.updated_at,
+      'delivery_date',d.delivery_date,'restaurant_id',d.restaurant_id,'status',d.status,
+      'action','Update','lines',(SELECT jsonb_agg(to_jsonb(l) ORDER BY l.quantity) FROM delivery_items l WHERE l.delivery_id=d.id))
+      FROM deliveries d;`);
+    const original = snapshot();
+    const saved = JSON.parse(original);
+    const changed = { ...saved, lines: [{ ...saved.lines[0], quantity: 1 }, saved.lines[1]] };
+    expect(() => sql(save([{ ...saved, lines: [saved.lines[0]] }]))).toThrow(/INCOMPLETE_DELIVERY/);
+    expect(() => sql(save([{ ...saved, updated_at:"2020-01-01" }]))).toThrow(/STALE_DELIVERY/);
+    // A failing second group must roll back the first edit and its month lock.
+    const badGroup = { ...group, delivery_date: "2026-12-22",
+      lines: [{ ...group.lines[0], item_id: "00000000-0000-0000-0000-000000000001" }] };
+    expect(() => sql(save([changed, badGroup]))).toThrow(/foreign key/);
+    expect(snapshot()).toBe(original);
+    expect(sql("SELECT count(*) FROM farm_settings;")).toBe("0");
+    expect(JSON.parse(sql(save([changed]))).deliveries[0].total_value).toBe(43);
+    const latest = JSON.parse(snapshot());
+    expect(latest.lines.map((l: any) => l.id)).toEqual(saved.lines.map((l: any) => l.id));
+    expect(latest.lines[1]).toMatchObject({ is_bonus: true, bonus_note: "fresh" });
+    const edit = { ...latest, lines: [latest.lines[0]], removed_line_ids: [latest.lines[1].id] };
+    expect(() => sql(save([edit]))).toThrow(/INCOMPLETE_DELIVERY/);
+    expect(JSON.parse(sql(save([edit], false))).deliveries[0].total_value).toBe(10);
+    sql("UPDATE deliveries SET closed_at=now();");
+    expect(() => sql(save([JSON.parse(snapshot())]))).toThrow(/LOCKED_DELIVERY/);
+    expect(sql("SELECT total_value FROM deliveries;")).toBe("10.00");
   } finally {
     if (started) exec("pg_ctl", ["-D", db, "-m", "fast", "-w", "stop"]);
     rmSync(root, { recursive: true, force: true });

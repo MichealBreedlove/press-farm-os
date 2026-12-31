@@ -40,6 +40,24 @@ function line(id: string, over: Record<string, unknown> = {}) {
 }
 
 describe("recordPicks", () => {
+  it("credits offline and delayed picks to the original day and succession", async () => {
+    const prior = addDaysISO(today, -1);
+    const sb = makeSupabaseMock({
+      plantings: [
+        planting("previous", { status: "growing", harvest_end: prior }),
+        planting("current", { harvest_start: today }),
+      ],
+      order_items: [line("offline"), line("delayed", { orders: { delivery_date: prior } })],
+      planting_harvests: [],
+    });
+    await recordPicks(sb as never, ["offline"], true, "worker", prior);
+    await recordPicks(sb as never, ["offline"], true, "worker", prior);
+    await recordPicks(sb as never, ["delayed"], true, null, "delivery");
+    expect(sb._data.planting_harvests).toMatchObject([
+      { order_item_id: "offline", planting_id: "previous", harvested_on: prior },
+      { order_item_id: "delayed", planting_id: "previous", harvested_on: prior },
+    ]);
+  });
   it("records a ticked line against the planting in harvest, once", async () => {
     const sb = makeSupabaseMock({ plantings: [planting("p1")], order_items: [line("l1")], planting_harvests: [] });
     await recordPicks(sb as never, ["l1"], true, "user-1");

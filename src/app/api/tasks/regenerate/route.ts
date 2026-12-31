@@ -15,6 +15,10 @@ export async function POST() {
   if (!auth.ok) return auth.res;
 
   const admin = createAdminClient();
-  const summary = await regenerateAllTasks(admin, auth.farmId);
-  return NextResponse.json({ summary });
+  try {
+    const summary = await regenerateAllTasks(admin, auth.farmId);
+    return NextResponse.json({ summary });
+  } catch {
+    return NextResponse.json({ error: "Task generation is incomplete. Retry before relying on the list." }, { status: 503 });
+  }
 }
