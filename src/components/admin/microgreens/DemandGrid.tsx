@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { todayPacific, addDaysISO } from "@/lib/utils";
 import type { DemandSuggestion } from "@/lib/microgreens/demand-history";
 import { DOW_LABELS, FORECAST_LOOKBACK_WEEKS } from "@/lib/microgreens/constants";
 import { YIELD_UNITS, YIELD_UNIT_LABELS, type YieldUnit } from "@/lib/microgreens/types";
@@ -10,11 +11,9 @@ type Restaurant = { id: string; name: string };
 
 /** ISO date of the Monday of the current week — a sensible default anchor. */
 function thisWeekMondayIso(): string {
-  const d = new Date();
-  const day = d.getDay(); // 0 = Sun
-  const diff = (day + 6) % 7; // days since Monday
-  d.setDate(d.getDate() - diff);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const today = todayPacific();
+  const day = new Date(today + "T00:00:00Z").getUTCDay();
+  return addDaysISO(today, -((day + 6) % 7));
 }
 
 export type Target = Pick<MicrogreenDemand, "id" | "crop_id" | "restaurant_id" | "day_of_week" |

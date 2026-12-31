@@ -273,11 +273,21 @@ describe("planDeliveryRows — intra-batch merge", () => {
     expect(p.rowsToInsert).toHaveLength(2);
   });
 
-  it("first wins when the price differs", () => {
-    const p = plan([order([line({ unit_price_at_order: 10, quantity_requested: 2 }), line({ unit_price_at_order: 11, quantity_requested: 3 })])]);
-    expect(p.rowsToInsert).toHaveLength(1);
-    expect(p.rowsToInsert[0]).toMatchObject({ quantity: 2, unit_price: 10 });
-    expect(reasons(p)).toEqual(["price_mismatch_first_wins"]);
+  it.each([true, false])("preserves separate prices and the full $53 on retry (reverse=%s)", reverse => {
+    const lots = [
+      line({ unit_price_at_order: 10, quantity_requested: 2 }),
+      line({ unit_price_at_order: 11, quantity_requested: 3 }),
+    ];
+    const orders = (reverse ? [...lots].reverse() : lots).map(lot => order([lot]));
+    const p = plan(orders);
+    expect(p.rowsToInsert).toHaveLength(2);
+    expect(p.rowsToInsert.reduce((sum, row) => sum + row.quantity, 0)).toBe(5);
+    expect(p.rowsToInsert.reduce((sum, row) => sum + row.quantity * row.unit_price, 0)).toBe(53);
+    expect(p.skipped).toEqual([]);
+    const retry = plan(orders, [{ id: "del", restaurant_id: PRESS, status: "logged" }],
+      p.rowsToInsert.map(row => ({ ...row, delivery_id: "del" })));
+    expect(retry.rowsToInsert).toEqual([]);
+    expect(reasons(retry)).toEqual(["already_in_db", "already_in_db"]);
   });
 });
 
@@ -335,6 +345,19 @@ function fakeAdmin(script: Record<string, Array<{ data?: unknown; error?: unknow
 
 describe("materializeDeliveryItems (wrapper)", () => {
   const orders = [order([line({ quantity_requested: 2 })])];
+
+  it.each([null,"checked"])("checks unresolved orders against signed logs before writing (received=%s)", async received_at => {
+    const orders = [order([line({ picked_at: null, received_at })])];
+    const { admin, calls } = fakeAdmin({
+      "orders:select": [{ data: orders }],
+      "deliveries:select": [{ data: [{ id: "signed", restaurant_id: PRESS, status: "logged", closed_at: "signed" }] }],
+      "delivery_items:select": [{ data: [] }],
+    });
+    const res = await materializeDeliveryItems(admin, DATE, { assumeFulfilledOrderIds: [orders[0].id] });
+    if (received_at) expect(res).toMatchObject({ created: 0, failed: false });
+    else expect(res).toMatchObject({ created: 0, failed: true, conflict: true });
+    expect(calls.every(c => c.op === "select")).toBe(true);
+  });
 
   it("creates the delivery, fills its id into the rows, and reports the count", async () => {
     const { admin, calls } = fakeAdmin({

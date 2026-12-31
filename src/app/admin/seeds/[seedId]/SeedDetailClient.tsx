@@ -247,6 +247,7 @@ export function SeedDetailClient({ seed, seedsPerUnit, sowings, germTests, items
           <div className="px-5 pb-5">
             <SeedForm
               mode="edit"
+              unitLocked={hasSowings}
               seedId={seed.id}
               items={items}
               initial={{
@@ -365,7 +366,7 @@ export function SeedDetailClient({ seed, seedsPerUnit, sowings, germTests, items
 
       {/* Danger zone */}
       <section className="pt-4 border-t border-farm-dark/10">
-        {hasSowings ? (
+        {hasSowings || germTests.length > 0 ? (
           <button
             type="button"
             onClick={discardSeed}

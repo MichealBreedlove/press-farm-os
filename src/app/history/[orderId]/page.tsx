@@ -4,7 +4,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadLineSowDates } from "@/lib/planting-calendar/server";
-import { formatDeliveryDate, formatDateTimePacific } from "@/lib/utils";
+import { formatDeliveryDate, formatDateTimePacific, minOrderableDatePacific } from "@/lib/utils";
 import { ORDER_STATUS_LABELS, UNIT_LABELS } from "@/lib/constants";
 import { formatSizeLabel } from "@/lib/leaf-sizes";
 import { StatusPill } from "@/components/shared/StatusPill";
@@ -47,7 +47,7 @@ export default async function OrderDetailPage({
       submitted_at,
       created_at,
       restaurant_id,
-      restaurants(name),
+      restaurants(name, slug),
       order_items(
         id,
         quantity_requested,
@@ -91,35 +91,24 @@ export default async function OrderDetailPage({
     .eq("order_id", orderId)
     .order("created_at", { ascending: false }) as any;
 
-  // Pull delivery_items for the same date+restaurant so we can surface
-  // "extras" — produce Press Farm threw in that wasn't on the chef's order.
-  // Chef RLS allows reading their own restaurant's deliveries.
-  const { data: chefDelivery } = await supabase
-    .from("deliveries")
-    .select(`
-      id, total_value,
-      delivery_items (
-        id, item_id, quantity, unit, unit_price,
-        items ( id, name, unit_type )
-      )
-    `)
-    .eq("delivery_date", order.delivery_date)
-    .eq("restaurant_id", order.restaurant_id)
-    .maybeSingle() as any;
-
-  // "Extras" = delivery_items whose item_id is NOT on the order.
-  const orderedItemIds = new Set<string>(
-    (order.order_items ?? []).map((oi: any) => oi.availability_items?.item?.id).filter(Boolean),
-  );
-  const extras = (chefDelivery?.delivery_items ?? [])
-    .filter((di: any) => di.items && !orderedItemIds.has(di.items.id))
-    .map((di: any) => ({
-      id: di.id,
-      itemName: di.items.name,
-      quantity: Number(di.quantity ?? 0),
-      unit: String(di.unit ?? "").toUpperCase(),
-      unitPrice: di.unit_price != null ? Number(di.unit_price) : null,
-    }));
+  // The order above is read under the signed-in user's own policies. A chef
+  // cannot read financial delivery logs. Return only explicitly marked bonus
+  // produce after verifying membership, scoped to that order's kitchen and day.
+  const { data: membership } = await supabase.from("restaurant_users").select("restaurant_id")
+    .eq("user_id", user.id).eq("restaurant_id", order.restaurant_id).maybeSingle();
+  const { data: bonusRows } = membership && !["draft", "cancelled"].includes(order.status)
+    ? await createAdminClient().from("delivery_items")
+      .select("id, quantity, unit, items(name), deliveries!inner(restaurant_id, delivery_date)")
+      .eq("is_bonus", true)
+      .eq("deliveries.restaurant_id", order.restaurant_id)
+      .eq("deliveries.delivery_date", order.delivery_date)
+    : { data: [] };
+  const extras = (bonusRows ?? []).filter((row: any) => row.items).map((row: any) => ({
+    id: row.id,
+    itemName: row.items.name,
+    quantity: Number(row.quantity),
+    unit: String(row.unit ?? "").toUpperCase(),
+  }));
 
   // Check if ordering is still open for this delivery date
   const { data: deliveryDateRow } = await supabase
@@ -128,7 +117,8 @@ export default async function OrderDetailPage({
     .eq("date", order.delivery_date)
     .single() as any;
 
-  const canEdit =
+  const eventsAccount = order.restaurants?.slug === "events";
+  const canEdit = !eventsAccount && order.delivery_date >= minOrderableDatePacific() &&
     ["submitted", "draft"].includes(order.status) &&
     deliveryDateRow?.ordering_open === true;
 
@@ -174,11 +164,11 @@ export default async function OrderDetailPage({
             </Link>
           ) : (
             <Link
-              href={`/order?reorder=${order.id}`}
+              href={eventsAccount ? "/events/order" : `/order?reorder=${order.id}`}
               className="text-sm font-medium text-white border border-white/40 rounded-lg px-3 min-h-[44px] inline-flex items-center hover:bg-white/20 transition-colors whitespace-nowrap"
-              title="Start a new order with these items"
+              title={eventsAccount ? "Start a new Events order" : "Start a new order with these items"}
             >
-              Order again
+              {eventsAccount ? "New event" : "Order again"}
             </Link>
           )}
           <StatusPill status={status} />
@@ -350,7 +340,7 @@ export default async function OrderDetailPage({
                 Extras Included · {extras.length}
               </p>
               <p className="text-xs text-farm-muted mt-0.5 leading-relaxed">
-                Bonus produce from Press Farm — not on your order.
+                Additional produce included with this delivery.
               </p>
             </div>
             <ul className="divide-y divide-farm-dark/5">

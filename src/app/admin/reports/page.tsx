@@ -1,3 +1,4 @@
+import { reportRows } from "@/lib/reports/complete";
 import Link from "next/link";
 import { ReportTabs } from "@/components/admin/ReportTabs";
 import { createClient } from "@/lib/supabase/server";
@@ -20,26 +21,21 @@ export default async function AdminReportsPage() {
   const today = todayPacific();
   const currentMonth = today.slice(0, 7);
 
-  // Fetch historical delivery + expense totals (bounded tables) and the
-  // per-item revenue rollup (pre-aggregated in SQL by report_item_revenue —
-  // see migration 065 — so we transfer ~hundreds of item rows, not the full
+  // Fetch historical delivery + expense totals (all pages) and the
+  // per-item revenue rollup (pre-aggregated in SQL by report_item_measures —
+  // see migration 139 — so we transfer ~hundreds of item rows, not the full
   // delivery_items history).
   const [{ data: deliveries }, { data: expenses }, { data: topItemRows }] = await Promise.all([
-    admin
-      .from("deliveries")
+    reportRows((lo, hi) => admin.from("deliveries")
       .select("delivery_date, total_value, restaurant_id, status, restaurants(name)")
-      .order("delivery_date", { ascending: true }),
+      .order("delivery_date").order("id").range(lo, hi)),
 
-    admin
-      .from("farm_expenses")
+    reportRows((lo, hi) => admin.from("farm_expenses")
       .select("date, amount, category")
-      .order("date", { ascending: true }),
+      .order("date").order("id").range(lo, hi)),
 
-    admin
-      .from("report_item_revenue")
-      .select("*")
-      .order("total_revenue", { ascending: false })
-      .limit(15),
+    reportRows<any>((lo, hi) => (admin as any).from("report_item_measures").select("*")
+        .order("total_revenue", { ascending: false }).order("item_id").order("unit_type").order("size_label").range(lo, hi)),
   ]);
 
   // Aggregate monthly data (all time) — shared rollup in lib/reports/aggregate.
@@ -79,10 +75,10 @@ export default async function AdminReportsPage() {
   const ytdValue = allMonthlyData.filter(m => m.month.startsWith(ytdYear)).reduce((s, m) => s + m.total_value, 0);
   const ytdExpenses = allMonthlyData.filter(m => m.month.startsWith(ytdYear)).reduce((s, m) => s + m.total_expenses, 0);
 
-  // Top items (all time) — already grouped + ordered by SQL (migration 065).
-  const topItems = (topItemRows ?? []).map((r: any) => ({
-    item_id: r.item_id,
-    name: r.name,
+  // Top items (all time) — already grouped + ordered by SQL (migration 139).
+  const topItems = topItemRows.slice(0, 15).map((r: any) => ({
+    item_id: JSON.stringify([r.item_id, r.unit_type, r.size_label]),
+    name: [r.name, r.size_label].filter(Boolean).join(" · "),
     category: r.category,
     unit: r.unit_type,
     total_value: Number(r.total_revenue ?? 0),

@@ -1265,6 +1265,7 @@ export function PlantingSheet({
                     <p className="text-xs text-farm-muted leading-relaxed">
                       <span className="text-farm-dark font-medium">{repeatDates.length} sowings:</span>{" "}
                       {repeatDates.map(monthDay).join(" · ")}
+                      <span className="block">The selected status applies to the first sowing. Later sowings start as planned.</span>
                     </p>
                   )}
                 </>

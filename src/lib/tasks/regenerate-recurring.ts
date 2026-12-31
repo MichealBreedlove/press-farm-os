@@ -25,7 +25,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { addDays, todayIso } from "./dates";
 import { RECURRING_HORIZON_DAYS } from "./constants";
 import { parseLocationFromText } from "./location";
-import type { RegenerateResult } from "./regenerate-microgreens";
+import { reconcileGeneratedTasks, type RegenerateResult } from "./regenerate-microgreens";
+import { planRows } from "@/lib/microgreens/plan-input";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -90,23 +91,17 @@ export async function regenerateRecurringItemTasks(
 ): Promise<RegenerateResult> {
   const today = todayIso(now);
 
-  const { data: items, error: itemsErr } = await (admin as any)
+  const items = await planRows<RecurringItem>((lo, hi) => (admin as any)
     .from("items")
-    .select(
-      "id, farm_id, name, recurring_sow_active, recurring_sow_interval_days, recurring_sow_anchor_date, recurring_sow_notes",
-    )
+    .select("id, farm_id, name, recurring_sow_active, recurring_sow_interval_days, recurring_sow_anchor_date, recurring_sow_notes")
     .eq("farm_id", farmId)
     .eq("recurring_sow_active", true)
-    .not("recurring_sow_interval_days", "is", null);
-
-  if (itemsErr) {
-    console.error("[TASKS] recurring items fetch failed", itemsErr);
-    return { generated: 0, inserted: 0, superseded: 0 };
-  }
+    .not("recurring_sow_interval_days", "is", null)
+    .order("id").range(lo, hi));
 
   const rows: RecurringTaskRow[] = [];
 
-  for (const item of (items ?? []) as RecurringItem[]) {
+  for (const item of items) {
     if (!item.recurring_sow_interval_days || item.recurring_sow_interval_days <= 0) continue;
     const dates = computeRecurringSowDates(
       item.recurring_sow_anchor_date,
@@ -136,48 +131,7 @@ export async function regenerateRecurringItemTasks(
     }
   }
 
-  let inserted = 0;
-  if (rows.length > 0) {
-    const { data: insertedRows, error } = await (admin as any)
-      .from("farm_tasks")
-      .upsert(rows, { onConflict: "generator_key", ignoreDuplicates: true })
-      .select("id");
-    if (error) {
-      console.error("[TASKS] recurring upsert failed", error);
-    } else {
-      inserted = insertedRows?.length ?? 0;
-    }
-  }
-
-  // Supersession pass.
-  const activeKeys = rows.map((r) => r.generator_key);
-  let superseded = 0;
-  if (activeKeys.length > 0) {
-    const { data: supRows, error: supErr } = await (admin as any)
-      .from("farm_tasks")
-      .update({
-        status: "superseded",
-        superseded_at: new Date().toISOString(),
-        superseded_reason: "no longer in recurring schedule",
-      })
-      .eq("source", "recurring-item")
-      .eq("status", "open")
-      .not("generator_key", "in", `(${activeKeys.join(",")})`)
-      .select("id");
-    if (!supErr) superseded = supRows?.length ?? 0;
-  } else {
-    const { data: supRows, error: supErr } = await (admin as any)
-      .from("farm_tasks")
-      .update({
-        status: "superseded",
-        superseded_at: new Date().toISOString(),
-        superseded_reason: "no active recurring items",
-      })
-      .eq("source", "recurring-item")
-      .eq("status", "open")
-      .select("id");
-    if (!supErr) superseded = supRows?.length ?? 0;
-  }
-
-  return { generated: rows.length, inserted, superseded };
+  // Snoozed occurrences keep their original keys even after they roll
+  // outside this window. Keep them while their schedule is still enabled.
+  return reconcileGeneratedTasks(admin, farmId, "recurring-item", rows, items.map(item => item.id));
 }

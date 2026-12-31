@@ -4,6 +4,8 @@ import type {
   MicrogreenTrayStatus,
 } from "@/types/database";
 
+import { todayPacific } from "@/lib/utils";
+
 export function initialStatusForCrop(crop: MicrogreenCrop): MicrogreenTrayStatus {
   if (crop.presoak_hours > 0 || crop.presprout_hours > 0) return "soaking";
   return "blackout";
@@ -27,7 +29,7 @@ const MS_PER_DAY = 24 * MS_PER_HOUR;
 
 function daysBetween(fromIso: string, to: Date): number {
   const from = new Date(fromIso + "T00:00:00Z").getTime();
-  const today = Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate());
+  const today = Date.parse(todayPacific(to) + "T00:00:00Z");
   return Math.floor((today - from) / MS_PER_DAY);
 }
 

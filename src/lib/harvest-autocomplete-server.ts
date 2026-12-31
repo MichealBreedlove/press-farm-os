@@ -37,7 +37,7 @@ async function completeDay(admin: Admin, day: HarvestDay): Promise<string | null
       .in("order_id", day.orderIds).is("picked_at", null).is("received_at", null).is("dropped_at", null)
       .not("is_shorted", "is", true).select("id");
     if (error) return `marking harvested: ${error.message}`;
-    await recordPicks(admin, (data ?? []).map((l) => l.id), true, null);
+    await recordPicks(admin, (data ?? []).map((l) => l.id), true, null, "delivery");
   }
 
   const { data: open, error: openError } = await admin.from("order_items").select("id, quantity_requested")

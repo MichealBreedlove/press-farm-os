@@ -1,3 +1,4 @@
+import { previewConnection } from "./preview";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 
@@ -16,7 +17,7 @@ export function createAdminClient(actorId?: string) {
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     {
       // Server-authenticated account only. Never copy an incoming request header.
-      ...(actorId ? { global: { headers: { "x-pf-actor": actorId } } } : {}),
+      global: { ...previewConnection(), ...(actorId ? { headers: { "x-pf-actor": actorId } } : {}) },
       auth: {
         autoRefreshToken: false,
         persistSession: false,

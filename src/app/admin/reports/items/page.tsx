@@ -43,12 +43,12 @@ export default async function ItemPerformancePage({
   // window is 2,000+ rows and Supabase silently caps an un-ranged select at
   // 1,000 (items missing from the truncated set were flagged "dead stock").
   // The catalog read for dead stock is independent, so it runs alongside.
-  const [{ data: deliveryItems, error: deliveryError }, { data: allItems }] = await Promise.all([
+  const [{ data: deliveryItems, error: deliveryError }, { data: allItems, error: catalogError }] = await Promise.all([
     fetchAllRows((from, to) =>
       admin
         .from("delivery_items")
         .select(`
-          delivery_id, quantity, unit, unit_price, line_total,
+          delivery_id, quantity, unit, size_label, unit_price, line_total,
           items ( id, name, unit_type, is_archived ),
           deliveries!inner ( delivery_date )
         `)
@@ -56,11 +56,11 @@ export default async function ItemPerformancePage({
         .order("id")
         .range(from, to),
     ),
-    admin.from("items").select("id, name, category").eq("is_archived", false),
+    fetchAllRows((lo, hi) => admin.from("items").select("id, name, category").eq("is_archived", false).order("id").range(lo, hi)),
   ]);
 
   // A partial page of lines would understate quantity, value and frequency.
-  if (deliveryError) throw new Error("Could not load all delivery items. Please reload the report.");
+  if (deliveryError || catalogError) throw new Error("Could not load all delivery items. Please reload the report.");
   const allStats = aggregateItemPerformance(deliveryItems);
   const topRevenue = [...allStats].sort((a, b) => b.totalRevenue - a.totalRevenue).slice(0, 10);
   const mostFrequent = [...allStats].sort((a, b) => b.deliveryCount - a.deliveryCount).slice(0, 10);
@@ -143,7 +143,7 @@ export default async function ItemPerformancePage({
             ) : (
               topRevenue.map((s, i) => (
                 <Link
-                  key={s.itemId}
+                  key={JSON.stringify([s.itemId, s.unit, s.itemName])}
                   href={`/admin/items/${s.itemId}`}
                   className="flex items-center gap-3 px-4 py-3 border-b border-gray-50 last:border-0"
                 >
@@ -172,7 +172,7 @@ export default async function ItemPerformancePage({
           <div className="card overflow-hidden">
             {mostFrequent.slice(0, 8).map((s, i) => (
               <Link
-                key={s.itemId}
+                key={JSON.stringify([s.itemId, s.unit, s.itemName])}
                 href={`/admin/items/${s.itemId}`}
                 className="flex items-center gap-3 px-4 py-3 border-b border-gray-50 last:border-0"
               >

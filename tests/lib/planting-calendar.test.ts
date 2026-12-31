@@ -546,6 +546,11 @@ describe("plantingRowsFromBody", () => {
     expect(plantingRowsFromBody({ ...body, repeat: { everyDays: 14, count: 1 } }).rows).toHaveLength(1);
   });
 
+  it("does not pre-complete a repeated planting", () => {
+    const { rows } = plantingRowsFromBody({ ...body, status: "planted", repeat: { everyDays: 14, count: 4 } });
+    expect(rows.map(r => r.status)).toEqual(["planted", "planned", "planned", "planned"]);
+  });
+
   it("repeats the planting and gives each sowing its own season year", () => {
     const { rows, error } = plantingRowsFromBody({ ...body, repeat: { everyDays: 14, count: 3 } });
     expect(error).toBeNull();

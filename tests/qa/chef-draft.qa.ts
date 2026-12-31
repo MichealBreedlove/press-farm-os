@@ -36,6 +36,14 @@ test("same-day add/edit switches do not carry an edit into the add form", async 
   await expect(page.getByText(/Draft restored for PRESS/)).toHaveCount(0);
 });
 
+test("a hidden saved item prevents the chef replacing a partial order", async ({page}) => {
+  await button(page, "Hide a saved line").click();
+  await expect(page.getByRole("alert")).toContainText("Mint");
+  await expect(button(page, "Review Changes")).toHaveCount(0);
+  await expect(page.getByRole("link", {name:"View saved order"})).toHaveAttribute("href", "/history/order-1");
+  await expect(page.getByRole("link", {name:"Add items to this delivery"})).toHaveAttribute("href", "/order?date=2026-12-28");
+});
+
 test("a second chef's addition blocks replacement by an older edit", async ({page}) => {
   await qty(page).fill("4");
   await button(page, "Another chef adds 3").click();

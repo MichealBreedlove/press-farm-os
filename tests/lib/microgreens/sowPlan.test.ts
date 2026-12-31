@@ -23,7 +23,7 @@ const broccoli: MicrogreenCrop = {
   created_at: "2026-05-01T00:00:00Z", updated_at: "2026-05-01T00:00:00Z",
 };
 
-const today = new Date("2026-05-17T00:00:00Z"); // a Sunday
+const today = new Date("2026-05-17T07:00:00Z"); // Sunday midnight in California
 
 function makeDemand(
   id: string,
@@ -48,6 +48,20 @@ function makeDemand(
 }
 
 describe("computeSowPlan", () => {
+  it.each([
+    ["2027-01-06", "2026-12-31T00:01:00Z", "2026-12-31T08:00:00Z"],
+    ["2026-07-08", "2026-07-02T00:01:00Z", "2026-07-02T07:00:00Z"],
+  ])("changes daily work at Pacific midnight for %s", (delivery, afternoon, midnight) => {
+    const plan = (time: string) => computeSowPlan({
+      crops: [{ ...broccoli, ideal_harvest_day: 7 }],
+      demand: [makeDemand("d")], batches: [], trays: [],
+      deliveryDates: [delivery], now: new Date(time),
+    });
+    expect(plan(afternoon).sow_today).toHaveLength(1);
+    expect(plan(afternoon).overdue.sow).toHaveLength(0);
+    expect(plan(midnight).overdue.sow).toHaveLength(1);
+  });
+
   it("plans a long-grow crop (27-day Shiso) on its sow date", () => {
     // Regression: a 21-day planning horizon silently dropped any delivery more
     // than 21 days out, so a crop growing longer than that never got a sow task.

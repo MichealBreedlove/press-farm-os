@@ -67,11 +67,11 @@ export default async function InboxDetailPage({ params }: { params: Promise<{ id
   const msg = msgData as MessageRow;
 
   // Auto-mark as read on view (don't overwrite archived)
-  if (msg.status === "unread") {
+  if (msg.status === "unread" && process.env.VERCEL_ENV !== "preview") {
     await (admin as any)
       .from("inbound_messages")
       .update({ status: "read" })
-      .eq("id", msg.id);
+      .eq("id", msg.id).eq("status", "unread");
   }
 
   // Restaurant name for header

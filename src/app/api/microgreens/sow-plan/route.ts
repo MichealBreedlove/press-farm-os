@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { addDaysISO, todayPacific } from "@/lib/utils";
+import { loadSowPlanInput } from "@/lib/microgreens/plan-input";
 import { createClient } from "@/lib/supabase/server";
 import { computeSowPlan } from "@/lib/microgreens/sowPlan";
-import { PLAN_HORIZON_DAYS } from "@/lib/microgreens/constants";
+
 
 export const revalidate = 60; // 60s cache
 
@@ -14,28 +14,10 @@ export async function GET(_req: Request) {
   if (!auth.ok) return auth.response;
 
   const admin = createAdminClient();
-  const now = new Date();
-  const today = todayPacific();
-  const horizonIso = addDaysISO(today, PLAN_HORIZON_DAYS);
-
-  const [{ data: crops }, { data: demand }, { data: batches }, { data: trays },
-    { data: deliveryDates }] = await Promise.all([
-    (admin as any).from("microgreen_crops").select("*").eq("is_active", true),
-    (admin as any).from("microgreen_demand").select("*"),
-    (admin as any).from("microgreen_batches").select("*"),
-    (admin as any).from("microgreen_trays").select("*"),
-    (admin as any).from("delivery_dates")
-      .select("date").gte("date", today).lte("date", horizonIso),
-  ]);
-
-  const plan = computeSowPlan({
-    crops: crops ?? [],
-    demand: demand ?? [],
-    batches: batches ?? [],
-    trays: trays ?? [],
-    deliveryDates: (deliveryDates ?? []).map((d: any) => d.date),
-    now,
-  });
-
-  return NextResponse.json({ plan });
+  try {
+    const input = await loadSowPlanInput(admin, new Date());
+    return NextResponse.json({ plan: computeSowPlan(input) });
+  } catch {
+    return NextResponse.json({ error: "Could not load the full sowing plan. Please retry." }, { status: 503 });
+  }
 }

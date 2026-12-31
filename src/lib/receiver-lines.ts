@@ -158,16 +158,18 @@ export function buildReceiverLines(
   }
   for (const { orders, entries } of groups.values()) {
     if (!orders.length) {
-      // No order for this crop and unit. Combine repeated extras only once.
-      const first = entries[0];
-      const item = first.items!;
-      lines.push({
-        item, unit: unitKey(first.unit, item),
-        sizeLabel: first.size_label ?? null, colorKey: null, varietyKey: null,
-        ordered: 0, delivered: quantity(entries.reduce((sum, row) => sum + Number(row.quantity), 0)),
-        status: "extra", shortageReason: null,
-        dbId: first.id, kind: "delivery_item", receivedAt: first.received_at ?? null,
-      });
+      // Each check belongs to exactly one delivery row. A prior check must
+      // never transfer to additional produce, even when the crop is identical.
+      for (const entry of entries) {
+        const item = entry.items!;
+        lines.push({
+          item, unit: unitKey(entry.unit, item),
+          sizeLabel: entry.size_label ?? null, colorKey: null, varietyKey: null,
+          ordered: 0, delivered: quantity(Number(entry.quantity)),
+          status: "extra", shortageReason: null,
+          dbId: entry.id, kind: "delivery_item", receivedAt: entry.received_at ?? null,
+        });
+      }
       continue;
     }
     reconcile(orders, entries);
@@ -194,7 +196,18 @@ export function buildKitchenReceiving(
   const orderItems = orders.flatMap((order) => order.order_items ?? []);
   const eventIds = new Set(orders.filter((order) => order.event_date).flatMap((order) => (order.order_items ?? []).map((line) => line.id)));
   const notes = orders.map((order) => order.freeform_notes?.trim()).filter(Boolean);
-  const lines = buildReceiverLines(orderItems, delivery?.delivery_items ?? []).map((line) => ({
+  // In the interactive view every explicitly added extra has its own receipt.
+  // It may have been packed after the original crop was already checked.
+  const entries = delivery?.delivery_items ?? [];
+  const extras = entries.filter(isAddedExtra);
+  const base = entries.filter(row => !isAddedExtra(row));
+  const portions = orderItems.map(row => {
+    if (!row.picked_at || row.quantity_fulfilled != null || row.is_shorted) return row;
+    const crop = row.availability_items?.items;
+    if (!crop || !extras.some(x => x.items?.id === crop.id && unitKey(x.unit, crop) === unitKey(row.unit_type, crop))) return row;
+    return { ...row, quantity_fulfilled: row.quantity_requested };
+  });
+  const lines = [...buildReceiverLines(portions, base), ...buildReceiverLines([], extras)].map((line) => ({
     ...line,
     status: closed && line.status === "pending" ? "short" as const : line.status,
     isEvent: (line.kind === "order_item" && eventIds.has(line.dbId)) || isEventOnlyItem(line.item),

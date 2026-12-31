@@ -71,6 +71,16 @@ describe("nextStatus", () => {
 });
 
 describe("isReadyToAdvance", () => {
+  it("uses calendar days through daylight saving and elapsed hours for soaking", () => {
+    const tray = baseTray({ status: "blackout", sow_date: "2026-03-06", blackout_start: "2026-03-06" });
+    expect(isReadyToAdvance(tray, baseCrop, new Date("2026-03-09T06:59:59Z"))).toBe(false);
+    expect(isReadyToAdvance(tray, baseCrop, new Date("2026-03-09T07:00:00Z"))).toBe(true);
+    const soaking = baseTray({ status: "soaking", created_at: "2026-03-08T09:00:00Z" });
+    const crop = { ...baseCrop, presoak_hours: 2, presprout_hours: 0 };
+    expect(isReadyToAdvance(soaking, crop, new Date("2026-03-08T10:00:00Z"))).toBe(false);
+    expect(isReadyToAdvance(soaking, crop, new Date("2026-03-08T11:00:00Z"))).toBe(true);
+  });
+
   it("ready to advance from soaking when presoak+presprout hours have elapsed", () => {
     const crop = { ...baseCrop, presoak_hours: 6, presprout_hours: 12 };
     const tray = baseTray({

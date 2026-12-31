@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CATEGORY_ORDER, CATEGORY_LABELS } from "@/lib/constants";
 import { resolveOrderUnitPrice } from "@/lib/pricing";
+import { validDeliveryAmount } from "@/lib/delivery-amount";
 
 type Restaurant = { id: string; name: string };
 type Item = {
@@ -147,7 +148,9 @@ function RestaurantLog({
 
   const itemMap = Object.fromEntries(items.map((i) => [i.id, i]));
 
-  const order = orders.find((o) => o.restaurant_id === restaurantId);
+  const [removedIds, setRemovedIds] = useState<string[]>([]);
+  const orderLines = orders.filter(o => o.restaurant_id === restaurantId && !["cancelled","draft"].includes(o.status))
+    .flatMap(o => o.order_items.map((oi, i) => ({ ...oi, rowKey: `order-${o.id}-${i}` })));
   const [lines, setLines] = useState<LineItem[]>(() => {
     // A manual correction can intentionally leave only a bonus row.
     if (existing && (existing.delivery_items.length || isFinalized)) {
@@ -169,13 +172,13 @@ function RestaurantLog({
       });
     }
     // Pre-populate from order
-    if (order?.order_items?.length) {
-      return order.order_items
+    if (orderLines.length) {
+      return orderLines
         .filter((oi) => (oi.quantity_fulfilled ?? oi.quantity_ordered) > 0)
-        .map((oi, index) => {
+        .map((oi) => {
           const item = itemMap[oi.item_id];
           return {
-            rowKey: `order-${order.id}-${index}`,
+            rowKey: oi.rowKey,
             item_id: oi.item_id,
             name: item?.name ?? oi.item_id,
             category: item?.category ?? "fruit_veg",
@@ -195,7 +198,7 @@ function RestaurantLog({
     lines.some((line) => line.item_id === itemId && !line.is_bonus);
   const bonusOnly = [...new Set(lines
     .filter((line) => line.is_bonus && !hasRegular(line.item_id) &&
-      order?.order_items.some((oi) => oi.item_id === line.item_id &&
+      orderLines.some((oi) => oi.item_id === line.item_id &&
         oi.unit.trim().toLowerCase() === line.unit.trim().toLowerCase() &&
         (oi.quantity_fulfilled ?? oi.quantity_ordered) > 0))
     .map((line) => line.name))];
@@ -259,6 +262,8 @@ function RestaurantLog({
   }
 
   function removeLine(idx: number) {
+    const id = lines[idx]?.id;
+    if (id) setRemovedIds(prev => [...prev, id]);
     setLines((prev) => prev.filter((_, i) => i !== idx));
   }
 
@@ -325,12 +330,11 @@ function RestaurantLog({
       return;
     }
 
-    const validLines = lines.filter(
-      (l) => parseFloat(l.quantity) > 0 && parseFloat(l.unit_price) >= 0
-    );
-
-    if (validLines.length === 0) {
-      setError("Add at least one item with quantity > 0");
+    const invalid = lines.find(l => !validDeliveryAmount(l.quantity, false) || !validDeliveryAmount(l.unit_price, true));
+    if (invalid || !lines.length) {
+      setError(invalid
+        ? `Check ${invalid.name}. Enter a positive quantity and a price of zero or more, each with up to two decimal places. Use Remove to delete a line.`
+        : "Add at least one item with a positive quantity.");
       setSaving(false);
       return;
     }
@@ -343,9 +347,10 @@ function RestaurantLog({
           delivery_date: date,
           restaurant_id: restaurantId,
           expected_line_ids: expectedIds,
+          removed_line_ids: removedIds,
           expected_updated_at: existing?.updated_at ?? null,
           notes: notes || undefined,
-          items: validLines.map((l) => ({
+          items: lines.map((l) => ({
             id: l.id,
             item_id: l.item_id,
             quantity: parseFloat(l.quantity),
@@ -438,7 +443,7 @@ function RestaurantLog({
       {!existing?.delivery_items.length && !isFinalized && orders.some((o) => o.restaurant_id === restaurantId) && lines.length > 0 && (
         <div className="bg-farm-cream/60 border border-farm-green/15 rounded-xl px-4 py-3">
           <p className="text-xs text-farm-green">
-            Pre-populated from order — adjust quantities and prices as needed
+            Includes all orders for this kitchen. Check quantities and prices before saving.
           </p>
         </div>
       )}
@@ -497,6 +502,8 @@ function RestaurantLog({
                       <button
                         type="button"
                         onClick={() => removeLine(idx)}
+                        aria-label={`Remove ${line.name}`}
+                        title="Remove line"
                         className="text-farm-muted/60 hover:text-red-400 p-1 -mr-1"
                       >
                         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -530,7 +537,7 @@ function RestaurantLog({
                       <input
                         type="number"
                         min="0"
-                        step="0.5"
+                        step="0.01"
                         value={line.quantity}
                         onChange={(e) => updateLine(idx, "quantity", e.target.value)}
                         disabled={isFinalized}
@@ -678,7 +685,7 @@ function RestaurantLog({
       )}
 
       {error && (
-        <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{error}</p>
+        <p role="alert" className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{error}</p>
       )}
 
       {saved && (

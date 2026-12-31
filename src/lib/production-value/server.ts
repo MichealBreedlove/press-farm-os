@@ -1,3 +1,4 @@
+import { reportRows } from "@/lib/reports/complete";
 /**
  * Press Farm OS — production-value server aggregation.
  *
@@ -11,7 +12,6 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayPacific } from "@/lib/utils";
-import { fetchAllRows } from "@/lib/fetch-all";
 import {
   trayAccrual,
   plantingAccrual,
@@ -58,11 +58,12 @@ export interface ProductionValueData {
 
 /** Read the 75/25 split from farm_settings, falling back to the code default. */
 async function loadSplit(admin: ReturnType<typeof createAdminClient>): Promise<ProductionSplit> {
-  const { data } = await (admin as any)
+  const { data, error } = await (admin as any)
     .from("farm_settings")
     .select("key, value")
     .in("key", ["production_split_press", "production_split_understudy"]);
 
+  if (error || !data) throw new Error("Could not load production settings.");
   const map: Record<string, string> = {};
   for (const r of data ?? []) map[r.key] = r.value;
   const press = Number(map["production_split_press"]);
@@ -92,7 +93,7 @@ export async function getProductionValue(today?: string): Promise<ProductionValu
     // Paginated: this is every tray that ever harvested (~60 new/month), so
     // it crosses Supabase's silent 1,000-row cap in about a year and the
     // executive P&L would quietly drop the oldest trays' income.
-    fetchAllRows((from, to) =>
+    reportRows<any>((from, to) =>
       (admin as any)
         .from("microgreen_trays")
         .select(
@@ -103,11 +104,11 @@ export async function getProductionValue(today?: string): Promise<ProductionValu
         .order("id")
         .range(from, to),
     ),
-    (admin as any)
+    reportRows<any>((lo, hi) => (admin as any)
       .from("planter_box_plantings")
       .select("id, name, lifecycle, planted_date, harvest_start, end_date, value_amount, seasonal_months, planter_boxes(name)")
       // Planned on the calendar, not in the box: nothing to value yet.
-      .neq("status", "planned"),
+      .neq("status", "planned").order("id").range(lo, hi)),
     loadSplit(admin),
   ]);
 

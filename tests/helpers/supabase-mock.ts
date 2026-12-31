@@ -26,6 +26,7 @@ export function makeSupabaseMock(initialData: Record<string, Row[]> = {}) {
     let pendingUpsertOpts: { onConflict?: string; ignoreDuplicates?: boolean } = {};
     let orderBy: { col: string; ascending: boolean } | null = null;
     let limitN: number | null = null;
+    let offset = 0;
 
     function execute(): Row[] {
       if (!data[table]) data[table] = [];
@@ -81,7 +82,7 @@ export function makeSupabaseMock(initialData: Record<string, Row[]> = {}) {
           return ascending ? cmp : -cmp;
         });
       }
-      if (limitN !== null) rows = rows.slice(0, limitN);
+      if (limitN !== null) rows = rows.slice(offset, offset + limitN);
       return rows;
     }
 
@@ -143,6 +144,11 @@ export function makeSupabaseMock(initialData: Record<string, Row[]> = {}) {
       }),
       order: vi.fn((col: string, opts: { ascending?: boolean } = {}) => {
         orderBy = { col, ascending: opts.ascending !== false };
+        return api;
+      }),
+      range: vi.fn((from: number, to: number) => {
+        offset = from;
+        limitN = to - from + 1;
         return api;
       }),
       limit: vi.fn((n: number) => {

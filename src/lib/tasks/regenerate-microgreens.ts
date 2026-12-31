@@ -1,21 +1,7 @@
-/**
- * Materialize the microgreens sow plan into farm_tasks rows.
- *
- * Pattern: idempotent upsert by generator_key + supersede pass.
- *   - Each SowTask / AdvanceTask / HarvestTask from computeSowPlan() maps to
- *     a stable generator_key. INSERT ... ON CONFLICT DO NOTHING means the
- *     same crop+date never produces two rows.
- *   - After upsert, we collect every key produced this run. Any open task
- *     with source='microgreens-auto' whose key is NOT in this set is marked
- *     status='superseded' so demand changes propagate.
- *
- * Idempotent: safe to run hourly. Volume is small (Press Farm has ~10 crops
- * × ~5 deliveries in horizon = ~50 sow tasks max). No batching needed.
- */
-
+/** Build a complete plan, then reconcile only this farm's generated work. */
+import { loadSowPlanInput } from "@/lib/microgreens/plan-input";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { computeSowPlan } from "@/lib/microgreens/sowPlan";
-import { PLAN_HORIZON_DAYS } from "@/lib/microgreens/constants";
 import type {
   AdvanceTask,
   HarvestTask,
@@ -129,38 +115,27 @@ export interface RegenerateResult {
   superseded: number;
 }
 
+export async function reconcileGeneratedTasks(
+  admin: AdminClient,
+  farmId: string,
+  source: "microgreens-auto" | "recurring-item",
+  rows: object[],
+  activeItemIds: string[] = [],
+): Promise<RegenerateResult> {
+  const { data, error } = await (admin as any).rpc("reconcile_growing_tasks", {
+    p_farm: farmId, p_source: source, p_rows: rows, p_active: activeItemIds,
+  });
+  if (error || !data) throw new Error("The farm task list could not be synchronized. Retry before relying on it.");
+  return { generated: rows.length, inserted: data.inserted, superseded: data.superseded };
+}
+
 export async function regenerateMicrogreensTasks(
   admin: AdminClient,
   farmId: string,
   now: Date = new Date(),
 ): Promise<RegenerateResult> {
   const today = todayIso(now);
-  const horizonDate = new Date(now.getTime() + PLAN_HORIZON_DAYS * 24 * 3600 * 1000);
-  const horizonIso = todayIso(horizonDate);
-
-  const [crops, demand, batches, trays, deliveryDates] = await Promise.all([
-    (admin as any).from("microgreen_crops").select("*").eq("is_active", true),
-    (admin as any).from("microgreen_demand").select("*"),
-    (admin as any).from("microgreen_batches").select("*"),
-    // Only live trays feed the sow plan; terminated/lost ones would otherwise
-    // grow this read past the 1,000-row cap and silently drop in-flight trays
-    // (→ the nightly cron re-sowing already-sown trays).
-    (admin as any).from("microgreen_trays").select("*").not("status", "in", "(terminated,lost)"),
-    (admin as any)
-      .from("delivery_dates")
-      .select("date")
-      .gte("date", today)
-      .lte("date", horizonIso),
-  ]);
-
-  const plan = computeSowPlan({
-    crops: crops.data ?? [],
-    demand: demand.data ?? [],
-    batches: batches.data ?? [],
-    trays: trays.data ?? [],
-    deliveryDates: (deliveryDates.data ?? []).map((d: any) => d.date),
-    now,
-  });
+  const plan = computeSowPlan(await loadSowPlanInput(admin, now, farmId));
 
   const rows: TaskRow[] = [];
   for (const t of [...plan.sow_today, ...plan.overdue.sow]) {
@@ -173,58 +148,5 @@ export async function regenerateMicrogreensTasks(
     rows.push(harvestTaskRow(farmId, t, today));
   }
 
-  // Upsert each row. ON CONFLICT DO NOTHING via generator_key UNIQUE means
-  // re-running cron doesn't duplicate. We don't bulk-upsert here because
-  // Supabase's onConflict + ignoreDuplicates needs the unique-constraint name
-  // to match exactly, and we want simple semantics.
-  let inserted = 0;
-  if (rows.length > 0) {
-    const { data: insertedRows, error } = await (admin as any)
-      .from("farm_tasks")
-      .upsert(rows, { onConflict: "generator_key", ignoreDuplicates: true })
-      .select("id");
-    if (error) {
-      console.error("[TASKS] microgreens upsert failed", error);
-    } else {
-      inserted = insertedRows?.length ?? 0;
-    }
-  }
-
-  // Supersession: any open microgreens-auto task whose generator_key wasn't
-  // produced this run is now stale.
-  const activeKeys = rows.map((r) => r.generator_key);
-  let superseded = 0;
-  if (activeKeys.length > 0) {
-    const { data: supRows, error: supErr } = await (admin as any)
-      .from("farm_tasks")
-      .update({
-        status: "superseded",
-        superseded_at: new Date().toISOString(),
-        superseded_reason: "no longer in sow plan",
-      })
-      .eq("source", "microgreens-auto")
-      .eq("status", "open")
-      .not("generator_key", "in", `(${activeKeys.join(",")})`)
-      .select("id");
-    if (supErr) {
-      console.error("[TASKS] microgreens supersede failed", supErr);
-    } else {
-      superseded = supRows?.length ?? 0;
-    }
-  } else {
-    // No active sow plan output at all → supersede every open microgreens-auto task.
-    const { data: supRows, error: supErr } = await (admin as any)
-      .from("farm_tasks")
-      .update({
-        status: "superseded",
-        superseded_at: new Date().toISOString(),
-        superseded_reason: "sow plan empty",
-      })
-      .eq("source", "microgreens-auto")
-      .eq("status", "open")
-      .select("id");
-    if (!supErr) superseded = supRows?.length ?? 0;
-  }
-
-  return { generated: rows.length, inserted, superseded };
+  return reconcileGeneratedTasks(admin, farmId, "microgreens-auto", rows);
 }

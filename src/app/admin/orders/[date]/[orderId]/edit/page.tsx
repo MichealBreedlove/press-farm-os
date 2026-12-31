@@ -33,10 +33,10 @@ export default async function AdminOrderEditPage({ params }: PageProps) {
       .from("orders")
       .select(
         `
-        id, delivery_date, status, freeform_notes,
+        id, delivery_date, status, freeform_notes, event_date, submitted_at, last_edited_at,
         restaurant:restaurants(id, name),
         order_items(
-          id, quantity_requested, unit_type, size_label, color_key, menu_section,
+          id, quantity_requested, unit_type, size_label, color_key, variety_key, notes, menu_section, field_version,
           availability_item:availability_items(
             id, item:items(id, name, category, unit_type, size)
           )
@@ -79,7 +79,8 @@ export default async function AdminOrderEditPage({ params }: PageProps) {
       "";
     return {
       id: oi.id,
-      itemName: item?.name ?? "Unknown item",
+      itemName: [item?.name ?? "Unknown item", oi.color_key, oi.variety_key].filter(Boolean).join(" · "),
+      note: oi.notes ?? null,
       category: item?.category ?? "other",
       unit,
       sizeLabel: oi.size_label ?? null,
@@ -128,6 +129,15 @@ export default async function AdminOrderEditPage({ params }: PageProps) {
       <div className="px-4 py-6 max-w-2xl mx-auto">
         <AdminOrderEditor
           orderId={order.id}
+          isEventOrder={!!order.event_date}
+          snapshot={{
+            date: order.delivery_date,
+            revision: order.last_edited_at ?? order.submitted_at ?? null,
+            status: order.status,
+            notes: order.freeform_notes ?? null,
+            lines: Object.fromEntries((order.order_items ?? []).map((l: any) =>
+              [l.id, [Number(l.quantity_requested), l.field_version ?? null]])),
+          }}
           sourceDate={date}
           restaurantName={order.restaurant?.name ?? "Restaurant"}
           currentDate={order.delivery_date}

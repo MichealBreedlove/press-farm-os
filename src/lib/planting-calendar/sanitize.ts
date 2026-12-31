@@ -143,9 +143,9 @@ export function plantingRowsFromBody(
   if (!DATE_KEYS.some((k) => typeof clean.values[k] === "string")) {
     return { rows: [], error: "Repeating a planting needs at least a sow date." };
   }
-  const rows = expandSuccession(clean.values as Record<string, string | null>, everyDays, count).map((row) => {
+  const rows = expandSuccession(clean.values as Record<string, string | null>, everyDays, count).map((row, index) => {
     const first = DATE_KEYS.map((k) => row[k]).find((d): d is string => typeof d === "string");
-    return { ...clean.values, ...row, season: first ? Number(first.slice(0, 4)) : clean.values.season } as PlantingValues;
+    return { ...clean.values, ...row, status: index === 0 ? clean.values.status ?? "planned" : "planned", season: first ? Number(first.slice(0, 4)) : clean.values.season } as PlantingValues;
   });
   return { rows, error: null };
 }

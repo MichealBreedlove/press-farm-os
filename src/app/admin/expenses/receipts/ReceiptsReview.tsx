@@ -49,14 +49,14 @@ export function ReceiptsReview({ data, label }: { data: ReceiptMonth; label: str
       const res = await fetch("/api/expenses/receipts/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ month: data.month, test, again: !!sent, recipient: recipient.trim() || undefined }),
+        body: JSON.stringify({ month: data.month, test, again: !!sent, previousSentAt: sent?.sentAt, recipient: test ? undefined : recipient.trim() || undefined }),
       });
-      const json = (await res.json().catch(() => ({}))) as { error?: string; to?: string; emails?: number; count?: number; total?: number };
+      const json = (await res.json().catch(() => ({}))) as { error?: string; sentAt?: string; to?: string; emails?: number; count?: number; total?: number };
       if (!res.ok) throw new Error(json.error ?? "The email could not be sent.");
       if (test) {
         setMessage({ kind: "ok", text: `Test sent to ${json.to} only. Nothing went to purchasing.` });
       } else {
-        setSent({ sentAt: new Date().toISOString(), to: json.to ?? recipient, count: json.count ?? going.length, total: json.total ?? total });
+        setSent({ sentAt: json.sentAt ?? new Date().toISOString(), to: json.to ?? recipient, count: json.count ?? going.length, total: json.total ?? total });
         setMessage({ kind: "ok", text: `Sent ${json.count} receipt${json.count === 1 ? "" : "s"} to ${json.to}${(json.emails ?? 1) > 1 ? ` in ${json.emails} emails` : ""}. You are copied.` });
       }
     } catch (err) {

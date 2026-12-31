@@ -79,3 +79,9 @@ verify("sowing_qa", ["profiles", "items", "plantings", "farm_tasks", "farm_setti
           NOT has_function_privilege('anon','public.approve_sowing_plan_v2(jsonb)','EXECUTE') AND
           NOT has_function_privilege('authenticated','public.approve_sowing_plan_v2(jsonb)','EXECUTE')""")
 print("PASS: recovered management settings, transplant counts and both approval permissions")
+
+
+# Use a separate blank database for the task/seed/tray integration tests.
+subprocess.run(["createdb", "growing_qa"], check=True)
+subprocess.run(["psql", "-X", "-d", "growing_qa", "-v", "ON_ERROR_STOP=1",
+                "-f", "tests/qa/growing-integrity.sql"], check=True)

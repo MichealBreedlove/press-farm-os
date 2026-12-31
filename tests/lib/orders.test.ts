@@ -11,6 +11,16 @@ import {
  * Order-line merge decides whether a re-submitted line bumps an existing line's
  * quantity or appends a new one — i.e. what ultimately gets delivered/billed.
  */
+it("adds every matching contribution once and preserves separate price lots", () => {
+  const line = {availability_item_id: "mint", quantity_requested: 2, unit_price_at_order: 10};
+  const incoming = [{...line,quantity_requested:3,notes:"small"}, {...line,quantity_requested:4,notes:"dry"}];
+  const other = {...line,unit_price_at_order:11};
+  expect(planOrderItemMerge([{...line,id:"1"}],[...incoming,other])).toEqual({
+    toInsert:[other],toUpdate:[{id:"1",quantity_requested:9,notes:"small / dry"}],
+  });
+  expect(planOrderItemMerge([], incoming).toInsert).toEqual([{...line,quantity_requested:7,notes:"small / dry"}]);
+});
+
 describe("orderLineKey", () => {
   it("normalizes null/undefined discriminators to empty strings", () => {
     expect(orderLineKey({ availability_item_id: "a", quantity_requested: 1 })).toBe("a|||||");

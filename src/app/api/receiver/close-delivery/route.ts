@@ -68,20 +68,21 @@ export async function POST(request: Request) {
   }
 
   const response = await withDeliveryWrite(admin, delivery.delivery_date, async () => {
-    const { error } = await (admin as any)
+    const { data: changed, error } = await (admin as any)
       .from("deliveries")
       .update({
         closed_at: new Date().toISOString(),
         closed_by_name: closedByName,
         status: "finalized",
       })
-      .eq("id", deliveryId);
+      .eq("id", deliveryId).is("closed_at", null).neq("status", "finalized").select("id");
 
     if (error) {
       console.error("[receiver/close-delivery] update failed:", error);
       return NextResponse.json({ error: "Could not close the delivery" }, { status: 500 });
     }
 
+    if (!changed?.length) return NextResponse.json({ error: "This delivery is already closed. Refresh to see the signature." }, { status: 409 });
     return NextResponse.json({ ok: true, closed_by_name: closedByName });
   });
   return response ?? NextResponse.json({ error: busyMessage }, { status: 409 });

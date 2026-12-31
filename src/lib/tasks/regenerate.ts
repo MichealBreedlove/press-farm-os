@@ -45,7 +45,8 @@ export async function regenerateAllTasksForDefaultFarm(
   now: Date = new Date(),
 ): Promise<RegenerateSummary & { farm_id: string | null }> {
   const admin = createAdminClient();
-  const { data: farms } = await (admin as any).from("farms").select("id").limit(1);
+  const { data: farms, error } = await (admin as any).from("farms").select("id").limit(1);
+  if (error || !farms) throw new Error("Could not load the farm for task generation.");
   const farmId = farms?.[0]?.id ?? null;
   if (!farmId) {
     return {

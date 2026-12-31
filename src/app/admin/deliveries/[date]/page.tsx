@@ -22,7 +22,7 @@ export default async function AdminDeliveryLogPage({
   const admin = createAdminClient();
 
   // Load restaurants
-  const { data: restaurants } = await admin
+  const { data: restaurants, error: restaurantError } = await admin
     .from("restaurants")
     .select("id, name")
     .order("name");
@@ -32,7 +32,7 @@ export default async function AdminDeliveryLogPage({
   // names. The DeliveryLogForm filters archived items out of the picker
   // so admins don't see them when adding new lines.
   // Independent reads — run together (this is the daily logging hot path).
-  const [{ data: items }, { data: existingDeliveries, error: logError }, { data: rawOrders }] = await Promise.all([
+  const [{ data: items, error: itemError }, { data: existingDeliveries, error: logError }, { data: rawOrders, error: orderError }] = await Promise.all([
     admin
       .from("items")
       .select("id, name, category, unit_type, default_price, unit_prices, size_prices, size, is_archived")
@@ -55,7 +55,7 @@ export default async function AdminDeliveryLogPage({
       .select(`
         id, restaurant_id, status,
         order_items (
-          quantity_requested, quantity_fulfilled, unit_price_at_order, unit_type, size_label,
+          quantity_requested, quantity_fulfilled, is_shorted, unit_price_at_order, unit_type, size_label,
           availability_items (
             item:items (id, name, unit_type, default_price, unit_prices, size_prices)
           )
@@ -66,7 +66,7 @@ export default async function AdminDeliveryLogPage({
   ]);
 
   // A failed read must not present a fresh log over an existing delivery.
-  if (logError) throw new Error("Could not load delivery logs. Please reload before editing.");
+  if (logError || restaurantError || itemError || orderError) throw new Error("Could not load delivery logs. Please reload before editing.");
 
   // Flatten the structure for the form: order_items[].item_id, quantity_ordered, quantity_fulfilled, unit, unit_price
   const orders = (rawOrders ?? []).map((o: any) => ({
@@ -102,7 +102,7 @@ export default async function AdminDeliveryLogPage({
       return {
         item_id: item?.id,
         quantity_ordered: oi.quantity_requested,
-        quantity_fulfilled: oi.quantity_fulfilled,
+        quantity_fulfilled: oi.is_shorted ? (oi.quantity_fulfilled ?? 0) : oi.quantity_fulfilled,
         unit: chosenUnit,
         unit_price: oi.unit_price_at_order ?? fallbackPrice,
         size_label: oi.size_label ?? null,

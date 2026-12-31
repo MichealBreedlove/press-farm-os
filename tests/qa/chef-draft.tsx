@@ -16,6 +16,7 @@ const catalog = [{
 function Fixture() {
   const [screen, setScreen] = useState("edit");
   const [revision, setRevision] = useState(1);
+  const [hidden, setHidden] = useState(false);
   useEffect(() => {
     Object.assign(fixtureRouter(), {
       push(url: string) {
@@ -27,6 +28,7 @@ function Fixture() {
   }, []);
   const editing = screen === "edit";
   return <>
+    <button onClick={() => setHidden(true)}>Hide a saved line</button>
     <button onClick={() => setRevision(2)}>Another chef adds 3</button>
     <button onClick={() => setScreen("add")}>Switch to add</button>
     <button onClick={() => setScreen("edit")}>Switch to edit</button>
@@ -35,6 +37,7 @@ function Fixture() {
       <OrderForm actorId="chef-1" availabilityItems={catalog} restaurantName="PRESS" restaurantId="press"
         deliveryDate="2026-12-28" deliveryDateFormatted="December 28"
         editingOrderId={editing ? "order-1" : undefined}
+        editingDropped={hidden ? ["Mint"] : []}
         editingOrderRevision={editing ? "v" + revision : null}
         initialQuantities={editing ? { basil: revision === 1 ? 5 : 8 } : {}}
         initialNotes={editing ? "Original" : ""}

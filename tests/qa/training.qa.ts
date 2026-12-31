@@ -38,11 +38,13 @@ test("120 portions, shortage, extra and four independent sign-offs; no API calls
   await send.click();
   await expect(page.getByText("2 LBS short",{exact:true})).toBeVisible();
   for(const name of ["PRESS","Understudy","PRESS Bar","Events"]){
-    await page.getByRole("button",{name:new RegExp("^"+name+"\\s*30 to verify$","i")}).click();
+    const checks = name === "PRESS Bar" ? 31 : 30;
+    await page.getByRole("button",{name:new RegExp("^"+name+"\\s*"+checks+" to verify$","i")}).click();
     if(name==="PRESS Bar")await expect(page.getByText("3 BU extra",{exact:true})).toBeVisible();
     const verify=page.locator('label input[type="checkbox"]:visible');
-    // The first label is the filter; remaining 30 are receiving line checks.
-    for(let i=1;i<=30;i++)await verify.nth(i).check();
+    // The first label is the filter. The bar has one separately verified extra.
+    await expect(verify).toHaveCount(checks + 1);
+    for(let i=1;i<=checks;i++)await verify.nth(i).check();
     await page.getByRole("button",{name:"Practice close out"}).click();
     await expect(page.getByRole("button",{name:"Signed off",exact:true})).toBeDisabled();
   }

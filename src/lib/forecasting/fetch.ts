@@ -15,6 +15,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addDays, toIso } from "./dates";
+import { planRows } from "@/lib/microgreens/plan-input";
 import {
   availabilityBuckets,
   cropWindowsInRange,
@@ -43,7 +44,8 @@ const PLANTING_SELECT = `
 `;
 
 const BATCH_SELECT = `
-  id, crop_id, sow_date, planned_blackout_end, planned_harvest_date, tray_count,
+  id, crop_id, sow_date, planned_blackout_end, planned_harvest_date,
+  trays:microgreen_trays ( status ),
   crop:microgreen_crops (
     id, name, variety, ideal_harvest_day, harvest_min_days, harvest_max_days,
     is_continuous_harvest, productive_life_days, yield_per_tray, harvest_stage
@@ -77,25 +79,15 @@ export async function fetchForecastData(
   // sown well before the range still surface.
   const batchSowFrom = addDays(fromIso, -120);
 
-  const [plantingsRes, batchesRes, cropsRes] = await Promise.all([
-    (admin as any)
-      .from("plantings")
-      .select(PLANTING_SELECT)
-      .lte("harvest_start", toIsoStr)
-      .gte("harvest_end", fromIso),
-    (admin as any)
-      .from("microgreen_batches")
-      .select(BATCH_SELECT)
-      .gte("sow_date", batchSowFrom)
-      .lte("sow_date", toIsoStr),
-    (admin as any).from("microgreen_crops").select(CROP_SELECT),
+  const [plantings, batches, crops] = await Promise.all([
+    planRows<any>((lo, hi) => admin.from("plantings").select(PLANTING_SELECT)
+      .lte("harvest_start", toIsoStr).gte("harvest_end", fromIso).order("id").range(lo, hi)),
+    planRows<any>((lo, hi) => admin.from("microgreen_batches").select(BATCH_SELECT)
+      .gte("sow_date", batchSowFrom).lte("sow_date", toIsoStr).order("id").range(lo, hi)),
+    planRows<any>((lo, hi) => admin.from("microgreen_crops").select(CROP_SELECT).order("id").range(lo, hi)),
   ]);
 
-  return normalizeForecastData({
-    plantings: plantingsRes.data ?? [],
-    batches: batchesRes.data ?? [],
-    crops: cropsRes.data ?? [],
-  });
+  return normalizeForecastData({ plantings, batches, crops });
 }
 
 /**
@@ -167,10 +159,11 @@ function normalizeForecastData(raw: {
     items: Array.isArray(p.items) ? (p.items[0] ?? null) : (p.items ?? null),
   }));
 
-  const batches: ForecastMicrogreenBatchRow[] = (raw.batches ?? []).map((b) => ({
-    ...b,
-    crop: Array.isArray(b.crop) ? (b.crop[0] ?? null) : (b.crop ?? null),
-  }));
+  const batches: ForecastMicrogreenBatchRow[] = raw.batches.flatMap(({ trays, ...b }) => {
+    if (!Array.isArray(trays)) throw new Error("Tray status unavailable. Please retry the forecast.");
+    const live = trays.filter(t => t.status !== "lost" && t.status !== "terminated").length;
+    return live ? [{ ...b, tray_count: live, crop: Array.isArray(b.crop) ? (b.crop[0] ?? null) : (b.crop ?? null) }] : [];
+  });
 
   const crops: ForecastMicrogreenCropRow[] = raw.crops ?? [];
 

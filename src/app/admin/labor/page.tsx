@@ -1,3 +1,4 @@
+import { reportRows } from "@/lib/reports/complete";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
@@ -11,11 +12,11 @@ export default async function AdminLaborPage() {
 
   const admin = createAdminClient();
 
-  const { data: entries } = await admin
+  const { data: entries } = await reportRows((lo, hi) => admin
     .from("labor_entries")
     .select("*")
     .order("date", { ascending: false })
-    .limit(1000);
+    .order("id").range(lo, hi));
 
   const { data: farms } = await admin.from("farms").select("id").limit(1);
   const farmId = farms?.[0]?.id ?? "";

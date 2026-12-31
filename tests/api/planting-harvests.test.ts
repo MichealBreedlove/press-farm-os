@@ -40,6 +40,24 @@ function line(id: string, over: Record<string, unknown> = {}) {
 }
 
 describe("recordPicks", () => {
+  it("credits offline and delayed picks to the original day and succession", async () => {
+    const prior = addDaysISO(today, -1);
+    const sb = makeSupabaseMock({
+      plantings: [
+        planting("previous", { status: "growing", harvest_end: prior }),
+        planting("current", { harvest_start: today }),
+      ],
+      order_items: [line("offline"), line("delayed", { orders: { delivery_date: prior } })],
+      planting_harvests: [],
+    });
+    await recordPicks(sb as never, ["offline"], true, "worker", prior);
+    await recordPicks(sb as never, ["offline"], true, "worker", prior);
+    await recordPicks(sb as never, ["delayed"], true, null, "delivery");
+    expect(sb._data.planting_harvests).toMatchObject([
+      { order_item_id: "offline", planting_id: "previous", harvested_on: prior },
+      { order_item_id: "delayed", planting_id: "previous", harvested_on: prior },
+    ]);
+  });
   it("records a ticked line against the planting in harvest, once", async () => {
     const sb = makeSupabaseMock({ plantings: [planting("p1")], order_items: [line("l1")], planting_harvests: [] });
     await recordPicks(sb as never, ["l1"], true, "user-1");
@@ -67,11 +85,17 @@ describe("recordPicks", () => {
     expect(sb._data.planting_harvests[0].quantity).toBe(12);
   });
 
-  it("removes the record when the line is un-ticked", async () => {
-    const sb = makeSupabaseMock({ plantings: [planting("p1")], order_items: [line("l1")], planting_harvests: [] });
-    await recordPicks(sb as never, ["l1"], true, null);
-    await recordPicks(sb as never, ["l1"], false, null);
-    expect(sb._data.planting_harvests).toHaveLength(0);
+  it("leaves the result of the atomic uncheck intact, even for a delayed callback", async () => {
+    // Migration 126 is covered by order-db-concurrency.py. At this point a
+    // credited estimate or a new pick may have replaced the original one.
+    const sb = makeSupabaseMock({ planting_harvests: [
+      { order_item_id: "l1", source: "pick", field_estimate: true, quantity: 3 },
+      { order_item_id: "l2", source: "pick", field_estimate: false, notes: null, quantity: 4 },
+      { order_item_id: "l3", source: "pick", field_estimate: null, notes: "Measured at harvest.", quantity: 2 },
+    ] });
+    await recordPicks(sb as never, ["l1", "l2", "l3", "already-removed"], false, null);
+    expect(sb._data.planting_harvests.map(h => h.quantity)).toEqual([3, 4, 2]);
+    expect(sb._calls).toHaveLength(0);
   });
 
   it("records nothing for a crop with no planting in harvest", async () => {

@@ -80,7 +80,7 @@ export function demoReceiving(state: DemoState, id: string, verified: Record<str
   const extraCrop = catalog[15];
   const deliveryItems = [
     ...entries,
-    ...(state.extra && id === "demo-bar" ? [{id:DEMO_EXTRA_ID, items:{id:"demo-crop-15",name:extraCrop[0],unit_type:extraCrop[2]},unit:extraCrop[2],quantity:3,is_bonus:true,added_as_extra:true}] : []),
+    ...(state.extra && id === "demo-bar" ? [{id:DEMO_EXTRA_ID, items:{id:"demo-crop-15",name:extraCrop[0],unit_type:extraCrop[2]},unit:extraCrop[2],quantity:3,is_bonus:true,added_as_extra:true,received_at:verified[DEMO_EXTRA_ID] ? iso : null}] : []),
   ];
   return buildKitchenReceiving(orders.map(o=>({...o,order_items:o.order_items.map(i=>({
     ...i, id:i.id!, quantity_requested:i.quantity_requested??0, is_shorted:!!i.is_shorted,
