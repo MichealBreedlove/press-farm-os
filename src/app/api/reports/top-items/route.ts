@@ -1,3 +1,4 @@
+import { reportRows, measure } from "@/lib/reports/complete";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
@@ -24,10 +25,11 @@ export async function GET(request: Request) {
   // filter on an embedded relation without !inner does NOT filter the parent
   // rows in PostgREST — it only nulls the embed, so start/end were silently
   // ignored and this endpoint returned all-time totals regardless of range.
+  const result = await reportRows<any>((lo, hi) => {
   let query = admin
     .from("delivery_items")
     .select(`
-      item_id, quantity, line_total,
+      item_id, quantity, line_total, unit, size_label,
       items ( id, name, category, unit_type ),
       deliveries!inner ( delivery_date )
     `);
@@ -35,8 +37,10 @@ export async function GET(request: Request) {
   if (start) query = query.gte("deliveries.delivery_date", start);
   if (end) query = query.lte("deliveries.delivery_date", end);
 
-  const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return query.order("id").range(lo, hi);
+  }).catch(() => null);
+  if (!result) return NextResponse.json({ error: "Unable to load the complete report." }, { status: 503 });
+  const { data } = result;
 
   // Aggregate by item
   const itemMap: Record<string, {
@@ -51,20 +55,20 @@ export async function GET(request: Request) {
 
   for (const di of data ?? []) {
     if (!di.items || !di.deliveries) continue;
-    const id = di.item_id;
+    const { key: id, size, unit } = measure(di);
     if (!itemMap[id]) {
       itemMap[id] = {
-        item_id: id,
-        name: di.items.name,
+        item_id: di.item_id,
+        name: [di.items.name, size].filter(Boolean).join(" · "),
         category: di.items.category,
-        unit: di.items.unit_type,
+        unit,
         total_quantity: 0,
         total_value: 0,
         order_count: 0,
       };
     }
-    itemMap[id].total_quantity += di.quantity ?? 0;
-    itemMap[id].total_value += di.line_total ?? 0;
+    itemMap[id].total_quantity += Number(di.quantity ?? 0);
+    itemMap[id].total_value += Number(di.line_total ?? 0);
     itemMap[id].order_count += 1;
   }
 

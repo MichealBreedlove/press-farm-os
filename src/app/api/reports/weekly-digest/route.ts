@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { addDaysISO, todayPacific } from "@/lib/utils";
+import { digestWindow, reportRows } from "@/lib/reports/complete";
 import { createClient } from "@/lib/supabase/server";
 import { ADMIN_EMAIL } from "@/lib/constants";
 import { getAnthropicClient, HAIKU_MODEL } from "@/lib/anthropic/client";
@@ -55,8 +55,7 @@ async function sendDigest({ isCron }: { isCron: boolean }) {
   const admin = createAdminClient();
 
   // Date range: last 7 days
-  const end = todayPacific();
-  const start = addDaysISO(end, -7);
+  const { start, end } = digestWindow();
 
   // Cron never re-sends a window that already went out (double fire, retry,
   // or a manual Send Now earlier the same day). Manual sends always go.
@@ -69,27 +68,20 @@ async function sendDigest({ isCron }: { isCron: boolean }) {
     }
   }
 
-  // Fetch deliveries
-  const { data: deliveries } = await (admin as any)
-    .from("deliveries")
-    .select("delivery_date, total_value, restaurants(name)")
-    .gte("delivery_date", start)
-    .lte("delivery_date", end)
-    .order("delivery_date", { ascending: true });
-
-  // Fetch expenses
-  const { data: expenses } = await (admin as any)
-    .from("farm_expenses")
-    .select("amount, category, description")
-    .gte("date", start)
-    .lte("date", end);
-
-  // Fetch labor
-  const { data: labor } = await (admin as any)
-    .from("labor_entries")
-    .select("worker_name, hours, hourly_rate")
-    .gte("date", start)
-    .lte("date", end);
+  const input = await Promise.all([
+    reportRows<any>((lo, hi) => admin.from("deliveries")
+      .select("delivery_date, total_value, restaurants(name)")
+      .gte("delivery_date", start).lte("delivery_date", end)
+      .order("delivery_date").order("id").range(lo, hi)),
+    reportRows<any>((lo, hi) => admin.from("farm_expenses")
+      .select("amount, category, description").gte("date", start).lte("date", end)
+      .order("id").range(lo, hi)),
+    reportRows<any>((lo, hi) => admin.from("labor_entries")
+      .select("worker_name, hours, hourly_rate").gte("date", start).lte("date", end)
+      .order("id").range(lo, hi)),
+  ]).catch(() => null);
+  if (!input) return NextResponse.json({ success: false, error: "Unable to read the entire week. No digest sent." }, { status: 503 });
+  const [{ data: deliveries }, { data: expenses }, { data: labor }] = input;
 
   // Calculate totals
   const totalRevenue = (deliveries ?? []).reduce((s: number, d: any) => s + (d.total_value ?? 0), 0);

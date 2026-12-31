@@ -77,12 +77,13 @@ describe("receiver quantities", () => {
   it("leaves unmatched sizes intact and keeps different units in separate rows", () => {
     const small = order({ id: "s", size_label: "Small", quantity_requested: 2, quantity_fulfilled: 2 });
     const lines = buildReceiverLines([order(), small], [
-      delivery(6, { size_label: " LARGE " }), delivery(1, { unit: "sm" }), delivery(2, { unit: "SM" }),
+      delivery(6, { size_label: " LARGE " }), delivery(1, { unit: "sm", id: "a" }), delivery(2, { unit: "SM", id: "b" }),
     ]);
     expect(lines).toMatchObject([
       { unit: "LG", sizeLabel: "Large", delivered: 6, status: "short" },
       { unit: "LG", sizeLabel: "Small", delivered: 2, status: "ready" },
-      { unit: "SM", delivered: 3, status: "extra" },
+      { unit: "SM", delivered: 1, status: "extra", dbId: "a" },
+      { unit: "SM", delivered: 2, status: "extra", dbId: "b" },
     ]);
   });
 
@@ -128,7 +129,9 @@ describe("receiver quantities", () => {
     const large = order({ quantity_requested: "0.20", quantity_fulfilled: null });
     const lines = buildReceiverLines([large, small], [delivery(0.3, { size_label: null })]);
     expect(lines).toMatchObject([{ delivered: 0.2, status: "ready" }, { delivered: 0.1, status: "ready" }]);
-    expect(buildReceiverLines([], [delivery(0.1), delivery(0.2)])).toMatchObject([{ delivered: 0.3 }]);
+    const extras = buildReceiverLines([], [delivery(0.1, { id: "a" }), delivery(0.2, { id: "b" })]);
+    expect(extras).toMatchObject([{ delivered: 0.1 }, { delivered: 0.2 }]);
+    expect(extras.reduce((sum, line) => sum + line.delivered, 0)).toBeCloseTo(0.3);
   });
 
   it("uses the catalog unit or the materializer's EA default on legacy rows", () => {
