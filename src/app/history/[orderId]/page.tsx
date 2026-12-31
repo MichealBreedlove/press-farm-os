@@ -91,35 +91,24 @@ export default async function OrderDetailPage({
     .eq("order_id", orderId)
     .order("created_at", { ascending: false }) as any;
 
-  // Pull delivery_items for the same date+restaurant so we can surface
-  // "extras" — produce Press Farm threw in that wasn't on the chef's order.
-  // Chef RLS allows reading their own restaurant's deliveries.
-  const { data: chefDelivery } = await supabase
-    .from("deliveries")
-    .select(`
-      id, total_value,
-      delivery_items (
-        id, item_id, quantity, unit, unit_price, is_bonus,
-        items ( id, name, unit_type )
-      )
-    `)
-    .eq("delivery_date", order.delivery_date)
-    .eq("restaurant_id", order.restaurant_id)
-    .maybeSingle() as any;
-
-  // A bonus can also be another portion of a crop the kitchen ordered.
-  const orderedItemIds = new Set<string>(
-    (order.order_items ?? []).map((oi: any) => oi.availability_items?.item?.id).filter(Boolean),
-  );
-  const extras = (chefDelivery?.delivery_items ?? [])
-    .filter((di: any) => di.items && (di.is_bonus === true || !orderedItemIds.has(di.items.id)))
-    .map((di: any) => ({
-      id: di.id,
-      itemName: di.items.name,
-      quantity: Number(di.quantity ?? 0),
-      unit: String(di.unit ?? "").toUpperCase(),
-      unitPrice: di.unit_price != null ? Number(di.unit_price) : null,
-    }));
+  // The order above is read under the signed-in user's own policies. A chef
+  // cannot read financial delivery logs. Return only explicitly marked bonus
+  // produce after verifying membership, scoped to that order's kitchen and day.
+  const { data: membership } = await supabase.from("restaurant_users").select("restaurant_id")
+    .eq("user_id", user.id).eq("restaurant_id", order.restaurant_id).maybeSingle();
+  const { data: bonusRows } = membership && !["draft", "cancelled"].includes(order.status)
+    ? await createAdminClient().from("delivery_items")
+      .select("id, quantity, unit, items(name), deliveries!inner(restaurant_id, delivery_date)")
+      .eq("is_bonus", true)
+      .eq("deliveries.restaurant_id", order.restaurant_id)
+      .eq("deliveries.delivery_date", order.delivery_date)
+    : { data: [] };
+  const extras = (bonusRows ?? []).filter((row: any) => row.items).map((row: any) => ({
+    id: row.id,
+    itemName: row.items.name,
+    quantity: Number(row.quantity),
+    unit: String(row.unit ?? "").toUpperCase(),
+  }));
 
   // Check if ordering is still open for this delivery date
   const { data: deliveryDateRow } = await supabase

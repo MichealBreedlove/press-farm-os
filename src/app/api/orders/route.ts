@@ -439,7 +439,7 @@ export async function POST(request: Request) {
     const msg = String(submitError?.message ?? "");
     if (msg.includes("SUBMISSION_CHANGED")) return conflict();
     if (msg.includes("SEPARATE_CHOICES")) return NextResponse.json({
-      error: "This kitchen order contains separate selections. Contact the farm to adjust them or add items separately.",
+      error: "The form cannot replace every saved line safely. Contact the farm to adjust the order or add items separately.",
       savedOrderId: existingOrder?.id ?? null,
     }, {status:409});
     if (msg.includes("HARVEST_STARTED")) return NextResponse.json({ error: "The farm has already started this order. Add items to the existing order or contact the farm to adjust what is already picked." }, {status:409});

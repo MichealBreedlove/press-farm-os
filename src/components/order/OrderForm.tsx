@@ -37,8 +37,7 @@ interface OrderFormProps extends DraftScope {
   initialNotes?: string;
   /** Edit mode: lines of the existing order that could not be placed on
    *  this form (their unit/size is no longer offered, or the item went
-   *  unavailable). Saving an edit REPLACES the order's items, so these are
-   *  named in the banner before the chef silently loses them. */
+   *  unavailable). Prevent a partial replacement of the saved order. */
   editingDropped?: string[];
   editingConflicts?: string[];
   /** Non-edit mode: the chef-editable order that already exists for this
@@ -366,10 +365,11 @@ function OrderEditor({
     router.push("/order/review");
   }
 
-  if (editingOrderId && editingConflicts.length) return (
+  if (editingOrderId && (editingConflicts.length || editingDropped.length)) return (
     <div role="alert" className="m-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950 space-y-3">
-      <p>The saved order contains separate selections for {editingConflicts.join(", ")}.
-        Editing here would combine them. Contact the farm to change those lines or add items separately.</p>
+      {editingDropped.length > 0 && <p>This menu cannot show every saved item. Your order still includes {editingDropped.join(", ")}.</p>}
+      {editingConflicts.length > 0 && <p>The saved order contains separate selections for {editingConflicts.join(", ")} that this form would combine.</p>}
+      <p>Contact the farm to change those lines or add items separately.</p>
       <Link className="block underline" href={`/history/${editingOrderId}`}>View saved order</Link>
       <Link className="block underline" href={`/order?date=${deliveryDate}`}>Add items to this delivery</Link>
     </div>
@@ -393,13 +393,6 @@ function OrderEditor({
       {editingOrderId && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 space-y-1">
           <p className="text-xs text-amber-700 font-medium">Editing the shared kitchen order. Keep everything the other chefs still need.</p>
-          {editingDropped.length > 0 && (
-            <p className="text-xs text-amber-800 leading-snug">
-              {editingDropped.length} line{editingDropped.length === 1 ? "" : "s"} from your order{" "}
-              {editingDropped.length === 1 ? "is" : "are"} no longer available and will be removed when you save:{" "}
-              <span className="font-medium">{editingDropped.join(", ")}</span>
-            </p>
-          )}
         </div>
       )}
       {/* A chef-editable order already exists for this date. A submit from

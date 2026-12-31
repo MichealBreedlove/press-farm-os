@@ -133,8 +133,14 @@ BEGIN
       INSERT INTO order_items(order_id,availability_item_id,unit_type,size_label,color_key,variety_key,
         menu_section,quantity_requested,unit_price_at_order,notes,created_by)
       VALUES(final_id,avail,line.unit_type,line.size_label,line.color_key,line.variety_key,
-        line.menu_section,line.quantity_requested,line.unit_price_at_order,line.notes,line.created_by);
+        line.menu_section,line.quantity_requested,line.unit_price_at_order,line.notes,line.created_by)
+        RETURNING id INTO matched;
       added := added+1;
+    END IF;
+    -- event_requests.order_item_id uses ON DELETE SET NULL. Keep accepted
+    -- requests attached to their contribution when the source is retired.
+    IF dest.id IS NOT NULL AND line."_existingId" IS NOT NULL THEN
+      UPDATE event_requests SET order_item_id=matched WHERE order_item_id=line."_existingId";
     END IF;
   END LOOP;
 
@@ -220,6 +226,15 @@ BEGIN
     IF v_order.id IS NULL THEN RAISE EXCEPTION 'ORDER_LOCKED'; END IF;
   END IF;
   IF p_edit_order_id IS NOT NULL THEN
+    -- A replacement would erase admin additions absent from the chef menu,
+    -- archived items, or links to accepted advance requests. Allow additions.
+    IF EXISTS (SELECT 1 FROM order_items oi
+      LEFT JOIN availability_items a ON a.id=oi.availability_item_id
+      LEFT JOIN items i ON i.id=a.item_id
+      WHERE oi.order_id=v_order.id AND (a.id IS NULL OR a.status='unavailable'
+        OR i.id IS NULL OR i.is_archived IS TRUE
+        OR EXISTS (SELECT 1 FROM event_requests er WHERE er.order_item_id=oi.id)))
+    THEN RAISE EXCEPTION 'SEPARATE_CHOICES'; END IF;
     -- The chef editor has one quantity per unit/size and one note per menu row.
     -- Also guard drafts already opened before the UI learned this check.
     IF EXISTS (SELECT 1 FROM order_items WHERE order_id=v_order.id

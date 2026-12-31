@@ -196,7 +196,18 @@ export function buildKitchenReceiving(
   const orderItems = orders.flatMap((order) => order.order_items ?? []);
   const eventIds = new Set(orders.filter((order) => order.event_date).flatMap((order) => (order.order_items ?? []).map((line) => line.id)));
   const notes = orders.map((order) => order.freeform_notes?.trim()).filter(Boolean);
-  const lines = buildReceiverLines(orderItems, delivery?.delivery_items ?? []).map((line) => ({
+  // In the interactive view every explicitly added extra has its own receipt.
+  // It may have been packed after the original crop was already checked.
+  const entries = delivery?.delivery_items ?? [];
+  const extras = entries.filter(isAddedExtra);
+  const base = entries.filter(row => !isAddedExtra(row));
+  const portions = orderItems.map(row => {
+    if (!row.picked_at || row.quantity_fulfilled != null || row.is_shorted) return row;
+    const crop = row.availability_items?.items;
+    if (!crop || !extras.some(x => x.items?.id === crop.id && unitKey(x.unit, crop) === unitKey(row.unit_type, crop))) return row;
+    return { ...row, quantity_fulfilled: row.quantity_requested };
+  });
+  const lines = [...buildReceiverLines(portions, base), ...buildReceiverLines([], extras)].map((line) => ({
     ...line,
     status: closed && line.status === "pending" ? "short" as const : line.status,
     isEvent: (line.kind === "order_item" && eventIds.has(line.dbId)) || isEventOnlyItem(line.item),

@@ -157,7 +157,7 @@ export function CalendarView({ batches }: Props) {
   const today = useMemo(() => todayPacific(), []);
 
   const [month, setMonth] = useState(() => {
-    const d = new Date();
+    const d = new Date(today + "T00:00:00Z");
     return { y: d.getUTCFullYear(), m: d.getUTCMonth() };
   });
 
@@ -189,7 +189,7 @@ export function CalendarView({ batches }: Props) {
   }
 
   function jumpToToday() {
-    const d = new Date();
+    const d = new Date(todayPacific() + "T00:00:00Z");
     setMonth({ y: d.getUTCFullYear(), m: d.getUTCMonth() });
   }
 

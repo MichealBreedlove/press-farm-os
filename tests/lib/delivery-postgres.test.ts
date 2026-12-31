@@ -54,6 +54,8 @@ it.skipIf(!run)("reconciles real generated lines, header trigger and crop view i
       ALTER TABLE delivery_items ADD COLUMN received_at timestamptz, ADD COLUMN packed_at timestamptz,
         ADD COLUMN dropped_at timestamptz, ADD COLUMN source_tray_id uuid, ADD COLUMN bonus_note text;
       ${source("135_delivery_integrity.sql")}
+      ${source("139_report_item_measures.sql")}
+      ${source("140_mail_claims.sql")}
       INSERT INTO restaurants VALUES ('${restaurant}');
       INSERT INTO items VALUES ('${crop}', 'Kale Mix', 'greens', 'lg');
     `);
@@ -105,6 +107,10 @@ it.skipIf(!run)("reconciles real generated lines, header trigger and crop view i
     const receipt = JSON.parse(sql(save([group])));
     expect(receipt.lines).toBe(2);
     expect(receipt.deliveries[0].total_value).toBe(53);
+    expect(sql("SELECT count(*),sum(total_revenue) FROM report_item_measures;").split("|").map(Number)).toEqual([2, 53]);
+    expect(sql("SELECT has_table_privilege('anon','farm_mail_claims','SELECT'),has_table_privilege('authenticated','farm_mail_claims','SELECT'),has_table_privilege('service_role','farm_mail_claims','INSERT');")).toBe("f|f|t");
+    sql("INSERT INTO farm_mail_claims(occurrence, recipients) VALUES ('weekly-0',ARRAY['a@example.test']);");
+    expect(() => sql("INSERT INTO farm_mail_claims(occurrence, recipients) VALUES ('weekly-0',ARRAY['a@example.test']);")).toThrow(/duplicate key/);
     const snapshot = () => sql(`SELECT jsonb_build_object('id',d.id,'updated_at',d.updated_at,
       'delivery_date',d.delivery_date,'restaurant_id',d.restaurant_id,'status',d.status,
       'action','Update','lines',(SELECT jsonb_agg(to_jsonb(l) ORDER BY l.quantity) FROM delivery_items l WHERE l.delivery_id=d.id))

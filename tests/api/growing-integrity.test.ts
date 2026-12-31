@@ -19,7 +19,8 @@ function setup(extra: Record<string, any[]> = {}) {
   const rpc = vi.fn().mockResolvedValue({ data: { inserted: 1, superseded: 0 }, error: null });
   const admin = Object.assign(db, { rpc });
   vi.mocked(createAdminClient).mockReturnValue(admin as never);
-  vi.mocked(createClient).mockResolvedValue(db as never);
+  const session = makeSupabaseMock({ profiles: [{ id: "test-admin", role: "admin" }] });
+  vi.mocked(createClient).mockResolvedValue(session as never);
   return admin;
 }
 
@@ -33,6 +34,7 @@ describe("seed history", () => {
     builder.limit.mockResolvedValue({ data: null, error: { message: "Unavailable" } });
     db.from.mockReturnValueOnce(builder);
     expect((await remove()).status).toBe(503);
+    expect(builder.limit).toHaveBeenCalledWith(1);
     expect(db._data.seeds).toHaveLength(1);
   });
   it.each(["seed_sowings", "seed_germination_tests"])("keeps the lot when %s has records", async table => {

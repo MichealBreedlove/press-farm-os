@@ -156,10 +156,11 @@ async function sendDigest({ isCron }: { isCron: boolean }) {
     // comma-separated under weekly_digest_recipients. Falls back through the
     // configured admin email (email_admin is what the settings UI writes;
     // admin_email is the legacy key) to the hardcoded ADMIN_EMAIL.
-    const { data: settingRows } = await (admin as any)
+    const { data: settingRows, error: settingsError } = await (admin as any)
       .from("farm_settings")
       .select("key, value")
       .in("key", ["weekly_digest_recipients", "email_admin", "admin_email"]);
+    if (settingsError || !settingRows) return NextResponse.json({ success: false, error: "Could not verify digest recipients." }, { status: 503 });
     const settingsMap: Record<string, string> = {};
     for (const row of settingRows ?? []) settingsMap[row.key] = row.value ?? "";
 
@@ -226,7 +227,9 @@ async function sendDigest({ isCron }: { isCron: boolean }) {
 
     // Stamp the window once at least one recipient has it.
     if (sent.length > 0) {
-      await upsertFarmSetting(admin, SENT_STAMP_KEY, end);
+      const saved = await upsertFarmSetting(admin, SENT_STAMP_KEY, end);
+      if (!saved) return NextResponse.json({ success: false, accepted: true, to: sent,
+        error: "Digest accepted, but status could not be saved. Check mail history before sending again." }, { status: 503 });
     }
 
     return NextResponse.json({

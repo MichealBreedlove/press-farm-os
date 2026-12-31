@@ -6,7 +6,7 @@ import { StageTimeline } from "@/components/admin/microgreens/StageTimeline";
 import { MarkReadyButton } from "@/components/admin/microgreens/MarkReadyButton";
 import { TrayActionsFooter } from "@/components/admin/microgreens/TrayActionsFooter";
 import { harvestUnitLabel } from "@/lib/microgreens/types";
-import { formatDateTimePacific } from "@/lib/utils";
+import { formatDateTimePacific, todayPacific } from "@/lib/utils";
 import { HARVEST_STAGE_LABELS } from "@/lib/microgreens/constants";
 import type { MicrogreenHarvestStage } from "@/types/database";
 
@@ -44,8 +44,9 @@ export default async function TrayDetailPage({ params }: { params: Promise<{ id:
 
   const crop = tray.batch?.crop;
   // Default distribution month = when the tray was actually producing.
-  const producingMonth = (tray.harvesting_start ?? tray.sow_date ?? new Date().toISOString())
-    .slice(0, 7);
+  const producingMonth = (tray.harvesting_start
+    ? todayPacific(new Date(tray.harvesting_start))
+    : tray.sow_date ?? todayPacific()).slice(0, 7);
   const totalsByUnit: Record<string, number> = {};
   // Sum harvests per unit — mixing oz and LG/SM/EA into one number is meaningless.
   for (const h of harvests ?? []) {

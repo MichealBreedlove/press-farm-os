@@ -72,6 +72,7 @@ it.skipIf(!run)("serializes concurrent chefs, keeps kitchen portions independent
         ADD COLUMN dropped_at timestamptz, ADD COLUMN received_at timestamptz,
         ADD COLUMN pick_credit numeric DEFAULT 0, ADD COLUMN is_shorted boolean DEFAULT false,
         ADD COLUMN field_version uuid DEFAULT gen_random_uuid();
+      CREATE TABLE event_requests(order_item_id uuid REFERENCES order_items(id) ON DELETE SET NULL);
       CREATE TABLE planting_harvests(order_item_id uuid REFERENCES order_items(id) ON DELETE CASCADE);
       CREATE TABLE order_audit(order_id uuid REFERENCES orders(id) ON DELETE CASCADE,restaurant_id uuid,
         delivery_date date,actor_id uuid,actor_name text,action text,detail jsonb);
@@ -86,6 +87,7 @@ it.skipIf(!run)("serializes concurrent chefs, keeps kitchen portions independent
         ('${eventItem}','${eventKitchen}','${day}','available','${mint}',now()),
         ('${id(15)}','${press}','${day}','available','${mint}',now()),
         ('${id(16)}','${press}','${day}','unavailable','${second}',now());
+      GRANT SELECT ON items,event_requests TO authenticated;
       GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
       BEGIN;
       ${readFileSync(join("supabase/migrations","136_order_integrity.sql"),"utf8")}
@@ -125,11 +127,26 @@ it.skipIf(!run)("serializes concurrent chefs, keeps kitchen portions independent
     expect(()=>sql(edit(moving,saved,next,[editLine(3,firstLine),editLine(-1)]))).toThrow("EMPTY_ORDER");
     expect(total()).toBe("2");
     expect(snapshot(moving)).toBe(saved);
+    sql(`INSERT INTO event_requests VALUES ('${firstLine}')`);
     expect(sql(edit(moving,saved,next,[editLine(3,firstLine),editLine(4)]))).toBe(source);
+    expect(sql("SELECT order_item_id FROM event_requests")).toBe(lineId);
     expect(total()).toBe("9");
     sql(`INSERT INTO planting_harvests VALUES ('${lineId}')`);
     expect(()=>sql(`SET ROLE service_role; DELETE FROM orders WHERE id='${source}'`)).toThrow("HARVEST_STARTED");
     expect(sql("SELECT count(*) FROM planting_harvests")).toBe("1");
+
+    // A visible-only replacement from a stale editor must preserve a hidden line.
+    const hiddenOrder=JSON.parse(sql(v3(1,"with-hidden"))).order_id;
+    const visibleLine=sql(`SELECT id FROM order_items WHERE order_id='${hiddenOrder}'`);
+    sql(edit(hiddenOrder,snapshot(hiddenOrder),day,[editLine(1,visibleLine),{...editLine(2),item_id:second}]));
+    const hiddenRevision=sql(`SELECT last_edited_at FROM orders WHERE id='${hiddenOrder}'`);
+    const partial=asChef(chefA,`SELECT submit_kitchen_order_v3('${press}','${day}',NULL,
+      '[{"availability_item_id":"${id(15)}","quantity_requested":4,"unit_price_at_order":2,"unit_type":"lbs"}]'::jsonb,
+      'partial','partial-edit','${hiddenOrder}','${hiddenRevision}')`);
+    expect(() => sql(partial)).toThrow("SEPARATE_CHOICES");
+    expect(sql(`SELECT sum(quantity_requested) FROM order_items WHERE order_id='${hiddenOrder}'`)).toBe("3");
+    expect(JSON.parse(sql(v3(1,"add-anyway"))).order_id).toBe(hiddenOrder);
+    expect(sql(`SELECT sum(quantity_requested) FROM order_items WHERE order_id='${hiddenOrder}'`)).toBe("4");
 
     const event=(token:string,qty=2)=>`SET ROLE service_role; SELECT submit_event_order_v1(
       '${eventActor}','${eventKitchen}','${day}','${next}','Farm dinner','Dinner',

@@ -399,7 +399,7 @@ export async function loadPickSources(admin: AdminClient, itemIds: string[], dat
  * harvest — today, or failing that on the delivery date (a pick ticked the
  * evening before). A crop with no planting in harvest records nothing: most
  * of the catalog is not planted through the calendar. One record per line.
- * Un-ticked: the line's record is removed.
+ * Migration 126 atomically handles any uncheck, including remaining credit.
  *
  * Never throws — a pick that saved must not fail because of the record.
  */
@@ -414,11 +414,10 @@ export async function recordPicks(
   const ids = Array.from(new Set(lineIds.filter(Boolean)));
   if (ids.length === 0) return;
   try {
-    if (!picked) {
-      const { error } = await admin.from("planting_harvests").delete().in("order_item_id", ids);
-      if (error) console.error("[PLANTING] harvest record clear failed", error);
-      return;
-    }
+    // adjust_field_estimate (126) already removed the untouched estimate
+    // for zero credit or reduced it to the remaining amount. A second delete
+    // here could erase a later pick, a measurement or a manager correction.
+    if (!picked) return;
 
     // Checking a whole row after one kitchen was already picked, or retrying
     // after a lost response, must not erase measured amounts or corrections.

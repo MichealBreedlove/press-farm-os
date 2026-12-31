@@ -183,3 +183,14 @@ it("keeps repeated extras and their receiving checks independent in either order
     expect(lines.find(l => l.receivedAt)).toMatchObject({ dbId: "old", delivered: 1 });
   }
 });
+
+it("asks for a separate check on a late bonus of the same crop", () => {
+  const late = delivery(2, { id: "50464558-abcd-8123-a456-789abcdef012", is_bonus: true });
+  const kitchen = buildKitchenReceiving([{ order_items: [order({ received_at: "yesterday", picked_at: "yesterday" })] }],
+    { delivery_items: [delivery(8), late] });
+  expect(kitchen.lines).toMatchObject([
+    { dbId: "order-1", delivered: 8, receivedAt: "yesterday" },
+    { dbId: late.id, delivered: 2, receivedAt: null, status: "extra" },
+  ]);
+  expect(receivingProgress(kitchen.lines)).toMatchObject({ checked: 1, remaining: 1 });
+});
