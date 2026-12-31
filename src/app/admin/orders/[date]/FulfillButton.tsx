@@ -37,7 +37,8 @@ export function FulfillButton({ orderId, currentStatus }: Props) {
       if (res.ok) {
         router.refresh();
       } else {
-        setError("Failed to update. Please refresh.");
+        const body = await res.json().catch(() => null);
+        setError(body?.error ?? "Failed to update. Please refresh.");
       }
     } catch {
       setError("Network error.");

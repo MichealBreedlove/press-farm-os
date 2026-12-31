@@ -91,7 +91,7 @@ export default async function EventOrderPage({
     // Render the rows materializeRollover returns (target-date ids). A
     // refetch here would be served from React's per-render fetch memo and
     // replay the prior-date ids — see materializeRollover's doc comment.
-    if (isInherited && (rawItems ?? []).length > 0) {
+    if (process.env.VERCEL_ENV !== "preview" && isInherited && (rawItems ?? []).length > 0) {
       rawItems = await materializeRollover(createAdminClient(), rawItems!, selectedDeliveryDate);
     }
 

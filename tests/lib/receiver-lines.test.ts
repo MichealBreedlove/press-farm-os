@@ -170,3 +170,13 @@ describe("kitchen receiving overview", () => {
     expect(receivingProgress([])).toEqual({ total: 0, checked: 0, remaining: 0, percent: 0 });
   });
 });
+
+it("keeps repeated extras and their receiving checks independent in either order", () => {
+  const rows = [delivery(1, { id: "old", received_at: "2026-12-30T10:00:00Z" }), delivery(2, { id: "new" })];
+  for (const entries of [rows, [...rows].reverse()]) {
+    const lines = buildReceiverLines([], entries);
+    expect(receivingProgress(lines)).toMatchObject({ total: 2, checked: 1, remaining: 1 });
+    expect(lines.find(l => !l.receivedAt)).toMatchObject({ dbId: "new", delivered: 2 });
+    expect(lines.find(l => l.receivedAt)).toMatchObject({ dbId: "old", delivered: 1 });
+  }
+});

@@ -158,16 +158,18 @@ export function buildReceiverLines(
   }
   for (const { orders, entries } of groups.values()) {
     if (!orders.length) {
-      // No order for this crop and unit. Combine repeated extras only once.
-      const first = entries[0];
-      const item = first.items!;
-      lines.push({
-        item, unit: unitKey(first.unit, item),
-        sizeLabel: first.size_label ?? null, colorKey: null, varietyKey: null,
-        ordered: 0, delivered: quantity(entries.reduce((sum, row) => sum + Number(row.quantity), 0)),
-        status: "extra", shortageReason: null,
-        dbId: first.id, kind: "delivery_item", receivedAt: first.received_at ?? null,
-      });
+      // Each check belongs to exactly one delivery row. A prior check must
+      // never transfer to additional produce, even when the crop is identical.
+      for (const entry of entries) {
+        const item = entry.items!;
+        lines.push({
+          item, unit: unitKey(entry.unit, item),
+          sizeLabel: entry.size_label ?? null, colorKey: null, varietyKey: null,
+          ordered: 0, delivered: quantity(Number(entry.quantity)),
+          status: "extra", shortageReason: null,
+          dbId: entry.id, kind: "delivery_item", receivedAt: entry.received_at ?? null,
+        });
+      }
       continue;
     }
     reconcile(orders, entries);

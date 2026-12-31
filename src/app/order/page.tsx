@@ -1,4 +1,5 @@
 import { WorkspaceGuide } from "@/components/shared/WorkspaceGuide";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -141,7 +142,7 @@ export default async function OrderPage({
   // ordering) → the edited order's date → next open date.
   let deliveryDate: any = null;
 
-  if (dateOverride && /^\d{4}-\d{2}-\d{2}$/.test(dateOverride) && dateOverride >= minOrderable) {
+  if (!editOrderId && dateOverride && /^\d{4}-\d{2}-\d{2}$/.test(dateOverride) && dateOverride >= minOrderable) {
     const { data: explicit } = await supabase
       .from("delivery_dates")
       .select("id, date, day_of_week, ordering_open")
@@ -161,8 +162,17 @@ export default async function OrderPage({
     deliveryDate = editDate;
   }
 
+  if (editOrderId && (!deliveryDate || deliveryDate.date !== targetDate)) {
+    return (
+      <main className="mx-auto max-w-lg p-6">
+        <h1 className="text-xl font-semibold">This order can no longer be edited</h1>
+        <p className="my-4">Check the original order in History. To order for a different day, choose Order again and review the delivery date.</p>
+        <Link className="underline" href="/history">View order history</Link>
+      </main>
+    );
+  }
   if (!deliveryDate) {
-    // Fall back to next open date (edit date closed or not editing)
+    // A new order can use the next open date.
     const { data: nextDate } = await supabase
       .from("delivery_dates")
       .select("id, date, day_of_week, ordering_open")
@@ -213,7 +223,7 @@ export default async function OrderPage({
   // React memoizes identical GETs within one server render, so the
   // "refetch" replayed the pre-insert result and shipped prior-date ids
   // (2026-09-03 incident — see materializeRollover's doc comment).
-  if (isInherited && (rawItems ?? []).length > 0) {
+  if (!adminPreview && process.env.VERCEL_ENV !== "preview" && isInherited && (rawItems ?? []).length > 0) {
     const adminForMaterialize = createAdminClient();
     rawItems = await materializeRollover(adminForMaterialize, rawItems!, deliveryDate.date);
   }
