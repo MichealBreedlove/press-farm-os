@@ -23,51 +23,28 @@ export async function POST(req: Request) {
   const auth = await requireAdmin(supabase);
   if (!auth.ok) return auth.response;
 
-  const body = await req.json();
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid harvest" }, { status: 400 });
   // quantity + unit (lg/sm/ea) is the current model; yield_oz accepted as a
   // legacy alias. The DB column is still named yield_oz but holds the quantity.
   const { tray_id, delivery_id, restaurant_id, notes } = body;
   const quantity = body.quantity ?? body.yield_oz;
   const unit = body.unit ?? "oz";
-  if (!tray_id || quantity == null || quantity < 0) {
+  if (!tray_id || !Number.isFinite(quantity) || quantity <= 0 || !["lg", "sm", "ea", "oz", "gb"].includes(unit)) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   }
 
   const admin = createAdminClient();
-  const { data: tray } = await (admin as any)
-    .from("microgreen_trays").select("*").eq("id", tray_id).maybeSingle();
-  if (!tray) return NextResponse.json({ error: "Tray not found" }, { status: 404 });
-
-  const { data: batch } = await (admin as any)
-    .from("microgreen_batches").select("crop_id").eq("id", tray.batch_id).maybeSingle();
-  const { data: crop } = await (admin as any)
-    .from("microgreen_crops").select("is_continuous_harvest").eq("id", batch.crop_id).maybeSingle();
-
-  const now = new Date().toISOString();
-  const { data: harvest, error: hErr } = await (admin as any)
-    .from("microgreen_harvests")
-    .insert({
-      tray_id, yield_oz: quantity, unit,
-      delivery_id: delivery_id ?? null,
-      restaurant_id: restaurant_id ?? null,
-      notes: notes ?? null,
-      harvested_at: now,
-    })
-    .select().single();
-  if (hErr) return NextResponse.json({ error: hErr.message }, { status: 500 });
-
-  const update: any = {};
-  if (tray.status === "light" || tray.status === "blackout") {
-    update.status = "harvesting";
-    update.harvesting_start = now;
+  // Lock, check eligibility, insert the cut and finish the tray together.
+  // A retry with the same request ID returns the original accepted cut.
+  const { data: harvest, error } = await (admin as any).rpc("record_microgreen_cut", {
+    p_tray: tray_id, p_quantity: quantity, p_unit: unit, p_delivery: delivery_id ?? null,
+    p_restaurant: restaurant_id ?? null, p_notes: notes ?? null, p_request: body.cut_request_id ?? null,
+  }).single();
+  if (error?.code === "P0002") return NextResponse.json({ error: "Tray not found" }, { status: 404 });
+  if (error?.code === "23514" || error?.code === "23505") {
+    return NextResponse.json({ error: error.message }, { status: 409 });
   }
-  if (!crop.is_continuous_harvest) {
-    update.status = "terminated";
-    update.terminated_at = now;
-  }
-  if (Object.keys(update).length) {
-    await (admin as any).from("microgreen_trays").update(update).eq("id", tray_id);
-  }
-
+  if (error || !harvest) return NextResponse.json({ error: "Could not confirm this cut. Retry with the same details." }, { status: 503 });
   return NextResponse.json({ harvest }, { status: 201 });
 }

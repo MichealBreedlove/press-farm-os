@@ -1,3 +1,4 @@
+import { fetchAllRows } from "@/lib/fetch-all";
 import { requireAdmin } from "@/lib/api-auth";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -32,48 +33,46 @@ export default async function AdminDeliveriesPage({
 }: {
   searchParams: Promise<{ month?: string }>;
 }) {
-  const { month: filterMonth } = await searchParams;
+  const { month } = await searchParams;
+  const filterMonth = month && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined;
   const supabase = await createClient();
   const auth = await requireAdmin(supabase);
   if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const admin = createAdminClient();
 
-  // Upcoming delivery dates (for "Log Delivery" links)
   const today = todayPacific();
-  const { data: upcomingDates } = await admin
-    .from("delivery_dates")
-    .select("date, ordering_open")
-    .gte("date", today)
-    .order("date", { ascending: true })
-    .limit(6);
-
-  // All logged deliveries, most recent first
-  // If a month filter is provided, only return that month
-  let deliveriesQuery = admin
-    .from("deliveries")
-    .select(`
-      id, delivery_date, status, total_value,
-      restaurants ( name )
-    `)
-    .order("delivery_date", { ascending: false });
-
-  if (filterMonth && /^\d{4}-\d{2}$/.test(filterMonth)) {
-    const [y, m] = filterMonth.split("-").map(Number);
-    const start = `${filterMonth}-01`;
-    const end = `${filterMonth}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
-    deliveriesQuery = deliveriesQuery.gte("delivery_date", start).lte("delivery_date", end);
-  } else {
-    deliveriesQuery = deliveriesQuery.limit(60);
-  }
-
-  const { data: deliveries } = await deliveriesQuery;
-
-  // Current month totals
   const currentMonth = today.slice(0, 7);
-  const monthDeliveries = (deliveries ?? []).filter(
-    (d: any) => d.delivery_date.startsWith(currentMonth)
-  );
+  const summaryMonth = filterMonth ?? currentMonth;
+  const historical = summaryMonth !== currentMonth;
+
+  // Keep the recent list compact, but always include the whole boundary
+  // month. A row limit must never truncate totals or finalization warnings.
+  const [upcoming, boundary] = await Promise.all([
+    filterMonth ? null : admin.from("delivery_dates")
+      .select("date, ordering_open").gte("date", today).order("date").limit(6),
+    filterMonth ? null : admin.from("deliveries").select("delivery_date")
+      .order("delivery_date", { ascending: false }).order("id").range(59, 59),
+  ]);
+  if (upcoming?.error || boundary?.error) throw new Error("Could not load delivery dates. Please reload.");
+  const upcomingDates = upcoming?.data;
+  const recentMonth = boundary?.data?.[0]?.delivery_date.slice(0, 7);
+  const { data: deliveries, error } = await fetchAllRows((lo, hi) => {
+    let query = admin.from("deliveries")
+      .select("id, delivery_date, status, total_value, restaurants ( name )")
+      .order("delivery_date", { ascending: false }).order("id");
+    if (filterMonth) {
+      const [year, number] = filterMonth.split("-").map(Number);
+      const lastDay = new Date(year, number, 0).getDate();
+      query = query.gte("delivery_date", filterMonth + "-01").lte("delivery_date", filterMonth + "-" + lastDay);
+    } else if (recentMonth) {
+      query = query.gte("delivery_date", (recentMonth < currentMonth ? recentMonth : currentMonth) + "-01");
+    }
+    return query.range(lo, hi);
+  });
+  if (error) throw new Error("Could not load the full delivery history. Please reload.");
+
+  const monthDeliveries = deliveries.filter(d => d.delivery_date.startsWith(summaryMonth));
   const monthTotal = monthDeliveries.reduce(
     (sum: number, d: any) => sum + (d.total_value ?? 0),
     0
@@ -105,9 +104,7 @@ export default async function AdminDeliveriesPage({
       <OrdersViewSwitch view="deliveries" />
       <div className="px-4 py-4 max-w-3xl mx-auto space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-farm-dark">
-            {monthLabel(today)} · {formatCurrency(monthTotal)} across {monthDeliveries.length} {monthDeliveries.length === 1 ? "delivery" : "deliveries"}
-          </p>
+          <h2 className="font-display text-xl text-farm-dark">Delivery log</h2>
           <Link
             href="/admin/calendar"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-farm-green border border-farm-green/30 rounded-lg px-3 py-2 hover:bg-farm-green/5 whitespace-nowrap"
@@ -171,15 +168,15 @@ export default async function AdminDeliveriesPage({
           </section>
         )}
 
-        {/* Current month summary card */}
+        {/* Selected month summary */}
         <div className="card-success">
-          <p className="section-eyebrow with-flower text-white/70">{monthLabel(today)} Total</p>
+          <p className="section-eyebrow with-flower text-white/70">{monthLabel(summaryMonth)} Total</p>
           <p className="text-3xl font-bold mt-2">{formatCurrency(monthTotal)}</p>
           <div className="flex items-center justify-between mt-4">
             <p className="text-sm text-white/80">
-              {monthDeliveries.length} delivery{monthDeliveries.length !== 1 ? "s" : ""} logged
+              {monthDeliveries.length} {monthDeliveries.length === 1 ? "delivery" : "deliveries"} logged
             </p>
-            {monthDeliveries.length > 0 && !allFinalized && (
+            {!historical && monthDeliveries.length > 0 && !allFinalized && (
               <FinalizeButton month={currentMonth} emptyCount={monthEmptyCount} />
             )}
             {allFinalized && (
@@ -255,8 +252,8 @@ export default async function AdminDeliveriesPage({
           ) : (
             <EmptyState
               flower="calendula"
-              title="No deliveries logged yet"
-              body="Pick an upcoming date above to log your first delivery."
+              title={filterMonth ? "No deliveries this month" : "No deliveries logged yet"}
+              body={filterMonth ? "Clear the month filter to see recent deliveries." : "Pick an upcoming date above to log your first delivery."}
             />
           )}
         </section>

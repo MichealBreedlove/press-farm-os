@@ -2,6 +2,8 @@ import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { TrayListClient, type TrayRow } from "@/components/admin/microgreens/TrayListClient";
+import { todayIso, daysBetween } from "@/lib/tasks/dates";
+import { planRows } from "@/lib/microgreens/plan-input";
 import type { MicrogreenTrayStatus } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -11,11 +13,6 @@ type Props = { searchParams: Promise<{ status?: string }> };
 const STATUS_ORDER: MicrogreenTrayStatus[] = [
   "soaking", "blackout", "light", "harvesting", "terminated", "lost",
 ];
-
-function daysBetween(fromIso: string, to: Date): number {
-  const a = new Date(fromIso + "T00:00:00Z").getTime();
-  return Math.round((to.getTime() - a) / (24 * 3600 * 1000));
-}
 
 function statusOrder(s: string): number {
   const order: Record<string, number> = {
@@ -41,9 +38,8 @@ export default async function TraysListPage({ searchParams }: Props) {
   if (statusFilter) q = q.eq("status", statusFilter);
   const { data: trays, error } = await q;
 
-  const { data: allTrays } = await (admin as any)
-    .from("microgreen_trays")
-    .select("status");
+  const allTrays = await planRows<{ status: MicrogreenTrayStatus }>((lo, hi) =>
+    admin.from("microgreen_trays").select("status").order("id").range(lo, hi));
 
   const counts: Record<MicrogreenTrayStatus, number> = {
     soaking: 0, blackout: 0, light: 0, harvesting: 0, terminated: 0, lost: 0,
@@ -59,7 +55,7 @@ export default async function TraysListPage({ searchParams }: Props) {
     return (b.sow_date ?? "").localeCompare(a.sow_date ?? "");
   });
 
-  const now = new Date();
+  const now = todayIso();
 
   function nextTransitionLabel(tray: any): string | null {
     const crop = tray.batch?.crop;
@@ -70,7 +66,7 @@ export default async function TraysListPage({ searchParams }: Props) {
 
     if (tray.status === "soaking") return "→ blackout once soak/presprout completes";
     if (tray.status === "blackout") {
-      const remaining = (crop.blackout_days ?? 0) - daysIn;
+      const remaining = (crop.blackout_days ?? 0) - daysBetween(tray.blackout_start ?? sowDate, now);
       if (remaining > 0) return `→ light in ${remaining} d`;
       if (remaining === 0) return "→ light today";
       return `→ light overdue (${Math.abs(remaining)} d late)`;

@@ -35,11 +35,12 @@ interface Props {
   items: ItemOption[];
   initial?: InitialValues;
   seedId?: string;
+  unitLocked?: boolean;
 }
 
 const CURRENT_YEAR = new Date().getFullYear();
 
-export function SeedForm({ mode, items, initial, seedId }: Props) {
+export function SeedForm({ mode, items, initial, seedId, unitLocked = false }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -173,11 +174,13 @@ export function SeedForm({ mode, items, initial, seedId }: Props) {
             list="seed-unit-suggestions"
             type="text"
             value={quantityUnit}
+            readOnly={unitLocked}
             onChange={(e) => setQuantityUnit(e.target.value)}
             required
             placeholder="packets, g, seeds…"
             className="input-field"
           />
+          {unitLocked && <span className="text-xs text-farm-muted">This unit is fixed because the lot has recorded sowings.</span>}
           <datalist id="seed-unit-suggestions">
             {SEED_QUANTITY_UNIT_SUGGESTIONS.map((u) => (
               <option key={u} value={u} />

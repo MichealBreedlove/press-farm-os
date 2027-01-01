@@ -1,3 +1,4 @@
+import { sendClaimed } from "@/lib/mail-claim";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
@@ -83,7 +84,7 @@ async function sendWeeklyUpdate({
   const weekAnchor = upcomingMondayISO();
 
   // ---- Settings: recipients + saved draft + last-sent guard --------------
-  const { data: settingRows } = await (admin as any)
+  const { data: settingRows, error: settingsError } = await (admin as any)
     .from("farm_settings")
     .select("key, value")
     .in("key", [
@@ -93,6 +94,7 @@ async function sendWeeklyUpdate({
       "weekly_update_postponed_week",
       "weekly_update_send_after",
     ]);
+  if (settingsError || !settingRows) return NextResponse.json({ success: false, error: "Could not read mail settings." }, { status: 503 });
   const settingsMap: Record<string, string> = {};
   for (const row of settingRows ?? []) settingsMap[row.key] = row.value ?? "";
 
@@ -260,12 +262,9 @@ async function sendWeeklyUpdate({
 
   const list = Array.from(recipients);
 
-  // Stamp before sending so later invocations see the week as sent.
-  // Test sends never stamp. If all recipients fail, restore the prior stamp.
-  const priorStamp = settingsMap.weekly_update_last_sent_week || null;
-  if (!testTo) {
-    await upsertFarmSetting(admin, "weekly_update_last_sent_week", weekAnchor);
-  }
+  // Scheduled groups have stable membership and a durable receipt per week.
+  // Manual sends intentionally start a new conversation on request.
+  if (isCron) list.sort();
 
   // ONE email addressed to everyone (all recipients on the To line), so the
   // chefs share a single thread and a reply-all reaches the whole group.
@@ -276,17 +275,19 @@ async function sendWeeklyUpdate({
     groups.push(list.slice(i, i + MAX_RECIPIENTS_PER_EMAIL));
   }
   const sendResults = await Promise.allSettled(
-    groups.map((to) =>
-      safeResendSend({
+    groups.map(async (to, index) => {
+      const send = (key?: string) => safeResendSend({
         from: FROM_ADDRESSES.forecast,
         to,
         subject,
         text: fallbackText,
         react: reactEl,
-      }).then((res) => {
-        if (res.error) throw new Error(res.error.message);
-      }),
-    ),
+      }, key ? { idempotencyKey: key } : undefined);
+      if (isCron) return sendClaimed(admin, `weekly-${weekAnchor}-${index}`, to, send);
+      const result = await send();
+      if (result.error || !result.data?.id) throw new Error(result.error?.message || "Missing mail receipt.");
+      return result.data.id;
+    }),
   );
 
   const sent: string[] = [];
@@ -326,12 +327,14 @@ async function sendWeeklyUpdate({
         : null,
   });
 
-  // Total failure: nobody got it, so the week must not read as sent — put
-  // the stamp back so the Monday cron (or a late slot) still tries, and the
-  // watchdog still alerts. A partial send keeps the stamp: re-sending would
-  // double up the chefs who did get it.
-  if (sent.length === 0 && priorStamp !== weekAnchor) {
-    await upsertFarmSetting(admin, "weekly_update_last_sent_week", priorStamp);
+  // A partial automatic attempt can be retried using the saved group receipts.
+  // A manual send keeps its previous behavior and suppresses the scheduled run.
+  if (sent.length && (!isCron || !failed.length)) {
+    const saved = await upsertFarmSetting(admin, "weekly_update_last_sent_week", weekAnchor);
+    if (!saved) return NextResponse.json({
+      success: false, to: sent, accepted: true,
+      error: "The provider accepted the update, but the weekly status could not be saved. Check the send log before resending.",
+    }, { status: 503 });
   }
 
   return NextResponse.json({

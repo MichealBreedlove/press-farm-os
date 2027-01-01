@@ -6,6 +6,7 @@ import { buildOrderEmailItems } from "@/lib/order/email-lines";
 import { recordOrderAudit } from "@/lib/order-audit";
 import { resolveOrderUnitPrice } from "@/lib/pricing";
 import { capText, validateLineOptions } from "@/lib/order-line-validation";
+import { submissionRequest } from "@/lib/order/submission-request";
 import { resolveStaleAvailabilityIds } from "@/lib/orders";
 import { minOrderableDatePacific, ORDER_CUTOFF_LABEL, FARM_TIMEZONE } from "@/lib/utils";
 
@@ -169,16 +170,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Refresh the order form before submitting." }, { status: 400 });
   }
 
-  // Idempotency: a retry of a submission that already committed (e.g. the
-  // response was lost on a flaky connection). The same token on the existing
-  // order means this exact submission already landed — return success without
-  // re-merging (which doubles quantities) or re-notifying.
+  const originalRequest = submissionRequest({
+    restaurant: restaurant_id, date: delivery_date, lines: orderedInput, notes: freeform_notes,
+    edit: editing_order_id, revision: editing_order_revision,
+  });
+  const conflict = () => NextResponse.json({
+    error: "A previous submission used this draft. Check the saved order before adding or editing anything. These changes were not applied.",
+    savedOrderId: existingOrder?.id ?? null,
+  }, {status:409});
   if (existingOrder) {
     const { data: receipt, error: receiptError } = await (supabase as any).from("order_submission_receipts")
-      .select("order_id").eq("order_id", existingOrder.id).eq("submission_token", idempotency_key).eq("submitted_by", user.id).maybeSingle();
+      .select("order_id, request_payload").eq("order_id", existingOrder.id).eq("submission_token", idempotency_key).eq("submitted_by", user.id).maybeSingle();
     if (receiptError) return NextResponse.json({ error: "Could not verify the submission. Nothing was changed." }, { status: 503 });
-    if (receipt || (existingOrder.last_submission_token === idempotency_key && existingOrder.last_edited_by === user.id))
+    if (receipt) {
+      if (receipt.request_payload !== originalRequest) return conflict();
       return NextResponse.json({ data: { orderId: existingOrder.id }, error: null }, { status: 200 });
+    }
+    if (existingOrder.last_submission_token === idempotency_key && existingOrder.last_edited_by === user.id) return conflict();
   }
   if (editing_order_id && (!editing_order_revision || editing_order_id !== existingOrder?.id)) {
     return NextResponse.json({ error: "The order changed. Reopen it before editing; your kitchen's existing order is safe." }, { status: 409 });
@@ -414,13 +422,14 @@ export async function POST(request: Request) {
   // Send contributions, not stale absolute totals. The new RPC serializes
   // submissions for the same kitchen/date, then merges under the lock.
   const { data: submitted, error: submitError } = await (supabase as any).rpc(
-    "submit_kitchen_order_v2",
+    "submit_kitchen_order_v3",
     {
       p_restaurant_id: restaurant_id,
       p_delivery_date: delivery_date,
       p_freeform_notes: freeform_notes ?? null,
       p_lines: incomingLines,
       p_submission_token: idempotency_key,
+      p_request: originalRequest,
       p_edit_order_id: editing_order_id ?? null,
       p_expected_revision: editing_order_revision ?? null,
     },
@@ -428,6 +437,11 @@ export async function POST(request: Request) {
 
   if (submitError || !submitted?.order_id) {
     const msg = String(submitError?.message ?? "");
+    if (msg.includes("SUBMISSION_CHANGED")) return conflict();
+    if (msg.includes("SEPARATE_CHOICES")) return NextResponse.json({
+      error: "The form cannot replace every saved line safely. Contact the farm to adjust the order or add items separately.",
+      savedOrderId: existingOrder?.id ?? null,
+    }, {status:409});
     if (msg.includes("HARVEST_STARTED")) return NextResponse.json({ error: "The farm has already started this order. Add items to the existing order or contact the farm to adjust what is already picked." }, {status:409});
     if (msg.includes("ORDER_LOCKED")) {
       return NextResponse.json(

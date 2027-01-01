@@ -31,6 +31,7 @@ export interface MaterializeOrderLine {
   size_label?: string | null;
   unit_price_at_order?: number | string | null;
   picked_at?: string | null;
+  received_at?: string | null;
   availability_item?: { item?: MaterializeItem | null } | null;
 }
 
@@ -91,8 +92,7 @@ export type SkipReason =
   | "zero_quantity"
   | "quantity_conflict" // resolved picks exceed existing log; operator must reconcile
   | "already_in_db" // (delivery, item, unit, size) row exists — never overwrite
-  | "merged" // folded into a pending row of this batch (same key, same price)
-  | "price_mismatch_first_wins"; // same key pending at a different price — dropped
+  | "merged"; // folded into the same price lot in this batch
 
 export interface SkippedLine {
   orderId: string;
@@ -158,7 +158,7 @@ function linePrice(line: MaterializeOrderLine, item: MaterializeItem, unit: stri
  *     that item+unit (pre-per-size rows would otherwise be double-counted)
  *   • a (delivery, item, unit, size) row already in the DB is never rewritten
  *   • within this batch, lines sharing a key merge their quantities only when
- *     the price matches; otherwise the first line wins
+ *     the price matches. Distinct price lots stay separate.
  */
 export function planDeliveryRows(input: PlanDeliveryRowsInput): DeliveryPlan {
   const { date, orders, existingDeliveries, existingDeliveryItems } = input;
@@ -231,7 +231,6 @@ export function planDeliveryRows(input: PlanDeliveryRowsInput): DeliveryPlan {
   // (Events allows several orders per date) can still merge.
   const rowsToInsert: PlannedDeliveryRow[] = [];
   const pendingByRestaurant = new Map<string, Map<string, PlannedDeliveryRow>>();
-  const batchKeysByRestaurant = new Map<string, Set<string>>();
 
   for (const { order, lines } of ordersWithResolved) {
     const rid = order.restaurant_id;
@@ -246,11 +245,6 @@ export function planDeliveryRows(input: PlanDeliveryRowsInput): DeliveryPlan {
     if (!pending) {
       pending = new Map();
       pendingByRestaurant.set(rid, pending);
-    }
-    let batchKeys = batchKeysByRestaurant.get(rid);
-    if (!batchKeys) {
-      batchKeys = new Set();
-      batchKeysByRestaurant.set(rid, batchKeys);
     }
 
     for (const oi of lines) {
@@ -296,14 +290,13 @@ export function planDeliveryRows(input: PlanDeliveryRowsInput): DeliveryPlan {
         expectedQty.set(fullKey, expected);
         continue;
       }
-      if (batchKeys.has(key)) {
-        const row = pending.get(key);
-        if (row && row.unit_price === unitPrice) {
-          row.quantity += qty;
-          skipped.push({ orderId: order.id, orderItemId: oi.id, reason: "merged" });
-        } else {
-          skipped.push({ orderId: order.id, orderItemId: oi.id, reason: "price_mismatch_first_wins" });
-        }
+      // The historical log is still authoritative on a retry. For a new
+      // log retain every frozen price instead of folding into the first lot.
+      const priceKey = `${key}|${unitPrice}`;
+      const samePrice = pending.get(priceKey);
+      if (samePrice) {
+        samePrice.quantity += qty;
+        skipped.push({ orderId: order.id, orderItemId: oi.id, reason: "merged" });
         continue;
       }
 
@@ -317,8 +310,7 @@ export function planDeliveryRows(input: PlanDeliveryRowsInput): DeliveryPlan {
         unit_price: unitPrice,
       };
       rowsToInsert.push(row);
-      pending.set(key, row);
-      batchKeys.add(key);
+      pending.set(priceKey, row);
     }
   }
 
@@ -352,7 +344,6 @@ const WARN_REASONS: ReadonlySet<SkipReason> = new Set([
   "quantity_conflict",
   "invalid_unit",
   "legacy_sizeless_row",
-  "price_mismatch_first_wins",
   "no_item",
 ]);
 
@@ -367,7 +358,6 @@ export function summarizeSkips(skipped: SkippedLine[]): string | undefined {
     quantity_conflict: "picked quantity exceeds the existing delivery log; review the delivery quantities before sending or fulfilling",
     invalid_unit: "unrecognized unit",
     legacy_sizeless_row: "already covered by an older size-less delivery row",
-    price_mismatch_first_wins: "same item at a different price (first kept)",
     no_item: "missing catalog item",
   };
   return (
@@ -435,7 +425,7 @@ async function writeDeliveryItems(
       id, restaurant_id, delivery_date, status,
       order_items(
         id, quantity_requested, quantity_fulfilled, is_shorted,
-        unit_type, size_label, unit_price_at_order, picked_at,
+        unit_type, size_label, unit_price_at_order, picked_at, received_at,
         availability_item:availability_items(
           item:items(id, name, unit_type, default_price, unit_prices, size_prices)
         )
@@ -468,13 +458,20 @@ async function writeDeliveryItems(
     }));
   }
 
+  const completing = new Set(opts.assumeFulfilledOrderIds ?? []);
   const plan = planDeliveryRows({
     date,
     orders: orders as MaterializeOrder[],
     existingDeliveries: deliveries,
     existingDeliveryItems: existingLines,
-    assumeFulfilledOrderIds: opts.assumeFulfilledOrderIds,
+    assumeFulfilledOrderIds: completing,
   });
+  const unresolved = new Set((orders as MaterializeOrder[]).filter(o => completing.has(o.id))
+    .flatMap(o => (o.order_items ?? []).filter(l => !l.picked_at && !l.received_at && !l.is_shorted).map(l => l.id)));
+  if (plan.skipped.some(s => s.reason === "finalized_delivery" && completing.has(s.orderId) && unresolved.has(s.orderItemId))) {
+    const warning = "This order has a signed or finalized delivery. Review it before completing the order.";
+    return { created: 0, failed: true, conflict: true, warning, error: warning };
+  }
   const warning = summarizeSkips(plan.skipped);
   if (plan.skipped.some(s => s.reason === "quantity_conflict")) {
     return { created: 0, failed: true, conflict: true, warning, error: "Picked quantities exceed existing delivery log" };

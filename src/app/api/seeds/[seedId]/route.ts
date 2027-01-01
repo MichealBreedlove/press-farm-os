@@ -112,19 +112,29 @@ export async function PATCH(request: Request, { params }: { params: Params }) {
   }
 
   const admin = createAdminClient();
+  if (updates.quantity_unit !== undefined) {
+    const lot = await admin.from("seeds").select("quantity_unit").eq("id", seedId).maybeSingle();
+    if (lot.error || !lot.data) return NextResponse.json({ error: "Could not verify the lot unit." }, { status: 503 });
+    if (lot.data.quantity_unit !== updates.quantity_unit) {
+      const usage = await admin.from("seed_sowings").select("id").eq("seed_id", seedId).limit(1);
+      if (usage.error || !usage.data) return NextResponse.json({ error: "Could not verify seed use." }, { status: 503 });
+      if (usage.data.length) return NextResponse.json({ error: "The unit is fixed after the first sowing." }, { status: 409 });
+    }
+  }
   const { data: seed, error } = await admin
     .from("seeds")
     .update(updates)
     .eq("id", seedId)
     .select("*")
     .single();
+  if (error?.code === "23514") return NextResponse.json({ error: error.message }, { status: 409 });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ seed });
 }
 
 /**
  * DELETE /api/seeds/[seedId]
- * Only allowed if the seed has no sowings. Otherwise client should
+ * Only allowed if the seed has no sowings or tests. Otherwise client should
  * PATCH status to 'discarded' to archive without losing history.
  */
 export async function DELETE(_req: Request, { params }: { params: Params }) {
@@ -134,19 +144,20 @@ export async function DELETE(_req: Request, { params }: { params: Params }) {
   const { seedId } = await params;
   const admin = createAdminClient();
 
-  const { count } = await admin
-    .from("seed_sowings")
-    .select("id", { count: "exact", head: true })
-    .eq("seed_id", seedId);
-
-  if ((count ?? 0) > 0) {
-    return NextResponse.json(
-      { error: "Cannot delete a seed with logged sowings. Set status to 'discarded' instead." },
-      { status: 409 },
-    );
+  const [sowings, tests] = await Promise.all([
+    admin.from("seed_sowings").select("id").eq("seed_id", seedId).limit(1),
+    admin.from("seed_germination_tests").select("id").eq("seed_id", seedId).limit(1),
+  ]);
+  if (sowings.error || tests.error || !sowings.data || !tests.data) {
+    return NextResponse.json({ error: "Could not verify seed history. Try again." }, { status: 503 });
   }
-
+  const preserve = () => NextResponse.json(
+    { error: "This lot has recorded history. Discard it to preserve that history." },
+    { status: 409 },
+  );
+  if (sowings.data.length || tests.data.length) return preserve();
   const { error } = await admin.from("seeds").delete().eq("id", seedId);
+  if (error?.code === "23503") return preserve();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

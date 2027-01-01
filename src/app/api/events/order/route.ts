@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireUser } from "@/lib/api-auth";
+import { submissionRequest } from "@/lib/order/submission-request";
 import { recordOrderAudit } from "@/lib/order-audit";
 import { resolveOrderUnitPrice } from "@/lib/pricing";
 import { MAX_LINE_TEXT, capText, isIsoDate, validateLineOptions } from "@/lib/order-line-validation";
@@ -19,9 +20,7 @@ import { todayPacific, minOrderableDatePacific, ORDER_CUTOFF_LABEL, FARM_TIMEZON
  *                     harvest, and the admin orders dashboard)
  *
  * Submissions are AUTO-CONFIRMED: they land straight in the orders system for
- * the chosen delivery date (no admin review step). One order per delivery date
- * for the Events restaurant — re-submitting REPLACES that order's items
- * ("last save wins", same rule as chef orders).
+ * the chosen delivery date. Each new submission is a distinct event order.
  *
  * Gating: only the shared Events account (restaurant slug 'events') may post
  * here. The Events restaurant id is derived server-side from the session — the
@@ -108,6 +107,9 @@ export async function POST(request: Request) {
     );
   }
 
+  if (typeof idempotency_key !== "string" || !idempotency_key.trim() || idempotency_key.length > 200) {
+    return NextResponse.json({error:"Refresh the event order form before submitting."},{status:400});
+  }
   const today = todayPacific();
   if (event_date < today) {
     return NextResponse.json(
@@ -240,65 +242,26 @@ export async function POST(request: Request) {
   const userNote = (freeform_notes ?? "").trim().slice(0, 2000);
   const composedNotes = userNote ? `${eventLine}\n\n${userNote}` : eventLine;
 
-  // Events orders are NOT one-per-delivery-date: each submission is its own
-  // order so two events delivering the same day stay separate (migration 070
-  // makes the orders uniqueness partial — chef orders only). So we INSERT a
-  // fresh order every time rather than upserting through the chef RPC. Writes
-  // go through the service-role client; the route already authenticated the
-  // Events account and derived the restaurant server-side.
   const admin = createAdminClient(user.id);
-  const now = new Date().toISOString();
-
-  // Idempotency: a retry carrying the same token must not create a second
-  // order. Tokens are unique per submission (the client mints a new one each
-  // time), so a prior order with this token means the write already landed.
-  if (idempotency_key) {
-    const { data: dupe } = await (admin as any)
-      .from("orders")
-      .select("id")
-      .eq("restaurant_id", restaurantId)
-      .eq("last_submission_token", idempotency_key)
-      .maybeSingle();
-    if (dupe?.id) {
-      return NextResponse.json({ data: { orderId: dupe.id }, error: null }, { status: 200 });
-    }
+  const { data: submitted, error: submitError } = await (admin as any).rpc("submit_event_order_v1", {
+    p_actor: user.id, p_kitchen: restaurantId, p_date: delivery_date, p_event: event_date,
+    p_name: eventLabel, p_notes: composedNotes, p_lines: lines, p_token: idempotency_key,
+    p_request: submissionRequest({restaurant:restaurantId, date:delivery_date, eventDate:event_date,
+      eventName:eventLabel, lines:ordered, notes:userNote}),
+  });
+  if (submitError || !submitted?.order_id) {
+    const message = String(submitError?.message ?? "");
+    if (message.includes("SUBMISSION_CHANGED")) return NextResponse.json({
+      error:"This event was already submitted with different details. Check your order history before submitting a new event.",
+    },{status:409});
+    if (message.includes("ORDERING_CLOSED") || message.includes("AVAILABILITY_CHANGED"))
+      return NextResponse.json({error:"Event availability changed. Reload the menu before submitting."},{status:409});
+    console.error("Events order transaction failed", submitError);
+    return NextResponse.json({error:"Could not confirm the event order. Retry the same submission."},{status:503});
   }
+  const orderId: string = submitted.order_id;
+  if (submitted.replayed) return NextResponse.json({data:{orderId},error:null});
 
-  const { data: inserted, error: insertError } = await (admin as any)
-    .from("orders")
-    .insert({
-      restaurant_id: restaurantId,
-      chef_id: user.id,
-      delivery_date,
-      status: "submitted",
-      freeform_notes: composedNotes,
-      submitted_at: now,
-      last_edited_by: user.id,
-      last_edited_at: now,
-      last_submission_token: idempotency_key ?? null,
-      event_date,
-      event_name: eventLabel,
-    })
-    .select("id")
-    .single();
-
-  if (insertError || !inserted?.id) {
-    console.error("Events order insert error:", insertError);
-    return NextResponse.json({ error: "Failed to save order" }, { status: 500 });
-  }
-  const orderId: string = inserted.id;
-
-  const { error: itemsError } = await (admin as any)
-    .from("order_items")
-    .insert(lines.map((l) => ({ ...l, order_id: orderId })));
-  if (itemsError) {
-    // Roll back the just-created order so we never leave an empty event order.
-    await (admin as any).from("orders").delete().eq("id", orderId);
-    console.error("Events order items insert error:", itemsError);
-    return NextResponse.json({ error: "Failed to save order items" }, { status: 500 });
-  }
-
-  // Accountability + admin notification — both best-effort, never fail the order.
   const { data: actorProfile } = await (supabase as any)
     .from("profiles")
     .select("full_name")

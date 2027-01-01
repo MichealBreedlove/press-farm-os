@@ -61,7 +61,7 @@ describe("autoCompleteHarvestLists", () => {
     expect(mocks.log[0]).toBe("delivery");
     expect(mocks.log.at(-1)).toBe("orders:status");
     expect(mocks.materialize).toHaveBeenCalledWith(expect.anything(), "2026-12-28", { assumeFulfilledOrderIds: ["a"] });
-    expect(mocks.picks).toHaveBeenCalledWith(expect.anything(), ["2"], true, null);
+    expect(mocks.picks).toHaveBeenCalledWith(expect.anything(), ["2"], true, null, "delivery");
     expect(tables.order_items.map((l) => l.quantity_fulfilled)).toEqual([4, 2, 1]); // short stays short
     expect(tables.order_items[2].picked_at).toBeNull();
     expect(tables.orders[0].status).toBe("fulfilled");

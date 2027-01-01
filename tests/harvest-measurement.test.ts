@@ -88,7 +88,7 @@ describe("optional harvest measurements", () => {
     expect(sb._calls).toHaveLength(0);
   });
 
-  it("updates just one pick, preserves that measurement on a repeated check and clears it on undo", async () => {
+  it("updates just one pick and preserves that measurement on a repeated check and undo", async () => {
     const sb = fixture();
     const res = await PATCH(request({ ...measurement, unit:"kg", farm_id:"other", quantity_requested:7 }));
     expect(res.status).toBe(200);
@@ -103,7 +103,8 @@ describe("optional harvest measurements", () => {
     const read = await (await GET(new Request(url))).json();
     expect(read).toMatchObject({ measured:true, quantity:4.5, plantingId:"second" });
     await recordPicks(sb as never,[id],false,"crew");
-    expect(sb._data.planting_harvests.map(p=>p.id)).toEqual(["pick2"]);
+    expect(sb._data.planting_harvests.map(p=>p.id)).toEqual(["pick1", "pick2"]);
+    expect(sb._data.planting_harvests[0]).toMatchObject({ quantity:4.5, notes:MEASURED_PICK });
   });
 
   it("rejects inactive or unrelated roles before making privileged reads", async () => {

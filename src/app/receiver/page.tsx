@@ -62,11 +62,10 @@ export default async function ReceiverPage({ searchParams }: Props) {
     .lte("date", addDaysISO(todayPacific(), 7))
     .order("date", { ascending: true });
 
-  // Restaurants (excluding the legacy Events row — events are now a tag on items)
+  // The dedicated Events kitchen can have several orders on the same day.
   const { data: restaurants, error:restaurantError } = await (admin as any)
     .from("restaurants")
     .select("id, name")
-    .not("name", "ilike", "%event%")
     .order("name");
 
   const restaurantList: { id: string; name: string }[] = restaurants ?? [];

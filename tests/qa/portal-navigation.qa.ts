@@ -32,7 +32,7 @@ test("Edit loads a fresh document and Back skips the saved editor", async ({ pag
   await page.getByRole("button", { name: "Save changes" }).click();
   expect((await save).postDataJSON()).toMatchObject({
     delivery_date: "2026-12-24",
-    known_line_ids: ["line"],
+    expected: { status: "submitted", lines: { line: [2, null] } },
     kept_lines: [{ id: "line", quantity_requested: 2 }],
   });
   await expect(page).toHaveURL("/admin/orders/2026-12-24");

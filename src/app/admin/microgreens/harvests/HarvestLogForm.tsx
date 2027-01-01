@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { YIELD_UNITS, YIELD_UNIT_LABELS, type YieldUnit } from "@/lib/microgreens/types";
@@ -24,6 +24,7 @@ interface DeliveryOption {
  */
 export function HarvestLogForm({ trays, deliveries }: { trays: TrayOption[]; deliveries: DeliveryOption[] }) {
   const router = useRouter();
+  const cutRequest = useRef<string | null>(null);
   const [open, setOpen] = useState(false);
   const [trayId, setTrayId] = useState(trays[0]?.id ?? "");
   const [quantity, setQuantity] = useState("");
@@ -36,23 +37,30 @@ export function HarvestLogForm({ trays, deliveries }: { trays: TrayOption[]; del
   function submit() {
     if (!trayId || !quantity || Number(quantity) <= 0) return;
     setError(null);
+    cutRequest.current ??= crypto.randomUUID();
     start(async () => {
       const res = await fetch("/api/microgreens/harvests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          cut_request_id: cutRequest.current,
           tray_id: trayId,
           quantity: Number(quantity),
           unit,
           delivery_id: deliveryId || null,
           notes: notes || null,
         }),
-      });
+      }).catch(() => null);
+      if (!res) {
+        setError("No response. Retry with the same details to confirm this cut.");
+        return;
+      }
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         setError(j?.error ?? "Log failed.");
         return;
       }
+      cutRequest.current = null;
       setQuantity("");
       setNotes("");
       setOpen(false);

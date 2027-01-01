@@ -17,6 +17,7 @@ export interface MergeableLine {
   variety_key?: string | null;
   menu_section?: string | null;
   quantity_requested: number;
+  unit_price_at_order?: number | null;
   /** Chef's per-line note. Not part of the merge identity. */
   notes?: string | null;
 }
@@ -73,26 +74,30 @@ export function planOrderItemMerge<T extends MergeableLine>(
   existing: ExistingOrderLine[],
   incoming: T[],
 ): { toInsert: T[]; toUpdate: MergeUpdate[] } {
-  const existingByKey = new Map<string, ExistingOrderLine>();
-  for (const ei of existing) existingByKey.set(orderLineKey(ei), ei);
-
-  const toInsert: T[] = [];
-  const toUpdate: MergeUpdate[] = [];
-
+  const key = (line: MergeableLine) => JSON.stringify([orderLineKey(line), line.unit_price_at_order ?? null]);
+  const existingByKey = new Map(existing.map(line => [key(line), line]));
+  const additions = new Map<string, T>();
+  const updates = new Map<string, MergeUpdate>();
   for (const line of incoming) {
-    const match = existingByKey.get(orderLineKey(line));
+    const identity = key(line);
+    const match = existingByKey.get(identity);
     if (match) {
-      toUpdate.push({
+      const current = updates.get(match.id);
+      updates.set(match.id, {
         id: match.id,
-        quantity_requested: Number(match.quantity_requested ?? 0) + Number(line.quantity_requested),
-        notes: mergeLineNotes(match.notes, line.notes),
+        quantity_requested: Number(current?.quantity_requested ?? match.quantity_requested) + Number(line.quantity_requested),
+        notes: mergeLineNotes(current?.notes ?? match.notes, line.notes) ?? current?.notes ?? null,
       });
     } else {
-      toInsert.push(line);
+      const added = additions.get(identity);
+      if (!added) additions.set(identity, { ...line });
+      else {
+        added.quantity_requested = Number(added.quantity_requested) + Number(line.quantity_requested);
+        added.notes = mergeLineNotes(added.notes, line.notes) ?? added.notes;
+      }
     }
   }
-
-  return { toInsert, toUpdate };
+  return { toInsert: [...additions.values()], toUpdate: [...updates.values()] };
 }
 
 /**

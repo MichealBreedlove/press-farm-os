@@ -33,32 +33,45 @@ describe("availability publish results", () => {
     expect(res.status).toBe(503);
     expect(db._calls).toHaveLength(0);
   });
-  it("reports partial publication instead of success when later menus cannot be verified", async () => {
+  it("leaves the baseline untouched when later menus cannot be verified", async () => {
     vi.mocked(fetchAllRows)
       .mockResolvedValueOnce({ data: [{ item_id: "basil", status: "unavailable" }], error: null })
       .mockResolvedValueOnce({ data: [], error: new Error("later menu read failed") });
     const res = await POST(req());
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ success: false, partial: true, error: expect.stringContaining("later menus could not be verified") });
-    expect(db._data.availability_items.find(r => r.restaurant_id === "understudy")?.limited_qty).toBe(5);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ success: false, partial: false });
+    expect(db._calls).toHaveLength(0);
   });
-  it("reports exactly which later menu failed and keeps successful dates", async () => {
-    vi.mocked(fetchAllRows)
-      .mockResolvedValueOnce({ data: [{ item_id: "basil", status: "unavailable" }], error: null })
-      .mockResolvedValueOnce({ data: [{ delivery_date: "2026-12-24", published_at: null }, { delivery_date: "2026-12-26", published_at: null }], error: null });
+  it("publishes all dates in one atomic batch and retries the same full change", async () => {
+    const stamp = "2026-12-10T12:00:00Z";
+    function reads() {
+      vi.mocked(fetchAllRows)
+        .mockResolvedValueOnce({ data: [{ item_id: "basil", status: "unavailable" }], error: null })
+        .mockResolvedValueOnce({ data: [{ item_id: "basil", delivery_date: "2026-12-24", published_at: null },
+          { item_id: "basil", delivery_date: "2026-12-26", published_at: stamp }], error: null });
+    }
     const from = db.from.getMockImplementation()!;
+    const batches: string[][] = [];
     db.from.mockImplementation((table: string) => {
       const query = from(table);
       if (table === "availability_items") {
         const upsert = query.upsert.bind(query);
-        query.upsert = (rows: any[], opts: any) => rows[0]?.delivery_date === "2026-12-24"
-          ? Promise.resolve({ error: new Error("failed date") }) : upsert(rows, opts);
+        query.upsert = (rows: any[], opts: any) => {
+          batches.push(rows.map(row => row.delivery_date));
+          return batches.length === 1 ? Promise.resolve({error:new Error("failed date")}) : upsert(rows,opts);
+        };
       }
       return query;
     });
+    reads();
+    expect((await POST(req())).status).toBe(503);
+    expect(db._data.availability_items).toHaveLength(1);
+    reads();
     const res = await POST(req());
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ success: false, partial: true, carried_forward: ["2026-12-26"], error: expect.stringContaining("2026-12-24") });
+    expect(res.status).toBe(200);
+    const dates = ["2026-12-21","2026-12-24","2026-12-26"];
+    expect(batches).toEqual([dates,dates]);
+    expect(db._data.availability_items.find(r => r.delivery_date === dates[2])?.published_at).toBe(stamp);
     expect(db._data.availability_items.find(r => r.restaurant_id === "understudy")?.limited_qty).toBe(5);
   });
 });

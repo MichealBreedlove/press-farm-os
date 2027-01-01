@@ -18,7 +18,12 @@ export async function GET(request: Request) {
   const denied = requireCronSecret(request);
   if (denied) return denied;
 
-  const summary = await regenerateAllTasksForDefaultFarm();
-  console.log("[CRON] tasks-regenerate", summary);
-  return NextResponse.json({ ok: true, summary });
+  try {
+    const summary = await regenerateAllTasksForDefaultFarm();
+    console.log("[CRON] tasks-regenerate", summary);
+    return NextResponse.json({ ok: true, summary });
+  } catch (error) {
+    console.error("[CRON] tasks-regenerate failed", error);
+    return NextResponse.json({ ok: false, error: "Task generation incomplete" }, { status: 503 });
+  }
 }

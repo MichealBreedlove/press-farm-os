@@ -19,6 +19,14 @@ const offered = [{ id: "mint", status: "available", item: {
 } }] as unknown as AvailabilityItemWithItem[];
 
 describe("chef drafts on a shared device", () => {
+  it("flags separate colors or varieties that would collapse into one quantity cell", () => {
+    const red = { ...line, quantity: 2, colorKey: "red", chefNote: "for garnish" };
+    const yellow = { ...line, colorKey: "yellow", varietyKey: "Lemon", chefNote: "for dessert" };
+    for (const items of [[red, yellow], [yellow, red]]) {
+      expect(placeChefLines(items, offered).conflicts).toEqual(["Mint"]);
+      expect(restoreChefDraft({ ...saved, items }, edit, offered)).toEqual({warning:expect.stringContaining("Mint")});
+    }
+  });
   it("restores the whole draft with separate event notes, including deliberate empty selections", () => {
     const data = { ...saved, items: [line, { ...line, menuSection: "events", chefNote: "small", quantity: 2 }] };
     const parsed = parseDraft(JSON.stringify(data), scope.actorId);

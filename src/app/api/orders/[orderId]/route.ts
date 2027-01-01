@@ -70,6 +70,13 @@ export async function PATCH(
   let warning: string | undefined;
 
   if (status === "fulfilled") {
+    if (existing.status === "fulfilled") return NextResponse.json({ data: existing, error: null, deliveryItemsCreated: 0 });
+    if (existing.status !== "in_progress") return NextResponse.json({ error: "Start picking before completing this order." }, { status: 409 });
+    const { data: unresolved, error: checkError } = await adminClient.from("order_items")
+      .select("id").eq("order_id", orderId).is("picked_at", null).is("received_at", null)
+      .not("is_shorted", "is", true).limit(1);
+    if (checkError || !unresolved) return NextResponse.json({ error: "Could not verify the harvest list. Please retry." }, { status: 503 });
+    if (unresolved.length) return NextResponse.json({ error: "Pick each remaining item or record a shortage first." }, { status: 409 });
     // Write the financial paper trail FIRST. Marking an order fulfilled means
     // it was (or will be) delivered, so the deliveries + delivery_items rows
     // the finance reports read must exist — regardless of whether admin
@@ -102,12 +109,13 @@ export async function PATCH(
     //
     // Group lines by their requested quantity so we issue ~5 batched UPDATEs
     // instead of one per line (most orders have a small set of distinct qtys).
-    const { data: openLines } = await (adminClient as any)
+    const { data: openLines, error: openError } = await (adminClient as any)
       .from("order_items")
       .select("id, quantity_requested")
       .eq("order_id", orderId)
       .eq("is_shorted", false)
       .is("quantity_fulfilled", null);
+    if (openError || !openLines) return NextResponse.json({ error: "Could not verify fulfillment quantities." }, { status: 503 });
     const lines = (openLines ?? []) as Array<{ id: string; quantity_requested: number }>;
     if (lines.length > 0) {
       const byQty = new Map<number, string[]>();
@@ -116,19 +124,22 @@ export async function PATCH(
         arr.push(line.id);
         byQty.set(line.quantity_requested, arr);
       }
-      await Promise.all(
+      const writes = await Promise.all(
         Array.from(byQty.entries()).map(([qty, ids]) =>
           (adminClient as any)
             .from("order_items")
             .update({ quantity_fulfilled: qty })
-            .in("id", ids),
+            .in("id", ids).is("quantity_fulfilled", null).eq("is_shorted", false).or("picked_at.not.is.null,received_at.not.is.null").select("id"),
         ),
       );
+      if (writes.some(r => r.error) || writes.reduce((n,r) => n + (r.data?.length ?? 0), 0) !== lines.length) {
+        return NextResponse.json({ error: "The harvest changed. Refresh and review the order." }, { status: 409 });
+      }
     }
   }
 
   const { data: order, error } = await (adminClient.from("orders") as any)
-    .update({ status })
+    .update({ status }).eq("status", existing.status)
     .eq("id", orderId)
     .select()
     .single();
@@ -153,6 +164,7 @@ export async function PATCH(
           order_items(
             quantity_requested,
             quantity_fulfilled,
+            unit_type,
             is_shorted,
             availability_item:availability_items(
               item:items(name, unit_type)
@@ -170,12 +182,11 @@ export async function PATCH(
         if (chefEmail) {
           const items = (fullOrder.order_items ?? []).map((oi: any) => {
             const item = oi.availability_item?.item;
-            // unit_type may be comma-separated; use the first as display unit
-            const unit = String(item?.unit_type ?? "").split(",")[0]?.trim() ?? "";
+            const unit = oi.unit_type?.trim() || String(item?.unit_type ?? "").split(",")[0].trim();
             return {
               itemName: item?.name ?? "Unknown item",
               requestedQty: oi.quantity_requested,
-              fulfilledQty: oi.quantity_fulfilled ?? oi.quantity_requested,
+              fulfilledQty: oi.quantity_fulfilled ?? (oi.is_shorted ? 0 : oi.quantity_requested),
               unit,
               isShorted: oi.is_shorted ?? false,
             };
@@ -253,15 +264,13 @@ export async function DELETE(
 
   const adminClient = createAdminClient(user.id);
 
-  // Delete order_items first (FK constraint)
-  await (adminClient.from("order_items") as any).delete().eq("order_id", orderId);
-
-  // Delete the order
-  const { error } = await (adminClient.from("orders") as any).delete().eq("id", orderId);
-
-  if (error) {
-    console.error("Order delete error:", error);
-    return NextResponse.json({ error: "Failed to delete order" }, { status: 500 });
+  // A single parent delete cascades atomically. The database guard rejects
+  // any picked or measured child, rolling the entire operation back.
+  const { data: deleted, error } = await (adminClient.from("orders") as any)
+    .delete().eq("id", orderId).in("status", ["draft", "submitted", "in_progress", "cancelled"]).select("id");
+  if (error || !deleted?.length) {
+    if (error) console.error("Order delete error:", error.code);
+    return NextResponse.json({ error: "Could not delete this order. Review its harvest and receiving records before removing it." }, { status: 409 });
   }
 
   return NextResponse.json({ success: true });

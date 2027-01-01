@@ -43,8 +43,7 @@ export interface ReceiverBlock {
 
 /**
  * Use the receiver dashboard's quantity reconciliation for the email summary.
- * Excludes the legacy "Events" pseudo-restaurant; events are now an
- * is_event_item flag on items.
+ * Include the dedicated Events kitchen as well as tagged items.
  */
 export async function buildReceiverBlocks(delivery_date: string): Promise<ReceiverBlock[]> {
   const admin = createAdminClient();
@@ -52,7 +51,6 @@ export async function buildReceiverBlocks(delivery_date: string): Promise<Receiv
   const { data: restaurants, error:restaurantError } = await (admin as any)
     .from("restaurants")
     .select("id, name")
-    .not("name", "ilike", "%event%")
     .order("name");
 
   const { data: orders, error:orderError } = await (admin as any)

@@ -96,11 +96,9 @@ export async function recordWeeklyUpdateAttempt(
  * ('partial' counts — some chefs got it, which is a different and less
  * urgent problem than nobody getting it).
  *
- * The farm_settings.weekly_update_last_sent_week stamp is deliberately NOT
- * accepted as proof: since 2026-10-27 the send route writes it BEFORE the
- * sends (so an overlapping late-slot run can't re-send), which makes it a
- * claim of intent, not of delivery. A failed log insert is logged loudly by
- * recordWeeklyUpdateAttempt; a false alarm from that is the safer failure.
+ * The weekly update log tracks accepted recipients. Scheduled sends use
+ * separate provider receipts for safe retries. A settings stamp alone
+ * cannot establish which recipients the provider accepted.
  */
 export async function hasSuccessfulWeeklyUpdate(
   admin: SupabaseClient,

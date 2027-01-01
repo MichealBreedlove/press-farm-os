@@ -9,6 +9,23 @@ const { createClient } = await import("@/lib/supabase/server");
 const { POST } = await import("@/app/api/microgreens/trays/[id]/advance/route");
 
 describe("POST /api/microgreens/trays/:id/advance", () => {
+  it("does not resurrect a tray cut or lost during an advance", async () => {
+    const sb = makeSupabaseMock({
+      profiles: [{ id: "test-admin", role: "admin" }],
+      microgreen_trays: [{ id: "t1", batch_id: "b1", status: "terminated" }],
+      microgreen_batches: [{ id: "b1", crop_id: "c1" }],
+      microgreen_crops: [{ id: "c1" }],
+    });
+    const read = sb.from("microgreen_trays");
+    read.maybeSingle.mockResolvedValue({ data: { id: "t1", batch_id: "b1", status: "light" }, error: null });
+    const from = vi.fn((table: string) => sb.from(table)).mockReturnValueOnce(read);
+    (createAdminClient as any).mockReturnValue({ ...sb, from });
+    (createClient as any).mockResolvedValue(makeSupabaseMock({profiles: [{ id: "test-admin", role: "admin" }]}));
+    const res = await POST(new Request("http://test/x", { method: "POST" }), { params: Promise.resolve({ id: "t1" }) });
+    expect(res.status).toBe(409);
+    expect(sb._data.microgreen_trays[0].status).toBe("terminated");
+  });
+
   it("advances blackout -> light and sets light_start", async () => {
     const sb = makeSupabaseMock({
       profiles: [{ id: "test-admin", role: "admin" }],

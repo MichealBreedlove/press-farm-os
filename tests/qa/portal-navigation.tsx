@@ -28,6 +28,8 @@ createRoot(document.getElementById("root")!).render(
   view === "editor" ? (
     <AdminOrderEditor
       orderId="fixture"
+      isEventOrder={false}
+      snapshot={{ date: original, revision: null, status: "submitted", notes: null, lines: { line: [2, null] } }}
       sourceDate={original}
       restaurantName="PRESS"
       currentDate={original}

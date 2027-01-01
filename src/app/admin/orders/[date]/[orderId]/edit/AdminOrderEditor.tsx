@@ -8,6 +8,7 @@ import { formatSizeLabel } from "@/lib/leaf-sizes";
 export interface EditorLine {
   id: string;
   itemName: string;
+  note?: string | null;
   category: string;
   unit: string;
   sizeLabel: string | null;
@@ -82,6 +83,14 @@ function SizeChips({
 
 interface Props {
   orderId: string;
+  isEventOrder: boolean;
+  snapshot: {
+    date: string;
+    revision: string | null;
+    status: string;
+    notes: string | null;
+    lines: Record<string, [number, string | null]>;
+  };
   /** The date segment in the URL we came from (for the back link). */
   sourceDate: string;
   restaurantName: string;
@@ -100,6 +109,8 @@ interface Props {
  */
 export function AdminOrderEditor({
   orderId,
+  snapshot,
+  isEventOrder,
   sourceDate,
   restaurantName,
   currentDate,
@@ -109,6 +120,8 @@ export function AdminOrderEditor({
   deliveryDates,
 }: Props) {
   const router = useRouter();
+  // Keep the revision that actually initialized the form, even on a router refresh.
+  const [expected] = useState(snapshot);
   const [deliveryDate, setDeliveryDate] = useState(currentDate);
   const [notes, setNotes] = useState(initialNotes);
   const [lines, setLines] = useState<EditorLine[]>(initialLines);
@@ -177,6 +190,10 @@ export function AdminOrderEditor({
       }))
       .filter((nl) => Number.isFinite(nl.quantity_requested) && nl.quantity_requested > 0);
 
+    if (kept_lines.length !== lines.length || new_lines.length !== newLines.length) {
+      setError("Enter a positive quantity for each line or use the trash icon to remove it.");
+      return;
+    }
     if (kept_lines.length === 0 && new_lines.length === 0) {
       setError("An order needs at least one item. To clear it, delete the order instead.");
       return;
@@ -191,9 +208,7 @@ export function AdminOrderEditor({
           delivery_date: deliveryDate,
           freeform_notes: notes.trim() || null,
           kept_lines,
-          // Every line this page loaded — the server keeps any line that is
-          // not on this list (added since) instead of deleting it.
-          known_line_ids: initialLines.map((l) => l.id),
+          expected,
           new_lines,
         }),
       });
@@ -230,9 +245,8 @@ export function AdminOrderEditor({
         </select>
         {dateChanged && (
           <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 leading-relaxed">
-            Moving this order to a new date. If {restaurantName} already has an order on{" "}
-            {deliveryDates.find((d) => d.date === deliveryDate)?.label ?? "that date"}, the items
-            will be merged into it (matching lines have their quantities added).
+            {isEventOrder ? "This event stays separate from other orders on the new date."
+              : `If ${restaurantName} already has a regular order on this day, matching quantities will be added together.`}
           </p>
         )}
       </section>
@@ -262,6 +276,7 @@ export function AdminOrderEditor({
                 <p className="text-[11px] text-farm-muted uppercase tracking-wider">
                   {l.unit || "—"}
                 </p>
+                {l.note && <p className="text-xs text-farm-muted break-words">{l.note}</p>}
                 <SizeChips
                   options={l.sizeOptions}
                   value={l.sizeLabel}

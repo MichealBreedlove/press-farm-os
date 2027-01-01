@@ -80,8 +80,14 @@ export async function DELETE(
   if (!auth.ok) return auth.response;
 
   const admin = createAdminClient();
-  await retirePlantingTasks(admin, id);
+  const { data: harvests, error: readError } = await admin.from("planting_harvests").select("id").eq("planting_id", id).limit(1);
+  if (readError || !harvests) return NextResponse.json({ error: "Could not verify harvest history. Try again." }, { status: 503 });
+  if (harvests.length) return NextResponse.json({ error: "This planting has harvest records. Mark it terminated to retain them." }, { status: 409 });
+  // The database retires tasks with the deletion. Reconcile any remaining
+  // linked tasks only after a successful delete.
   const { error } = await admin.from("plantings").delete().eq("id", id);
+  if (!error) await retirePlantingTasks(admin, id);
+  if (error?.code === "23503") return NextResponse.json({ error: "This planting has linked history. Mark it terminated instead." }, { status: 409 });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ success: true });

@@ -31,7 +31,7 @@ beforeEach(()=>{
       case "delivery_dates": return {select:()=>({eq:()=>({maybeSingle:()=>({data:{date}})})})};
       case "profiles": return {select:()=>({eq(){return this;},limit(){return this;},maybeSingle:()=>({data:{id:"system"}})})};
       case "farm_settings": return {select:()=>({eq:()=>({maybeSingle:()=>settings})})};
-      case "restaurants": return {select:()=>({not:()=>({order:()=>({data:[{id:"r",name:"PRESS"}]})})})};
+      case "restaurants": return {select:()=>({order:()=>({data:[{id:"r",name:"Events"}]})})};
       case "deliveries": return {select:()=>({eq:()=>({data:[]})})};
       case "orders": return {
         update:()=>({eq:()=>({eq:()=>({count:1})})}),

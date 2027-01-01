@@ -38,7 +38,11 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     .from("microgreen_trays")
     .update(updates)
     .eq("id", (await params).id)
-    .select().single();
+    .eq("status", tray.status)
+    .select().maybeSingle();
+  if (!error && !data) {
+    return NextResponse.json({ error: "The tray changed while you were working. Refresh before advancing it." }, { status: 409 });
+  }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ tray: data });
 }

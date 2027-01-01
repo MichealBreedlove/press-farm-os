@@ -280,6 +280,33 @@ describe("a finished recurring sow becomes a planting", () => {
     expect(sb._data.farm_tasks[0]).toMatchObject({ status: "open", planting_id: null });
   });
 
+  it("keeps a task-created planting after a manual harvest and retains completion", async () => {
+    const sb = seed({ farm_tasks: [recurringTask()] });
+    await complete("rec-1");
+    const id = sb._data.plantings[0].id;
+    sb._data.planting_harvests = [{ id: "measured", planting_id: id, quantity: 3 }];
+    expect((await reopen("rec-1")).status).toBe(409);
+    expect((await del(id)).status).toBe(409);
+    expect(sb._data.plantings[0].id).toBe(id);
+    expect(sb._data.farm_tasks[0].status).toBe("completed");
+    expect(sb._data.planting_harvests[0].quantity).toBe(3);
+  });
+
+  it("undo only unlinks a pre-existing planting that was already planted", async () => {
+    const sb = seed({
+      farm_tasks: [recurringTask()],
+      plantings: [{ id: "grown", farm_id: "farm-1", item_id: RADISH, crop_name: "Radish", status: "planted",
+        sow_date: today, harvest_start: addDaysISO(today, 28), harvest_end: addDaysISO(today, 42), tasks_on: false }],
+      seed_sowings: [{ id: "used", planting_id: "grown", amount_used: 7, notes: "Logged from the Planting Calendar." }],
+    });
+    await complete("rec-1");
+    expect(sb._data.farm_tasks[0].planting_id).toBe("grown");
+    expect((await reopen("rec-1")).status).toBe(200);
+    expect(sb._data.farm_tasks[0].planting_id).toBeNull();
+    expect(sb._data.plantings[0].status).toBe("planted");
+    expect(sb._data.seed_sowings).toHaveLength(1);
+  });
+
   it("leaves other finished tasks alone", async () => {
     const sb = seed({ farm_tasks: [recurringTask({ id: "manual-1", source: "manual", title: "Sow the radishes" })] });
     await complete("manual-1");

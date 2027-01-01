@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getAvailabilityBuckets } from "@/lib/forecasting";
 import { sendPartnerReportEmail } from "@/lib/email";
 import { formatCurrency, formatCurrencyWhole, todayPacific } from "@/lib/utils";
-import { fetchAllRows } from "@/lib/fetch-all";
+import { reportRows, measure, IncompleteReport } from "@/lib/reports/complete";
 import { getProductionValue } from "@/lib/production-value/server";
 import { yearRange, priorYearSpan, pctChange, buildMonthBars } from "@/lib/partner-report";
 import { ADMIN_EMAIL, CATEGORY_LABELS } from "@/lib/constants";
@@ -133,7 +133,8 @@ export async function GET(request: Request) {
     range = monthRange(year, month);
   }
 
-  const result = await buildAndSend(period, range);
+  const result = await buildAndSend(period, range).catch(incompleteResponse);
+  if (result instanceof Response) return result;
   const rejected = "sent" in result && result.sent === false;
   return NextResponse.json(
     { success: !rejected, period, periodLabel: range.label, ...(result as object) },
@@ -173,12 +174,18 @@ export async function POST(request: Request) {
     range = monthRange(year, month);
   }
 
-  const result = await buildAndSend(period, range, { preview });
+  const result = await buildAndSend(period, range, { preview }).catch(incompleteResponse);
+  if (result instanceof Response) return result;
   const rejected = "sent" in result && result.sent === false;
   return NextResponse.json(
     { success: !rejected, period, periodLabel: range.label, preview, ...(result as object) },
     { status: rejected ? 502 : 200 },
   );
+}
+
+function incompleteResponse(error: unknown) {
+  if (!(error instanceof IncompleteReport)) throw error;
+  return NextResponse.json({ success: false, error: error.message }, { status: 503 });
 }
 
 async function buildAndSend(
@@ -190,12 +197,13 @@ async function buildAndSend(
 
   // Partner recipient from farm_settings — graceful skip when unset. A preview
   // goes only to the admin address, never to the partner.
-  const { data: setting } = await admin
+  const { data: setting, error: settingError } = await admin
     .from("farm_settings")
     .select("value")
     .eq("key", preview ? "email_admin" : "email_partner_report")
     .maybeSingle();
 
+  if (settingError) throw new IncompleteReport();
   const toEmail: string | null = setting?.value || (preview ? ADMIN_EMAIL : null);
 
   if (!toEmail) {
@@ -210,7 +218,7 @@ async function buildAndSend(
   // Deliveries in the period (value + restaurant). Strictly bounded to the
   // period's calendar start/end, so a quarter only ever holds its 3 months.
   // Paginated: a full year runs past Supabase's silent 1,000-row cap.
-  const { data: deliveryRows } = await fetchAllRows<any>((from, to) =>
+  const { data: deliveryRows } = await reportRows<any>((from, to) =>
     admin
       .from("deliveries")
       .select("id, delivery_date, total_value, restaurants(name)")
@@ -235,10 +243,10 @@ async function buildAndSend(
 
   // Line items over the period, filtered through the parent delivery's date
   // (an `.in(ids)` list of a year's deliveries would blow the URL length).
-  const { data: itemRows } = await fetchAllRows<any>((from, to) =>
+  const { data: itemRows } = await reportRows<any>((from, to) =>
     admin
       .from("delivery_items")
-      .select("id, quantity, unit, line_total, items(name, category), deliveries!inner(delivery_date)")
+      .select("id, item_id, quantity, unit, size_label, line_total, items(name, category), deliveries!inner(delivery_date)")
       .gte("deliveries.delivery_date", start)
       .lte("deliveries.delivery_date", end)
       .order("id")
@@ -246,27 +254,30 @@ async function buildAndSend(
   );
 
   // Top crops by total delivered value over the period.
-  const itemMap: Record<string, { value: number; qty: number; unit: string | null }> = {};
+  const itemMap: Record<string, { name: string; value: number; qty: number; unit: string }> = {};
+  const crops = new Set<string>();
   const categoryMap: Record<string, { value: number; items: Set<string> }> = {};
   for (const it of itemRows) {
     const name = (it.items as any)?.name ?? "Item";
     const category = (it.items as any)?.category ?? "other";
     const lineValue = Number(it.line_total ?? 0);
-    if (!itemMap[name]) itemMap[name] = { value: 0, qty: 0, unit: it.unit ?? null };
-    itemMap[name].value += lineValue;
-    itemMap[name].qty += Number(it.quantity ?? 0);
+    const { key, size, unit } = measure(it);
+    crops.add(it.item_id);
+    if (!itemMap[key]) itemMap[key] = { name: [name, size].filter(Boolean).join(" · "), value: 0, qty: 0, unit };
+    itemMap[key].value += lineValue;
+    itemMap[key].qty += Number(it.quantity ?? 0);
     if (!categoryMap[category]) categoryMap[category] = { value: 0, items: new Set() };
     categoryMap[category].value += lineValue;
-    categoryMap[category].items.add(name);
+    categoryMap[category].items.add(it.item_id);
   }
   const topItems: PartnerReportLine[] = [];
-  for (const [name, agg] of Object.entries(itemMap)
+  for (const [, agg] of Object.entries(itemMap)
     .sort((a, b) => b[1].value - a[1].value)
     .slice(0, period === "annual" ? 10 : 8)) {
     topItems.push({
-      label: name,
+      label: agg.name,
       value: formatCurrency(agg.value),
-      sub: `${agg.qty % 1 === 0 ? agg.qty : agg.qty.toFixed(1)}${agg.unit ? ` ${agg.unit.toUpperCase()}` : ""}`,
+      sub: `${Number(agg.qty.toFixed(2))}${agg.unit ? ` ${agg.unit.toUpperCase()}` : ""}`,
     });
   }
 
@@ -299,8 +310,8 @@ async function buildAndSend(
       };
     }
   } catch (err) {
-    // Self-harvest is a nice-to-have — never block the report on it.
     console.error("[PARTNER REPORT] production value failed:", err);
+    throw new IncompleteReport();
   }
 
   let annual: PartnerReportAnnual | null = null;
@@ -311,7 +322,7 @@ async function buildAndSend(
     // Year-over-year: the same span one year earlier (a year-to-date report
     // compares against the same stretch last year, not last year's full total).
     const prior = priorYearSpan({ start, end });
-    const { data: priorRows } = await fetchAllRows<any>((from, to) =>
+    const { data: priorRows } = await reportRows<any>((from, to) =>
       admin
         .from("deliveries")
         .select("id, total_value")
@@ -346,7 +357,7 @@ async function buildAndSend(
 
     annual = {
       comparison,
-      itemCount: Object.keys(itemMap).length,
+      itemCount: crops.size,
       months: buildMonthBars(year, byMonth, partialThrough),
       byCategory,
       throughLabel: partialThrough

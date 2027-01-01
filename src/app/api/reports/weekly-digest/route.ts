@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { addDaysISO, todayPacific } from "@/lib/utils";
+import { digestWindow, reportRows } from "@/lib/reports/complete";
 import { createClient } from "@/lib/supabase/server";
 import { ADMIN_EMAIL } from "@/lib/constants";
 import { getAnthropicClient, HAIKU_MODEL } from "@/lib/anthropic/client";
 import WeeklyDigest from "@/emails/weekly-digest";
 import { formatCurrency } from "@/lib/utils";
-import { readFarmSettings, upsertFarmSetting } from "@/lib/weekly-update";
+import { upsertFarmSetting } from "@/lib/weekly-update";
 import { requireCronSecret } from "@/lib/api-auth";
 
 // Three table reads + an Anthropic call + one Resend call per recipient.
@@ -55,41 +55,34 @@ async function sendDigest({ isCron }: { isCron: boolean }) {
   const admin = createAdminClient();
 
   // Date range: last 7 days
-  const end = todayPacific();
-  const start = addDaysISO(end, -7);
+  const { start, end } = digestWindow();
 
   // Cron never re-sends a window that already went out (double fire, retry,
   // or a manual Send Now earlier the same day). Manual sends always go.
   if (isCron) {
-    const stamp = await readFarmSettings(admin, [SENT_STAMP_KEY]);
-    if (stamp[SENT_STAMP_KEY] === end) {
+    const { data: stamp, error } = await admin.from("farm_settings").select("value").eq("key", SENT_STAMP_KEY).maybeSingle();
+    if (error) return NextResponse.json({ success: false, error: "Could not verify digest history." }, { status: 503 });
+    if (stamp?.value === end) {
       const message = `Digest through ${end} already sent — skipping scheduled send.`;
       console.log(`[DIGEST] ${message}`);
       return NextResponse.json({ success: true, skipped: true, message });
     }
   }
 
-  // Fetch deliveries
-  const { data: deliveries } = await (admin as any)
-    .from("deliveries")
-    .select("delivery_date, total_value, restaurants(name)")
-    .gte("delivery_date", start)
-    .lte("delivery_date", end)
-    .order("delivery_date", { ascending: true });
-
-  // Fetch expenses
-  const { data: expenses } = await (admin as any)
-    .from("farm_expenses")
-    .select("amount, category, description")
-    .gte("date", start)
-    .lte("date", end);
-
-  // Fetch labor
-  const { data: labor } = await (admin as any)
-    .from("labor_entries")
-    .select("worker_name, hours, hourly_rate")
-    .gte("date", start)
-    .lte("date", end);
+  const input = await Promise.all([
+    reportRows<any>((lo, hi) => admin.from("deliveries")
+      .select("delivery_date, total_value, restaurants(name)")
+      .gte("delivery_date", start).lte("delivery_date", end)
+      .order("delivery_date").order("id").range(lo, hi)),
+    reportRows<any>((lo, hi) => admin.from("farm_expenses")
+      .select("amount, category, description").gte("date", start).lte("date", end)
+      .order("id").range(lo, hi)),
+    reportRows<any>((lo, hi) => admin.from("labor_entries")
+      .select("worker_name, hours, hourly_rate").gte("date", start).lte("date", end)
+      .order("id").range(lo, hi)),
+  ]).catch(() => null);
+  if (!input) return NextResponse.json({ success: false, error: "Unable to read the entire week. No digest sent." }, { status: 503 });
+  const [{ data: deliveries }, { data: expenses }, { data: labor }] = input;
 
   // Calculate totals
   const totalRevenue = (deliveries ?? []).reduce((s: number, d: any) => s + (d.total_value ?? 0), 0);
@@ -164,10 +157,11 @@ async function sendDigest({ isCron }: { isCron: boolean }) {
     // comma-separated under weekly_digest_recipients. Falls back through the
     // configured admin email (email_admin is what the settings UI writes;
     // admin_email is the legacy key) to the hardcoded ADMIN_EMAIL.
-    const { data: settingRows } = await (admin as any)
+    const { data: settingRows, error: settingsError } = await (admin as any)
       .from("farm_settings")
       .select("key, value")
       .in("key", ["weekly_digest_recipients", "email_admin", "admin_email"]);
+    if (settingsError || !settingRows) return NextResponse.json({ success: false, error: "Could not verify digest recipients." }, { status: 503 });
     const settingsMap: Record<string, string> = {};
     for (const row of settingRows ?? []) settingsMap[row.key] = row.value ?? "";
 
@@ -234,7 +228,9 @@ async function sendDigest({ isCron }: { isCron: boolean }) {
 
     // Stamp the window once at least one recipient has it.
     if (sent.length > 0) {
-      await upsertFarmSetting(admin, SENT_STAMP_KEY, end);
+      const saved = await upsertFarmSetting(admin, SENT_STAMP_KEY, end);
+      if (!saved) return NextResponse.json({ success: false, accepted: true, to: sent,
+        error: "Digest accepted, but status could not be saved. Check mail history before sending again." }, { status: 503 });
     }
 
     return NextResponse.json({

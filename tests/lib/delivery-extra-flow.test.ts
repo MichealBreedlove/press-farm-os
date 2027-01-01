@@ -7,8 +7,8 @@ import { isAddedExtra } from "@/lib/delivery-write";
 
 // Run the real handlers against a private, in-memory store. There is no
 // Supabase connection, live delivery or notification client in this suite.
-const { from, access } = vi.hoisted(() => ({ from: vi.fn(), access: {role:"admin"} }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from }) }));
+const { from, rpc, access } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), access: {role:"admin"} }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from, rpc }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: () => ({}) }));
 vi.mock("@/lib/api-auth", () => ({
   requireRole: () => ({ ok: true, role: access.role }),
@@ -45,6 +45,18 @@ beforeEach(() => {
       order_items: [{ id: "order-line", availability_item: { item }, quantity_requested: 8,
         size_label: "Large", unit_type: "lg", unit_price_at_order: 2, picked_at: "yes" }] }],
   };
+  // Manual edits use the transaction tested in delivery-postgres.test.ts.
+  // Emulate its successful writes and version/lock errors in this flow.
+  rpc.mockImplementation(async (name: string, args: Row) => {
+    expect(name).toBe("save_delivery_logs");
+    expect(args).toMatchObject({ p_import: false, p_preview: false });
+    const g = args.p_logs[0];
+    if (header().closed_at || header().status === "finalized") return { error: { message: "LOCKED_DELIVERY" } };
+    if (header().updated_at !== g.updated_at) return { error: { message: "STALE_DELIVERY" } };
+    await from("delivery_items").upsert(g.lines.map((line: Row) => ({ ...line, delivery_id: header().id })));
+    if (g.removed_line_ids.length) await from("delivery_items").delete().in("id", g.removed_line_ids);
+    return { data: { deliveries: [header()], actions: ["Update"], lines: g.lines.length } };
+  });
   from.mockImplementation((table: string) => {
     if (!(table in tables)) throw Error("Unexpected table " + table);
     const filters: ((row: Row) => boolean)[] = [];
@@ -213,4 +225,18 @@ it.each(["admin","harvester"])("prevents %s removing a regular line marked as bo
     expect((await remove(new Request("https://example.invalid/?lineId="+lines()[0].id),params)).status).toBe(403);
     expect(lines()).toHaveLength(1);
   } finally { access.role="admin"; }
+});
+
+it("requires explicit removals and never interprets a blank price as a deletion", async () => {
+  await extra();
+  await materializeDeliveryItems(store,date);
+  const [bonus, regular] = lines();
+  const before = JSON.stringify(lines());
+  expect((await save([regular])).status).toBe(409);
+  expect((await save([regular, { ...bonus, unit_price: "" }])).status).toBe(400);
+  expect((await save([regular, { ...bonus, quantity: 0 }])).status).toBe(400);
+  expect(JSON.stringify(lines())).toBe(before);
+  expect((await save([{ ...regular, unit_price: 0 }], { removed_line_ids: [bonus.id] })).status).toBe(200);
+  expect(lines()).toHaveLength(1);
+  expect(header().total_value).toBe(0);
 });

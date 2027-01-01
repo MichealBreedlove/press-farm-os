@@ -6,7 +6,8 @@ export async function middleware(request: NextRequest) {
   // inspect real sheets, but never submit an API mutation from a preview.
   const path = request.nextUrl.pathname;
   if (process.env.VERCEL_ENV === "preview" && path.startsWith("/api/") &&
-      !["GET","HEAD","OPTIONS"].includes(request.method) && !path.startsWith("/api/auth/")) {
+      (!["GET","HEAD","OPTIONS"].includes(request.method) || path.startsWith("/api/cron/") ||
+        ["/api/reports/weekly-update", "/api/reports/weekly-digest", "/api/reports/partner-report", "/api/availability/forecast-email"].includes(path)) && !path.startsWith("/api/auth/")) {
     return NextResponse.json({ error: "Preview only. Use Practice for simulated changes." },{status:403});
   }
   return await updateSession(request);

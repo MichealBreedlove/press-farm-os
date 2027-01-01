@@ -66,6 +66,10 @@ export function placeChefLines(items: ChefLine[], catalog: AvailabilityItemWithI
   const mainRows = new Set(items.filter(it => it.menuSection !== "events").map(it => it.availabilityItemId));
   const offered = new Map(catalog.filter(ai => ai.status !== "unavailable").map(ai => [ai.id, ai]));
   const missing: string[] = [];
+  // The picker has one set of options per cell and a single note per row.
+  // An ambiguous edit must never be flattened into a replacement order.
+  const conflicts = new Set<string>();
+  const notes = new Map<string, string>();
 
   for (const it of items) {
     const ai = offered.get(it.availabilityItemId);
@@ -87,12 +91,19 @@ export function placeChefLines(items: ChefLine[], catalog: AvailabilityItemWithI
     if (split) splitOpen[ai.id] = true;
     else if (event) eventChecked[ai.id] = true;
     const key = prefix + cell.key;
-    quantities[key] = (quantities[key] ?? 0) + it.quantity;
+    const row = prefix + ai.id;
+    const note = it.chefNote ?? "";
+    if (key in quantities || (notes.has(row) && notes.get(row) !== note)) {
+      conflicts.add(it.itemName);
+      continue;
+    }
+    notes.set(row, note);
+    quantities[key] = it.quantity;
     if (it.colorKey) itemColors[key] = it.colorKey.split(",").filter(Boolean);
     if (it.varietyKey) itemVarieties[key] = it.varietyKey.split(",").filter(Boolean);
     if (it.chefNote) itemNotes[prefix + ai.id] = it.chefNote;
   }
-  return { missing, quantities, itemColors, itemVarieties, itemNotes, eventChecked, splitOpen };
+  return { missing, conflicts: [...conflicts], quantities, itemColors, itemVarieties, itemNotes, eventChecked, splitOpen };
 }
 
 export function restoreChefDraft(saved: OrderFormData | null, scope: DraftScope, catalog: AvailabilityItemWithItem[]) {
@@ -101,7 +112,10 @@ export function restoreChefDraft(saved: OrderFormData | null, scope: DraftScope,
     return { warning: "This order changed while you were reviewing it. The latest kitchen order is shown. Check it before re-entering your changes." } as const;
   }
 
-  const { missing, ...mapped } = placeChefLines(saved.items, catalog);
+  const { missing, conflicts, ...mapped } = placeChefLines(saved.items, catalog);
+  if (conflicts.length) return {
+    warning: "The draft contains separate choices for " + conflicts.join(", ") + ". Check the saved order before making changes.",
+  } as const;
   // Never restore a partial list into a replacement edit.
   if (missing.length && scope.editingOrderId) {
     return { warning: "The menu changed for " + missing.join(", ") + ". Your draft was set aside. Check the kitchen order before editing." } as const;
