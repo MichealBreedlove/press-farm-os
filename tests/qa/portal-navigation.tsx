@@ -14,7 +14,7 @@ const original = "2026-12-21";
 const moved = "2026-12-24";
 
 if (view === "nav") {
-  history.replaceState(null, "", "/admin/calendar");
+  history.replaceState(null, "", "/admin/" + (params.get("area") ?? "calendar"));
   // Simulate the Next router keeping this layout mounted on the active link.
   document.addEventListener("click", (event) => {
     if ((event.target as HTMLElement).closest("a")) event.preventDefault();

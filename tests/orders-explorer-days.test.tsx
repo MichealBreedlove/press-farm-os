@@ -72,7 +72,7 @@ describe("Order days in Explore", () => {
     expect(text).toContain("2 Order days 15 Qty Ordered 7 Brought In $21.00 Revenue");
     expect(text).toContain("2 order days · Kitchen orders (4)");
     expect(text).toContain("Green basil 1 order day · 11 req");
-    expect(html.match(/href="\/admin\/orders\/2026-12-21"/g)).toHaveLength(3);
+    expect(html.match(/href="\/admin\/orders\/2026-12-21\?view=explore&amp;period=custom&amp;from=2026-12-21&amp;to=2026-12-27"/g)).toHaveLength(3);
     expect(text).toContain("Drafts and cancellations");
     expect(text).toContain("cancelled");
     expect(text).toContain("No line items.");

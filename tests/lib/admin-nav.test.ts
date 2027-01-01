@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ADMIN_NAV_SECTIONS, adminNavFor, resolveActiveHref, ADMIN_TABS, adminSheetSections } from "@/lib/admin-nav";
+import { ADMIN_NAV_SECTIONS, adminNavFor, resolveActiveHref, resolveBottomNavHref, ADMIN_TABS, adminSheetSections } from "@/lib/admin-nav";
 
 describe("resolveActiveHref", () => {
   it("picks the most specific href", () => {
@@ -22,6 +22,29 @@ describe("resolveActiveHref", () => {
   it("does not prefix-match unrelated paths", () => {
     expect(resolveActiveHref("/admin/ordersx")).toBeNull();
     expect(resolveActiveHref("/order")).toBeNull();
+  });
+});
+
+describe("bottom navigation after consolidation", () => {
+  it("selects a visible parent without changing the detailed directory", () => {
+    for (const tool of ["tools", "review", "photos", "data", "audit", "bulk-fill"]) {
+      const path = "/admin/items/" + tool;
+      expect(resolveActiveHref(path)).toBe("/admin/items/tools");
+      expect(resolveBottomNavHref(path)).toBe("/admin/items");
+    }
+    expect(resolveBottomNavHref("/admin/reports/labor-efficiency")).toBe("/admin/reports");
+    expect(resolveBottomNavHref("/admin/settings/emails")).toBe("/admin/settings");
+    expect(resolveBottomNavHref("/admin/inbox/archived")).toBe("/admin/tasks");
+    expect(resolveBottomNavHref("/admin/notes")).toBe("/admin/settings");
+    expect(resolveBottomNavHref("/admin/deliveries/2026-11-30")).toBe("/admin/orders");
+    expect(resolveBottomNavHref("/admin/items-other")).toBeNull();
+  });
+
+  it("keeps every directory entry reachable from the five tabs or five More links", () => {
+    const visible = [...ADMIN_TABS, ...adminSheetSections().flatMap(s => s.links)].map(l => l.href);
+    for (const link of ADMIN_NAV_SECTIONS.flatMap(s => s.links)) {
+      expect(visible).toContain(resolveBottomNavHref(link.href));
+    }
   });
 });
 

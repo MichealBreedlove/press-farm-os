@@ -48,7 +48,7 @@ export default async function ReportsPage({ searchParams }: SectionProps) {
     <header className="page-header print-hide print:hidden">
       <h1 className="page-title">Reports</h1>
     </header>
-    <AdminSections name="reports" active={view.id} />
+    <AdminSections name="reports" active={view.id} query={query} />
     {content()}
   </>;
 }

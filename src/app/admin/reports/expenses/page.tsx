@@ -1,6 +1,11 @@
 import { redirect } from "next/navigation";
+import { isValidMonth } from "@/lib/expenses";
+import type { SectionProps } from "@/lib/admin-workspaces";
 
-// /admin/reports/expenses redirects to the dedicated /admin/expenses page
-export default function AdminReportsExpensesPage() {
-  redirect("/admin/expenses");
+// Older report bookmarks may point at a particular expense month.
+export default async function AdminReportsExpensesPage({ searchParams }: SectionProps) {
+  const { month } = await searchParams;
+  redirect(typeof month === "string" && isValidMonth(month)
+    ? "/admin/expenses?month=" + month
+    : "/admin/expenses");
 }

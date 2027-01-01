@@ -39,7 +39,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { purgeServiceWorkerCache } from "@/components/shared/sw-purge";
-import { ADMIN_TABS, adminSheetSections, resolveActiveHref } from "@/lib/admin-nav";
+import { ADMIN_TABS, adminSheetSections, resolveBottomNavHref } from "@/lib/admin-nav";
 import { cn } from "@/lib/utils";
 
 /** Icon name (from src/lib/admin-nav.ts) → component. Unknown names fall
@@ -103,7 +103,7 @@ function RouteNav({
     router.push("/login");
   }
 
-  const activeHref = resolveActiveHref(pathname);
+  const activeHref = resolveBottomNavHref(pathname);
   const isActive = (href: string) => href === activeHref;
   const inMore = MENU_LINKS.some(link => isActive(link.href));
 
@@ -179,6 +179,7 @@ function RouteNav({
               <Link
                 key={href}
                 href={href}
+                aria-current={active ? "page" : undefined}
                 onClick={() => setMenuOpen(false)}
                 className={cn(
                   "relative flex-1 flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-[10px] leading-3 font-medium transition-colors",
@@ -208,6 +209,7 @@ function RouteNav({
           <button
             onClick={() => setMenuOpen((v) => !v)}
             aria-expanded={menuOpen}
+            aria-current={inMore ? "true" : undefined}
             className={cn(
               "relative flex-1 flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-[10px] leading-3 font-medium transition-colors",
               menuOpen || inMore ? "text-farm-green" : "text-farm-muted"

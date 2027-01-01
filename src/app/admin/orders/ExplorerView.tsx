@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { exploreQuery } from "@/lib/admin-order-links";
 import { countsAsOrder } from "@/lib/order-day";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/fetch-all";
@@ -223,6 +224,7 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
   const restaurantValue = restaurantRaw ?? "all";
 
   const periodKeys = PERIOD_KEYS;
+  const returnQuery = exploreQuery(sp);
 
   return (
       <div className="px-4 py-5 space-y-6 max-w-3xl mx-auto">
@@ -408,12 +410,12 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
               </p>
             </div>
           ) : (
-            <KitchenOrderRows rows={orderRows} />
+            <KitchenOrderRows rows={orderRows} returnQuery={returnQuery} />
           )}
           {otherRows.length > 0 && (
             <div className="mt-5">
               <p className="section-eyebrow text-farm-muted mb-3">Drafts and cancellations · excluded from totals</p>
-              <KitchenOrderRows rows={otherRows} />
+              <KitchenOrderRows rows={otherRows} returnQuery={returnQuery} />
             </div>
           )}
         </section>
@@ -421,7 +423,7 @@ export async function ExplorerView({ searchParams }: { searchParams: ExplorerSea
   );
 }
 
-function KitchenOrderRows({ rows }: { rows: OrderRow[] }) {
+function KitchenOrderRows({ rows, returnQuery }: { rows: OrderRow[]; returnQuery: string }) {
   return (
     <div className="space-y-2">
       {rows.map((o) => (
@@ -452,7 +454,7 @@ function KitchenOrderRows({ rows }: { rows: OrderRow[] }) {
               </ul>
             )}
             <Link
-              href={`/admin/orders/${o.date}`}
+              href={`/admin/orders/${o.date}?${returnQuery}`}
               className="inline-block mt-2 text-xs text-farm-green font-medium"
             >
               Open order day →

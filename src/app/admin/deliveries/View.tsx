@@ -101,7 +101,7 @@ export default async function AdminDeliveriesPage({
       <header className="page-header">
         <h1 className="page-title">Orders</h1>
       </header>
-      <OrdersViewSwitch view="deliveries" />
+      <OrdersViewSwitch view="deliveries" query={{ month: filterMonth }} />
       <div className="px-4 py-4 max-w-3xl mx-auto space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-xl text-farm-dark">Delivery log</h2>
@@ -212,7 +212,7 @@ export default async function AdminDeliveriesPage({
                         {entries.map((d: any, i: number) => (
                           <Link
                             key={d.id}
-                            href={`/admin/deliveries/${d.delivery_date}`}
+                            href={`/admin/deliveries/${d.delivery_date}${filterMonth ? "?month=" + filterMonth : ""}`}
                             className={`flex items-center justify-between px-4 py-3 ${
                               i < entries.length - 1 ? "border-b border-gray-50" : ""
                             }`}

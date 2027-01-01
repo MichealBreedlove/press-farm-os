@@ -49,7 +49,7 @@ export default async function GrowingPage({ searchParams }: SectionProps) {
     <header className="page-header print-hide print:hidden">
       <h1 className="page-title">Growing</h1>
     </header>
-    <AdminSections name="growing" active={view.id} />
+    <AdminSections name="growing" active={view.id} query={query} />
     {content()}
   </>;
 }

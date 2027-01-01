@@ -2,7 +2,7 @@ import Link from "next/link";
 import { CalendarDays, ChartNoAxesCombined, ClipboardList, FileText, HandCoins,
   Mail, Map, MessageSquare, Package, Printer, Search, ShieldCheck,
   Sprout, Sunrise, Truck, Users, Wheat, type LucideIcon } from "lucide-react";
-import { sectionFor, type Workspace } from "@/lib/admin-workspaces";
+import { sectionFor, type Params, type Workspace } from "@/lib/admin-workspaces";
 
 const icons: Record<Workspace, LucideIcon[]> = {
   growing: [Sprout, Map, CalendarDays, Package],
@@ -15,8 +15,8 @@ const icons: Record<Workspace, LucideIcon[]> = {
 
 /** One compact row per workspace, then only the choices for the active group.
  * Links keep Back, reload, deep links and printing usable without client state. */
-export function AdminSections({name, active, date}: {name: Workspace; active: string; date?: string}) {
-  const {heading, groups, group, view, href} = sectionFor(name, {section:active, view:active});
+export function AdminSections({name, active, date, query = {}}: {name: Workspace; active: string; date?: string; query?: Params}) {
+  const {heading, groups, group, view, href} = sectionFor(name, query, active);
   const grid = groups.length===4 ? "grid-cols-4" : groups.length===3 ? "grid-cols-3" : "grid-cols-2";
   const button = "flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg px-1 text-center text-xs font-semibold leading-tight transition-colors sm:text-sm";
   return <div className="border-b border-farm-dark/10 bg-white print-hide print:hidden">
