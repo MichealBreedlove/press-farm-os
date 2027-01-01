@@ -40,7 +40,7 @@ test("incomplete checks never report a clear shift and remaining actions stay av
   await page.goto("/tests/qa/briefing.html?partial");
   await expect(page.getByRole("alert")).toContainText("Some checks are incomplete");
   await expect(page.getByText("Counts unavailable")).toBeVisible();
-  await expect(page.getByRole("link", { name: /Crop margins/ })).toHaveAttribute("href", "/admin/reports/operations#value");
+  await expect(page.getByRole("link", { name: /Crop margins/ })).toHaveAttribute("href", "/admin/reports?section=operations#value");
   await expect(page.getByRole("listitem")).toHaveCount(2);
   await page.getByRole("button", { name: "Deliveries", exact: true }).click();
   await expect(page.getByText("No matches in the available records.")).toBeVisible();

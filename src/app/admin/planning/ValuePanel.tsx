@@ -55,7 +55,7 @@ export default function ValuePanel({ report, names, sample = false }: { sample?:
       <p className="text-stone-600">
         Includes logged and finalized deliveries. Costs are recorded farm-wide, so profit by crop is unknown.
         {" "}A dash means records are missing or incomplete.{" "}
-        {!sample && <Link prefetch={false} href="/admin/reports/production-value" className="font-medium text-pf-green-700 underline underline-offset-2">See self-harvest value separately</Link>}
+        {!sample && <Link prefetch={false} href="/admin/reports?section=production-value" className="font-medium text-pf-green-700 underline underline-offset-2">See self-harvest value separately</Link>}
       </p>
       <details className="border-y border-stone-200">
         <summary className="cursor-pointer py-3 font-medium">Compare the last four weeks</summary>

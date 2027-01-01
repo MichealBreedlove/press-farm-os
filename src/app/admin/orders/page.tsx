@@ -5,7 +5,7 @@ import { DateNav } from "./DateNav";
 import { OrderingToggle } from "./OrderingToggle";
 import { RestaurantWordmark } from "@/components/shared/RestaurantWordmark";
 import { StatusPill } from "@/components/shared/StatusPill";
-import { EditorialHero } from "@/components/shared/EditorialHero";
+import Deliveries from "../deliveries/View";
 import { EmptyState } from "@/components/shared/EmptyState";
 import Link from "next/link";
 import { Fragment } from "react";
@@ -17,6 +17,7 @@ import { OrdersViewSwitch } from "./OrdersViewSwitch";
 interface AdminOrdersPageProps {
   searchParams: Promise<{
     date?: string;
+    month?: string;
     status?: string;
     view?: string;
     when?: string;
@@ -31,7 +32,8 @@ interface AdminOrdersPageProps {
 /**
  * /admin/orders — Orders (server component)
  *
- * Two views on one route, switched by ?view=:
+ * The delivery log and pending orders use ?view=deliveries and ?view=pending.
+ * Other views:
  *   - "date" (default): orders for the next upcoming (or selected) delivery
  *     date. Per-restaurant order cards, date switcher, open/close toggle.
  *   - "explore": period / restaurant / item filters with per-item rollups
@@ -39,6 +41,10 @@ interface AdminOrdersPageProps {
  */
 export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageProps) {
   const sp = await searchParams;
+  if (sp.view === "deliveries") {
+    const month = typeof sp.month === "string" ? sp.month : undefined;
+    return <Deliveries searchParams={Promise.resolve({month})} />;
+  }
   const { date: dateParam, status: statusFilter } = sp;
   const view = sp.view === "explore" ? "explore" : "date";
   const supabase = await createClient();
@@ -63,8 +69,8 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
     return (
       <main className="pb-24">
         <header className="page-header"><h1 className="page-title">Pending Orders</h1></header>
+        <OrdersViewSwitch view="pending" />
         <section className="max-w-3xl mx-auto px-4 py-6 space-y-4">
-          <Link href="/admin/orders" className="text-sm underline">Browse orders by date</Link>
           <nav className="flex flex-wrap gap-3" aria-label="Pending order period">
             {(["all", "overdue", "upcoming"] as const).map(filter => (
               <Link key={filter} href={`/admin/orders?view=pending&when=${filter}`} aria-current={filter === when ? "page" : undefined}
@@ -92,16 +98,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
         <header className="page-header sticky top-0 z-30">
           <h1 className="page-title">Orders</h1>
         </header>
-        <EditorialHero
-          eyebrow="Daily Operations"
-          title="Orders"
-          subtitle="Filter by period and restaurant · see what was ordered · track how much of any item you brought in"
-          flower="gem-marigold"
-          backHref="/admin/dashboard"
-        />
-        <div className="px-4 pt-4 max-w-3xl mx-auto">
-          <OrdersViewSwitch view="explore" />
-        </div>
+        <OrdersViewSwitch view="explore" />
         <ExplorerView searchParams={sp} />
       </main>
     );
@@ -189,16 +186,9 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
           formattedDate={formatDeliveryDate(activeDate)}
         />
       </header>
-      <EditorialHero
-        eyebrow="Daily Operations"
-        title="Orders"
-        subtitle={orderSummary}
-        flower="squash-blossom"
-        backHref="/admin/dashboard"
-      />
-
-      <div className="px-4 py-6 max-w-3xl mx-auto space-y-4">
-        <OrdersViewSwitch view="date" dateParam={activeDate} />
+      <OrdersViewSwitch view="date" dateParam={activeDate} />
+      <div className="px-4 py-4 max-w-3xl mx-auto space-y-4">
+        <p className="text-sm text-farm-muted">{orderSummary}</p>
         {restaurants.map((restaurant) => {
           // A restaurant can have MORE than one order for a date only for the
           // Events team — they place a separate order per event (migration 070).

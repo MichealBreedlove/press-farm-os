@@ -1,12 +1,11 @@
 import { reportRows } from "@/lib/reports/complete";
-import { ReportTabs } from "@/components/admin/ReportTabs";
+import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { AutoPrint } from "@/components/shared/AutoPrint";
 import { PrintButton } from "@/components/shared/PrintButton";
 import ExecutiveDashboard from "./ExecutiveDashboard";
-import { EditorialHero } from "@/components/shared/EditorialHero";
 import { getProductionValue, byMonthToByYear } from "@/lib/production-value/server";
 import { todayPacific } from "@/lib/utils";
 import { FIELD_ACRES, GREENHOUSE_SQ_FT, SQ_FT_PER_ACRE, planterFootprint } from "@/lib/planter-beds/footprint";
@@ -88,10 +87,8 @@ export type ExecutiveData = {
 
 export default async function AdminExecutiveReportsPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const admin = createAdminClient();
 
@@ -381,40 +378,15 @@ export default async function AdminExecutiveReportsPage() {
 
   return (
     <main className="pb-24 bg-farm-cream min-h-screen print:min-h-0 print:pb-0">
-      <header className="page-header no-wordmark print-hide">
-        <div className="flex items-center justify-between">
+      <header className="mx-auto max-w-5xl px-4 pt-3 text-farm-dark print-hide">
+        <div className="flex flex-wrap items-center justify-between">
           <div className="flex items-center gap-2">
-            <a href="/admin/reports" className="text-white/70 hover:text-white">
-              <svg
-                className="w-5 h-5"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M15 19l-7-7 7-7"
-                />
-              </svg>
-            </a>
-            <h1 className="page-title">Executive Summary</h1>
+            <h2 className="font-display text-xl">Executive Summary</h2>
           </div>
           <PrintButton label="Download PDF" />
         </div>
       </header>
       <AutoPrint />
-      <div className="print-hide">
-        <EditorialHero
-          eyebrow="By the Numbers"
-          title="Executive Summary"
-          subtitle="Print-ready full overview · for stakeholders"
-          flower="squash-blossom"
-          backHref="/admin/reports"
-        />
-      </div>
-      <ReportTabs active="executive" />
 
       <ExecutiveDashboard data={execData} />
     </main>

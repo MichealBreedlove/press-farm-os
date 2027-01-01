@@ -1,10 +1,8 @@
-import { ReportTabs } from "@/components/admin/ReportTabs";
-import Link from "next/link";
+import { requireAdmin } from "@/lib/api-auth";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PrintButton } from "@/components/shared/PrintButton";
-import { EditorialHero } from "@/components/shared/EditorialHero";
 import { formatCurrencyWhole } from "@/lib/utils";
 
 function pct(curr: number, prev: number): { text: string; color: string } {
@@ -27,8 +25,8 @@ const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Se
  */
 export default async function YoYReportPage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const admin = createAdminClient();
 
@@ -79,24 +77,15 @@ export default async function YoYReportPage() {
 
   return (
     <main className="pb-24">
-      <header className="page-header">
+      <header className="mx-auto max-w-5xl px-4 pt-3 text-farm-dark">
         <div className="flex items-center gap-3">
-          <Link href="/admin/reports" className="min-w-[44px] min-h-[44px] flex items-center justify-center -ml-2 text-white/70 hover:text-white">←</Link>
           <div className="flex-1">
-            <h1 className="page-title">Year over Year</h1>
-            <p className="text-xs text-white/60">{prevYear} vs {currYear}</p>
+            <h2 className="font-display text-xl">Year over Year</h2>
+            <p className="text-xs text-stone-600">{prevYear} vs {currYear}</p>
           </div>
           <div className="ml-auto"><PrintButton /></div>
         </div>
       </header>
-      <EditorialHero
-        eyebrow="By the Numbers"
-        title="Year over Year"
-        subtitle="Revenue + expense change by month and quarter"
-        flower="green-leaf"
-        backHref="/admin/reports"
-      />
-      <ReportTabs active="yoy" />
 
       <div className="px-4 py-5 space-y-6">
         {/* Year totals */}

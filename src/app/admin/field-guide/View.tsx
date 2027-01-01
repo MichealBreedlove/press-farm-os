@@ -7,7 +7,6 @@ import { loadFieldGuide } from "@/lib/operations/field-guide-server";
 import { loadGround } from "@/lib/operations/field-journal-server";
 import FieldGuide from "./FieldGuide";
 
-export const dynamic = "force-dynamic";
 
 export default async function FieldGuidePage() {
   const auth=await requireAdmin(await createClient());

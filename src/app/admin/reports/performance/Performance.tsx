@@ -33,7 +33,7 @@ export default function Performance({report,sample}:{report:PerformanceReport;sa
         const cls=chip+(span===n?" bg-white text-farm-green-dark":" text-white");
         return sample?<button key={n} className={cls} aria-pressed={span===n} onClick={()=>sample(n)}>{n} days</button>:
           <Link prefetch={false} key={n} className={cls} aria-current={span===n?"page":undefined}
-            href={"/admin/reports/performance?days="+n}>{n} days</Link>;
+            href={"/admin/reports?section=performance&days="+n}>{n} days</Link>;
       })}<button className={chip} type="button" onClick={download}>Export comparison</button></div>
     </header>
     <div className="grid grid-cols-2 gap-2">
@@ -63,7 +63,7 @@ export default function Performance({report,sample}:{report:PerformanceReport;sa
       })}
       {!output.length&&<p>No measured harvest in this unit for the current period.</p>}
       <p className="rounded-xl bg-farm-cream p-3">{c.excluded} estimated or incomplete entries excluded · {p.excluded} in the previous period.</p>
-      {!sample&&<Link href="/admin/forecast-review" prefetch={false} className="block min-h-11 py-3 font-semibold underline">Review crop forecasts</Link>}
+      {!sample&&<Link href="/admin/growing?section=forecasts" prefetch={false} className="block min-h-11 py-3 font-semibold underline">Review crop forecasts</Link>}
     </section>}
     {group==="Labor & tasks"&&<section className={tile+" space-y-3"}>
       <h2 className="font-display text-xl">Where work fell behind</h2>
@@ -77,7 +77,7 @@ export default function Performance({report,sample}:{report:PerformanceReport;sa
       <h3 className="font-semibold">Highest logged hours by day</h3>
       {c.labor.slice(0,5).map(d=><p key={d.day}>{d.day} · {fmt(d.hours)} h</p>)}
       {!c.labor.length&&<p>No recorded hours.</p>}
-      {!sample&&<Link className="block min-h-11 py-3 font-semibold underline" href="/admin/farm-plan" prefetch={false}>Review crew capacity</Link>}
+      {!sample&&<Link className="block min-h-11 py-3 font-semibold underline" href="/admin/growing?section=outlook" prefetch={false}>Review crew capacity</Link>}
     </section>}
     {group==="Waste"&&<section className={tile+" space-y-3"}>
       <h2 className="font-display text-xl">Recorded stock waste</h2>
@@ -87,7 +87,7 @@ export default function Performance({report,sample}:{report:PerformanceReport;sa
         <strong>{w.name} · {fmt(w.quantity)} {w.unit}</strong>
         <p>{delta(w.quantity,p.waste.find(x=>x.id===w.id)?.quantity)}</p></article>)}
       {!c.waste.length&&<p>No waste entries this period.</p>}
-      {!sample&&<Link className="block min-h-11 py-3 font-semibold underline" href="/admin/operations" prefetch={false}>Review stock</Link>}
+      {!sample&&<Link className="block min-h-11 py-3 font-semibold underline" href="/admin/growing?section=produce" prefetch={false}>Review produce stock</Link>}
     </section>}
   </section>;
 }

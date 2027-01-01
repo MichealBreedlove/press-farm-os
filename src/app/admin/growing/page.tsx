@@ -1,10 +1,20 @@
+import { AdminSections } from "@/components/admin/AdminSections";
+import { filters, sectionFor, type SectionProps } from "@/lib/admin-workspaces";
+import MapView from "@/app/admin/field-guide/View";
+import IrrigationView from "@/app/admin/operations/irrigation/View";
+import OperationsView from "@/app/admin/operations/View";
+import PlanningView from "@/app/admin/planning/View";
+import ForecastsView from "@/app/admin/forecast-review/View";
+import OutlookView from "@/app/admin/farm-plan/View";
+import ProduceView from "@/app/admin/produce/View";
+import CountsView from "@/app/admin/reconciliation/View";
+import SuppliesView from "@/app/admin/supplies/View";
+import { requireAdmin } from "@/lib/api-auth";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { EditorialHero } from "@/components/shared/EditorialHero";
-import { GrowingTabs } from "@/components/admin/GrowingTabs";
 import { HarvestBuckets } from "@/components/admin/HarvestBuckets";
 import { getAvailabilityBuckets } from "@/lib/forecasting";
 import { TRAY_STATUS_LABELS, TRAY_STATUS_COLORS } from "@/lib/microgreens/constants";
@@ -13,6 +23,36 @@ import { growingOverview } from "@/lib/planting-calendar/overview";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import { formatDateShort, todayPacific, cn } from "@/lib/utils";
 import type { MicrogreenTrayStatus } from "@/types/database";
+
+// Render only the selected view. Each keeps its own access check and data reads.
+export default async function GrowingPage({ searchParams }: SectionProps) {
+  const query = await searchParams;
+  const { view } = sectionFor("growing", query);
+  const params = filters(query);
+
+  function content() {
+    switch (view.id) {
+      case "map": return <MapView />;
+      case "irrigation": return <IrrigationView />;
+      case "operations": return <OperationsView searchParams={params} key={String(query.panel ?? "")} />;
+      case "planning": return <PlanningView searchParams={params} />;
+      case "forecasts": return <ForecastsView />;
+      case "outlook": return <OutlookView />;
+      case "produce": return <ProduceView />;
+      case "counts": return <CountsView />;
+      case "supplies": return <SuppliesView searchParams={params} key={String(query.view ?? "")} />;
+      default: return <GrowingOverview />;
+    }
+  }
+
+  return <>
+    <header className="page-header print-hide print:hidden">
+      <h1 className="page-title">Growing</h1>
+    </header>
+    <AdminSections name="growing" active={view.id} />
+    {content()}
+  </>;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -27,16 +67,10 @@ const PLANTING_STATUS_CLASS: Record<string, string> = {
 
 const IN_FLIGHT: MicrogreenTrayStatus[] = ["soaking", "blackout", "light", "harvesting"];
 
-/**
- * /admin/growing — one entry point for everything that's in the ground or
- * on a rack: field plantings (Planting Calendar), chef-harvested beds (Planter
- * Boxes), seed stock, and the microgreens rack. Each area keeps its own
- * page; this hub shows the live picture and links across.
- */
-export default async function GrowingHubPage() {
+async function GrowingOverview() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const admin = createAdminClient() as any;
   const today = todayPacific();
@@ -143,19 +177,7 @@ export default async function GrowingHubPage() {
 
   return (
     <main className="pb-24">
-      <header className="page-header">
-        <h1 className="page-title">Growing</h1>
-      </header>
-      <EditorialHero
-        eyebrow="Farm Management"
-        title="Growing"
-        subtitle={`${plantingsError ? "Field counts unavailable" : `${harvesting.length} marked harvesting · ${expectedNow.length} in estimated harvest window`} · ${traysInFlight} microgreen tray${traysInFlight === 1 ? "" : "s"} in flight`}
-        flower="pea-flower"
-        backHref="/admin/dashboard"
-      />
-      <GrowingTabs active="overview" />
-
-      <div className="px-4 py-6 max-w-3xl mx-auto space-y-8">
+      <div className="px-4 py-4 max-w-3xl mx-auto space-y-5">
         {plantingsError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">Field planting data did not load. Refresh before relying on the counts.</p>}
         {!plantingsError && <section aria-label="Field planting status" className="grid grid-cols-3 gap-2">
           {[
@@ -164,38 +186,8 @@ export default async function GrowingHubPage() {
             { n: harvesting.length, label: "Harvesting", note: "Marked by the farm" },
           ].map((stat) => <div key={stat.label} className="card p-3"><p className="text-2xl font-bold text-farm-green tabular-nums">{stat.n}</p><p className="text-sm font-semibold">{stat.label}</p><p className="text-xs text-farm-muted">{stat.note}</p></div>)}
         </section>}
-        <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4">
-          <Link href="/admin/farm-plan" prefetch={false} className="flex min-h-12 items-center justify-between gap-2">
-            <span><strong className="block text-lg text-farm-green-dark">Farm outlook</strong>
-              <span className="text-sm text-stone-600">Succession planting, crew hours, expansion and farm questions</span></span>
-            <span aria-hidden>→</span>
-          </Link>
-          <div className="flex flex-wrap gap-2">
-            {[["field-guide","Field map"],["reconciliation","Yield & stock"],["supplies","Seeds & supplies"],["operations/irrigation","Irrigation"],["reports/weekly","Weekly report"]].map(([route,title])=>
-              <Link key={route} href={"/admin/"+route} prefetch={false}
-                className="inline-flex min-h-11 items-center rounded-xl bg-farm-green-light px-3 text-sm font-semibold text-farm-green-dark">{title}</Link>)}
-          </div>
-        </section>
-        <Link href="/admin/produce" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
-          <span><strong className="block text-farm-green-dark">Produce on hand</strong>
-            <span className="text-sm text-stone-600">Harvest, available stock and waste</span></span>
-          <span aria-hidden>→</span>
-        </Link>
-        <Link href="/admin/operations" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
-          <span><strong className="block text-farm-green-dark">Farm operations</strong>
-            <span className="text-sm text-stone-600">Assign crew tasks, check stock and weather, find crops and review costs</span>
-          </span>
-          <span aria-hidden="true" className="text-xl text-farm-green">→</span>
-        </Link>
-        <Link href="/admin/planning" prefetch={false} className="card-interactive flex min-h-[52px] items-center justify-between gap-3 p-4">
-          <span><strong className="block text-farm-green-dark">Farm planning</strong>
-            <span className="text-sm text-stone-600">Compare kitchen demand, harvest windows, sow dates and farm value</span>
-          </span>
-          <span aria-hidden="true" className="text-xl text-farm-green">→</span>
-        </Link>
-        <Link href="/admin/tasks" className="card-interactive min-h-[52px] flex items-center justify-between gap-3 p-4"><span><strong className="block text-farm-dark">Work to do today</strong><span className="text-sm text-farm-muted">Sowing, transplanting, maintenance and other crew tasks</span></span><span aria-hidden="true" className="text-xl text-farm-green">→</span></Link>
         {/* Area cards */}
-        <section className="grid grid-cols-2 gap-3">
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {cards.map((c) => (
             <Link key={c.href} href={c.href} className="card-interactive p-4 relative overflow-hidden min-h-[96px]">
               <Image
@@ -220,6 +212,7 @@ export default async function GrowingHubPage() {
               Planting calendar →
             </Link>
           </div>
+          {!plantingsError && <p className="mb-2 text-sm text-farm-muted">{harvesting.length} marked harvesting · {expectedNow.length} estimated ready</p>}
           {inHarvest.length === 0 ? (
             <p className="text-sm text-farm-muted/80 italic px-1">No established field plantings are marked harvesting or within their estimated harvest window today.</p>
           ) : (

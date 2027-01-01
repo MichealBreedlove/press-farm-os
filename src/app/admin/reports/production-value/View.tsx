@@ -1,11 +1,10 @@
-import { ReportTabs } from "@/components/admin/ReportTabs";
+import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { PrintButton } from "@/components/shared/PrintButton";
 import { getProductionValue } from "@/lib/production-value/server";
 
-export const dynamic = "force-dynamic";
 
 const money = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
@@ -21,8 +20,8 @@ function monthLabel(m: string): string {
 
 export default async function ProductionValueReportPage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const data = await getProductionValue();
 
@@ -36,10 +35,8 @@ export default async function ProductionValueReportPage() {
         title="Production Value"
         subtitle="Self-harvest value · separate from chef order revenue"
         flower="nasturtium"
-        backHref="/admin/reports"
         accessory={<PrintButton />}
       />
-      <ReportTabs active="production-value" />
 
       <div className="px-4 max-w-3xl mx-auto space-y-6">
         {/* Summary cards */}

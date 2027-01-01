@@ -1,5 +1,5 @@
+import { requireAdmin } from "@/lib/api-auth";
 import { aggregateItemPerformance } from "@/lib/reports/item-performance";
-import { ReportTabs } from "@/components/admin/ReportTabs";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -7,7 +7,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { addDaysISO, todayPacific } from "@/lib/utils";
 import { PrintButton } from "@/components/shared/PrintButton";
-import { EditorialHero } from "@/components/shared/EditorialHero";
 import { formatCurrency } from "@/lib/utils";
 
 function formatDate(d: string) {
@@ -28,14 +27,16 @@ export default async function ItemPerformancePage({
   searchParams: Promise<{ window?: string }>;
 }) {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
-  const { window: windowParam } = await searchParams;
+  const { window: requestedWindow } = await searchParams;
+  const windowParam = requestedWindow === "year" || requestedWindow === "quarter" ? requestedWindow : "month";
   const days = windowParam === "year" ? 365 : windowParam === "quarter" ? 90 : 30;
   const windowLabel = days === 365 ? "Past Year" : days === 90 ? "Past Quarter" : "Past 30 Days";
 
-  const cutoffStr = addDaysISO(todayPacific(), -days);
+  const today = todayPacific();
+  const cutoffStr = addDaysISO(today, 1 - days);
 
   const admin = createAdminClient();
 
@@ -53,6 +54,7 @@ export default async function ItemPerformancePage({
           deliveries!inner ( delivery_date )
         `)
         .gte("deliveries.delivery_date", cutoffStr)
+        .lte("deliveries.delivery_date", today)
         .order("id")
         .range(from, to),
     ),
@@ -70,29 +72,20 @@ export default async function ItemPerformancePage({
   const deadStock = (allItems ?? []).filter((i: any) => !deliveredIds.has(i.id));
 
   const totalRevenue = allStats.reduce((s, x) => s + x.totalRevenue, 0);
-  const totalQuantity = allStats.reduce((s, x) => s + x.totalQuantity, 0);
-  const uniqueItems = allStats.length;
+  const deliveryCount = new Set(deliveryItems.filter(line => line.items && !line.items.is_archived)
+    .map(line => line.delivery_id)).size;
 
   return (
     <main className="pb-24">
-      <header className="page-header">
+      <header className="mx-auto max-w-5xl px-4 pt-3 text-farm-dark">
         <div className="flex items-center gap-3">
-          <Link href="/admin/reports" className="min-w-[44px] min-h-[44px] flex items-center justify-center -ml-2 text-white/70 hover:text-white">←</Link>
           <div className="flex-1">
-            <h1 className="page-title">Item Performance</h1>
-            <p className="text-xs text-white/60">{windowLabel}</p>
+            <h2 className="font-display text-xl">Item Performance</h2>
+            <p className="text-xs text-stone-600">{windowLabel}</p>
           </div>
           <div className="ml-auto"><PrintButton /></div>
         </div>
       </header>
-      <EditorialHero
-        eyebrow="By the Numbers"
-        title="Item Performance"
-        subtitle="Top revenue + quantity items + dead stock"
-        flower="gem-marigold"
-        backHref="/admin/reports"
-      />
-      <ReportTabs active="items" />
 
       <div className="px-4 py-5 space-y-6">
         {/* Window selector */}
@@ -104,9 +97,9 @@ export default async function ItemPerformancePage({
           ].map((opt) => (
             <Link
               key={opt.key}
-              href={`/admin/reports/items?window=${opt.key}`}
+              href={`/admin/reports?section=items&window=${opt.key}`}
               className={`flex-1 text-center min-h-[40px] flex items-center justify-center text-sm font-medium rounded-lg transition-colors ${
-                (windowParam ?? "month") === opt.key
+                windowParam === opt.key
                   ? "bg-white text-farm-dark shadow-sm"
                   : "text-farm-muted hover:text-farm-dark/80"
               }`}
@@ -117,16 +110,16 @@ export default async function ItemPerformancePage({
         </div>
 
         {/* Summary */}
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <div className="card p-3 text-center">
-            <p className="text-xl font-bold text-farm-green">{uniqueItems}</p>
+            <p className="text-xl font-bold text-farm-green">{deliveredIds.size}</p>
             <p className="text-[10px] text-farm-muted mt-0.5">Active Items</p>
           </div>
           <div className="card p-3 text-center">
-            <p className="text-xl font-bold text-farm-dark">{Math.round(totalQuantity)}</p>
-            <p className="text-[10px] text-farm-muted mt-0.5">Total Units</p>
+            <p className="text-xl font-bold text-farm-dark">{deliveryCount}</p>
+            <p className="text-[10px] text-farm-muted mt-0.5">Deliveries</p>
           </div>
-          <div className="card p-3 text-center">
+          <div className="card col-span-2 p-3 text-center sm:col-span-1">
             <p className="text-xl font-bold text-farm-dark">{formatCurrency(totalRevenue)}</p>
             <p className="text-[10px] text-farm-muted mt-0.5">Revenue</p>
           </div>
@@ -156,7 +149,7 @@ export default async function ItemPerformancePage({
                   </div>
                   <div className="text-right">
                     <p className="text-sm font-semibold text-farm-green">{formatCurrency(s.totalRevenue)}</p>
-                    <p className="text-[10px] text-farm-muted">{Math.round(s.totalQuantity)} {s.unit}</p>
+                    <p className="text-[10px] text-farm-muted">{s.totalQuantity.toLocaleString("en-US", { maximumFractionDigits: 2 })} {s.unit}</p>
                   </div>
                 </Link>
               ))
@@ -180,7 +173,7 @@ export default async function ItemPerformancePage({
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-farm-dark truncate">{s.itemName}</p>
                   <p className="text-xs text-farm-muted">
-                    avg {s.averagePerDelivery.toFixed(1)} {s.unit} per delivery
+                    avg {s.averagePerDelivery.toLocaleString("en-US", { maximumFractionDigits: 2 })} {s.unit} per delivery
                   </p>
                 </div>
                 <span className="text-sm font-semibold text-farm-green">{s.deliveryCount}×</span>

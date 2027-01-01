@@ -20,7 +20,7 @@ type Props = {
   older?: string | null; newer?: string | null; live?: boolean;
   sample?: { older?: () => void; newer?: () => void };
 };
-const url = (start: string, live?: boolean) => "/admin/reports/weekly?week=" + start + (live ? "&live=1" : "");
+const url = (start: string, live?: boolean) => "/admin/reports?section=weekly&week=" + start + (live ? "&live=1" : "");
 
 export default function WeeklyReport({ current, prior, older, newer, live, sample }: Props) {
   const a = current.report, b = prior.report;

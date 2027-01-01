@@ -38,7 +38,7 @@ export default async function MeetingPrintPage({
 
   const params = await searchParams;
   const docs = parseSheetKeys(params.doc);
-  if (docs.length === 0) redirect("/admin/meeting");
+  if (docs.length === 0) redirect("/admin/reports?section=meeting");
 
   const today = todayPacific();
   const dayText = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -63,7 +63,7 @@ export default async function MeetingPrintPage({
       <main className="mx-auto max-w-lg space-y-3 p-6">
         <h1 className="page-title">Meeting documents</h1>
         <p role="alert">Some records could not be read, so nothing was drawn. Refresh to try again.</p>
-        <Link href="/admin/meeting" className="inline-flex min-h-[44px] items-center text-farm-green underline">Back to Meeting documents</Link>
+        <Link href="/admin/reports?section=meeting" className="inline-flex min-h-[44px] items-center text-farm-green underline">Back to Meeting documents</Link>
       </main>
     );
   }
@@ -80,7 +80,7 @@ export default async function MeetingPrintPage({
       <div className="meeting-sheets mx-auto max-w-5xl space-y-4 px-4 py-4">
         <div className="print-hide space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Link href="/admin/meeting" className="inline-flex min-h-[44px] items-center text-sm text-farm-green">← Meeting documents</Link>
+            <Link href="/admin/reports?section=meeting" className="inline-flex min-h-[44px] items-center text-sm text-farm-green">← Meeting documents</Link>
             <PrintButton />
           </div>
           {docs.includes("planting-calendar") && (

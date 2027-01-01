@@ -9,7 +9,6 @@ import { previewOnly } from "@/lib/operations/preview";
 import Planning from "./Planning";
 import {outlook} from "@/lib/farm-plan/outlook";
 
-export const dynamic = "force-dynamic";
 
 export default async function PlanningPage({searchParams}:{
   searchParams?:Promise<{run?:string;week?:string;start?:string;basis?:string;option?:string}>;
@@ -36,7 +35,7 @@ export default async function PlanningPage({searchParams}:{
   const candidate=params?.option==="fit" ? full?.alternative : full;
   return <>
     {params?.run && !candidate && <p role="status" className="mx-auto max-w-5xl bg-amber-50 p-4">
-      This suggestion changed or expired. <Link href="/admin/farm-plan" className="underline">Review current gaps</Link>
+      This suggestion changed or expired. <Link href="/admin/growing?section=outlook" className="underline">Review current gaps</Link>
     </p>}
     <Planning key={candidate ? [today,candidate.week,candidate.key,params?.basis,candidate.target,candidate.first,candidate.weeks].join("/") : "default"}
       initialRun={candidate ? {...candidate,estimates}:undefined} data={{ ...data, weather, demo: previewOnly() }} />

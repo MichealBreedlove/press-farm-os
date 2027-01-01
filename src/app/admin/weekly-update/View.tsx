@@ -1,8 +1,7 @@
-import Link from "next/link";
+import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
-import { EditorialHero } from "@/components/shared/EditorialHero";
 import { WeeklyUpdateClient } from "./WeeklyUpdateClient";
 import {
   buildWeeklyUpdateData,
@@ -11,12 +10,11 @@ import {
   upcomingMondayISO,
 } from "@/lib/weekly-update";
 
-export const dynamic = "force-dynamic";
 
 export default async function WeeklyUpdatePage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const admin = createAdminClient();
   const { data: settings } = await admin
@@ -73,19 +71,8 @@ export default async function WeeklyUpdatePage() {
 
   return (
     <main className="pb-24">
-      <header className="page-header">
-        <div className="flex items-center gap-3">
-          <h1 className="page-title">Weekly Update</h1>
-        </div>
-      </header>
-      <EditorialHero
-        eyebrow="Communications"
-        title="Weekly Update"
-        subtitle="Choose who gets Monday’s farm update, what it says and when it goes out."
-        flower="calendula"
-        backHref="/admin/dashboard"
-      />
-      <div className="px-4 py-6 max-w-3xl mx-auto">
+      <div className="px-4 py-5 max-w-3xl mx-auto">
+        <h2 className="mb-3 text-lg font-semibold text-farm-dark">Monday’s chef email</h2>
         <WeeklyUpdateClient
           settings={settingsMap}
           farmId={farmId}

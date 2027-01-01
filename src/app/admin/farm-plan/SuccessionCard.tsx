@@ -9,7 +9,7 @@ export default function SuccessionCard({plan,today,estimates,practice,rehearse}:
 }){
   const r=plan.alternative??plan;
   const days=daysBetween(today,r.sow);
-  const link="/admin/planning?run="+encodeURIComponent(plan.key)+"&week="+plan.week+"&basis="+
+  const link="/admin/growing?section=planning&run="+encodeURIComponent(plan.key)+"&week="+plan.week+"&basis="+
     (estimates?"estimate":"confirmed")+"&start="+today+(plan.alternative?"&option=fit":"");
   const ready=r.usable || r.trays;
   return <article className="space-y-2 border-t border-stone-200 pt-4">

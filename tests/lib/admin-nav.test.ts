@@ -37,7 +37,7 @@ describe("adminNavFor", () => {
 
   it("keeps the menu to nine links and puts unused pages away without losing them", () => {
     const sheet = adminNavFor("sheet").flatMap((s) => s.links.map((l) => l.href));
-    expect(sheet).toHaveLength(12); // nine destinations + Meeting Documents + Items + Settings
+    expect(sheet).toHaveLength(9);
     expect(sheet).toContain("/admin/items"); // Micheal 2026-12-20: editing an item must be one tap from More
     expect(adminNavFor("sheet").map((s) => s.title)).toEqual(["Kitchen", "Farm", "Finances", "Setup"]);
     expect(sheet).not.toContain("/admin/labor");
@@ -50,8 +50,16 @@ describe("adminNavFor", () => {
   it("keeps Growing on the bar and lists nothing twice in the More sheet", () => {
     expect(ADMIN_TABS.map((t) => t.label)).toEqual(["Today", "Tasks", "Orders", "Availability", "Growing"]);
     const sheet = adminSheetSections().flatMap((s) => s.links.map((l) => l.href));
-    expect(sheet).toEqual(["/admin/deliveries", "/admin/weekly-update", "/admin/calendar", "/admin/meeting", "/admin/expenses", "/admin/reports", "/admin/settings", "/admin/items"]);
+    expect(sheet).toEqual(["/admin/calendar", "/admin/expenses", "/admin/reports", "/admin/settings", "/admin/items"]);
     for (const t of ADMIN_TABS) expect(sheet).not.toContain(t.href);
+  });
+
+  it("keeps the owner highlighted on bookmarked and detail screens", () => {
+    expect(resolveActiveHref("/admin/briefing")).toBe("/admin/dashboard");
+    expect(resolveActiveHref("/admin/deliveries/2026-12-30")).toBe("/admin/orders");
+    expect(resolveActiveHref("/admin/weekly-update")).toBe("/admin/availability");
+    expect(resolveActiveHref("/admin/forecast-review")).toBe("/admin/growing");
+    expect(resolveActiveHref("/admin/meeting/print")).toBe("/admin/reports");
   });
 
   it("has no duplicate hrefs across sections", () => {

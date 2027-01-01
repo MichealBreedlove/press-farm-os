@@ -6,7 +6,6 @@ import {loadDashboard} from "@/lib/farm-plan/server";
 import {previewOnly} from "@/lib/operations/preview";
 import FarmPlan from "./FarmPlan";
 
-export const dynamic="force-dynamic";
 export default async function Page(){
   const auth=await requireAdmin(await createClient());
   if(!auth.ok) redirect(auth.response.status===401?"/login":"/order");

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -13,7 +12,7 @@ export default async function AdminDeliveryLogPage({
 }) {
   const { date } = await params;
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) redirect("/admin/deliveries");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) redirect("/admin/orders?view=deliveries");
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -133,7 +132,7 @@ export default async function AdminDeliveryLogPage({
         title="Log Delivery"
         subtitle="Record actual quantities + bonus items per restaurant"
         flower="marigold"
-        backHref="/admin/deliveries"
+        backHref="/admin/orders?view=deliveries"
       />
 
       <DeliveryLogForm

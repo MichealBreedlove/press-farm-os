@@ -12,7 +12,6 @@ import { loadWeather } from "@/lib/operations/weather-server";
 import { previewOnly } from "@/lib/operations/preview";
 import Operations from "./Operations";
 
-export const dynamic = "force-dynamic";
 
 export default async function OperationsPage({ searchParams }: { searchParams: Promise<{ panel?: string }> }) {
   const auth = await requireAdmin(await createClient());

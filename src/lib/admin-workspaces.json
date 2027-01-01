@@ -1,0 +1,102 @@
+{
+  "growing": {
+    "heading": "Growing", "param": "section",
+    "groups": [
+      { "title": "Crops", "views": [
+        {"id": "overview", "label": "Crops"}
+      ] },
+      { "title": "Field", "views": [
+        {"id": "map", "label": "Map & soil", "from": "field-guide"},
+        {"id": "irrigation", "label": "Irrigation", "from": "operations/irrigation"},
+        {"id": "operations", "label": "Crew & costs", "from": "operations"}
+      ] },
+      { "title": "Plan", "views": [
+        {"id": "planning", "label": "Harvest & sowing", "from": "planning"},
+        {"id": "forecasts", "label": "Forecasts", "from": "forecast-review"},
+        {"id": "outlook", "label": "Farm outlook", "from": "farm-plan"}
+      ] },
+      { "title": "Stock", "views": [
+        {"id": "produce", "label": "Produce", "from": "produce"},
+        {"id": "counts", "label": "Yield checks", "from": "reconciliation"},
+        {"id": "supplies", "label": "Seeds & supplies", "from": "supplies"}
+      ] }
+    ]
+  },
+  "reports": {
+    "heading": "Reports", "param": "section",
+    "groups": [
+      { "title": "Finance", "views": [
+        {"id": "overview", "label": "Summary"},
+        {"id": "income", "label": "Income", "from": "reports/income"},
+        {"id": "yoy", "label": "By year", "from": "reports/yoy"},
+        {"id": "executive", "label": "Executive", "from": "reports/executive"}
+      ] },
+      { "title": "Farm", "views": [
+        {"id": "weekly", "label": "Weekly", "from": "reports/weekly"},
+        {"id": "performance", "label": "Performance", "from": "reports/performance"},
+        {"id": "operations", "label": "Operations", "from": "reports/operations"}
+      ] },
+      { "title": "Crops", "views": [
+        {"id": "crops", "label": "Crop revenue", "from": "reports/crops"},
+        {"id": "items", "label": "Item sales", "from": "reports/items"},
+        {"id": "production-value", "label": "Self-harvest", "from": "reports/production-value"}
+      ] },
+      { "title": "Meetings", "views": [
+        {"id": "meeting", "label": "Meeting documents", "from": "meeting"}
+      ] }
+    ]
+  },
+  "settings": {
+    "heading": "Settings", "param": "section",
+    "groups": [
+      { "title": "Users", "views": [
+        {"id": "users", "label": "Users", "from": "settings/users"}
+      ] },
+      { "title": "Email", "views": [
+        {"id": "emails", "label": "Email settings", "from": "settings/emails"}
+      ] },
+      { "title": "Checks", "views": [
+        {"id": "data-check", "label": "Data check", "from": "settings/data-check"}
+      ] },
+      { "title": "Ideas", "views": [
+        {"id": "suggestions", "label": "Suggestions", "from": "settings/suggestions"}
+      ] }
+    ]
+  },
+  "dashboard": {
+    "heading": "Today", "param": "section",
+    "groups": [
+      { "title": "Today", "views": [
+        {"id": "overview", "label": "Today"}
+      ] },
+      { "title": "Full briefing", "views": [
+        {"id": "briefing", "label": "Full briefing", "from": "briefing"}
+      ] }
+    ]
+  },
+  "availability": {
+    "heading": "Availability", "param": "section",
+    "groups": [
+      { "title": "Delivery dates", "views": [
+        {"id": "overview", "label": "Delivery dates"}
+      ] },
+      { "title": "Weekly update", "views": [
+        {"id": "weekly", "label": "Weekly update", "from": "weekly-update"}
+      ] }
+    ]
+  },
+  "orders": {
+    "heading": "Orders", "param": "view",
+    "groups": [
+      { "title": "By date", "views": [
+        {"id": "date", "label": "By date"}
+      ] },
+      { "title": "Explore", "views": [
+        {"id": "explore", "label": "Explore"}
+      ] },
+      { "title": "Deliveries", "views": [
+        {"id": "deliveries", "label": "Deliveries", "from": "deliveries"}
+      ] }
+    ]
+  }
+}

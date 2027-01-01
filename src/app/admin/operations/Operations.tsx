@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, ClipboardList, Coins, MapPin, Package, Users } from "lucide-react";
+import { ArrowRight, ClipboardList, Coins, MapPin, Package, Users } from "lucide-react";
 import { crewSummary, type CrewData } from "@/lib/operations/crew";
 import { inventorySummary, type InventoryData } from "@/lib/operations/inventory";
 import { sites, byPlace, type Site, type Places } from "@/lib/operations/places";
@@ -58,9 +58,7 @@ export default function Operations(props: Props) {
     <header className="bg-farm-green-dark text-white">
       <div className="mx-auto max-w-4xl px-3 pb-5 pt-1 sm:px-6">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2">
-          <Link prefetch={false} href="/admin/dashboard" className="inline-flex min-h-11 items-center gap-1 font-semibold text-white">
-            <ArrowLeft size={16} aria-hidden />Today</Link>
-          <Link prefetch={false} href="/admin/planning" className="inline-flex min-h-11 items-center gap-1 font-semibold text-white">
+          <Link prefetch={false} href="/admin/growing?section=planning" className="inline-flex min-h-11 items-center gap-1 font-semibold text-white">
             Farm planning<ArrowRight size={16} aria-hidden /></Link>
         </div>
         <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-white/85">{date} · Pacific</p>
@@ -103,7 +101,7 @@ export default function Operations(props: Props) {
           </div>
         </section>
         <nav aria-label="More farm tools" className="grid gap-2 sm:grid-cols-2">
-          <Link href="/admin/reports/operations" prefetch={false} className="flex items-center justify-between min-h-12 rounded-xl border border-stone-200 bg-white px-4 py-3 text-farm-green-dark font-semibold">Reports and activity<ArrowRight size={16} aria-hidden /></Link>
+          <Link href="/admin/reports?section=operations" prefetch={false} className="flex items-center justify-between min-h-12 rounded-xl border border-stone-200 bg-white px-4 py-3 text-farm-green-dark font-semibold">Reports and activity<ArrowRight size={16} aria-hidden /></Link>
           <Link href="/practice?lang=en" prefetch={false} className="flex items-center justify-between min-h-12 rounded-xl border border-stone-200 bg-white px-4 py-3 text-farm-green-dark font-semibold">Practice a delivery<ArrowRight size={16} aria-hidden /></Link>
         </nav>
         <OutlookPanel today={today} site={site} weather={weather} />

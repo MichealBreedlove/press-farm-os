@@ -1,8 +1,8 @@
+import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { EditorialHero } from "@/components/shared/EditorialHero";
 import { formatCurrency } from "@/lib/utils";
 
 /**
@@ -11,8 +11,8 @@ import { formatCurrency } from "@/lib/utils";
  */
 export default async function DataCheckPage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const admin = createAdminClient();
 
@@ -77,12 +77,12 @@ export default async function DataCheckPage() {
     { label: "Active Items", value: itemCount ?? 0, target: "~289", status: (itemCount ?? 0) >= 280 ? "ok" : "warn", href: "/admin/items" },
     { label: "Archived Items", value: archivedCount ?? 0, href: "/admin/items" },
     { label: "Categories", value: Object.keys(categories ?? {}).length, href: "/admin/items" },
-    { label: "Restaurants", value: restaurantCount ?? 0, target: "3", status: (restaurantCount ?? 0) >= 3 ? "ok" : "warn", href: "/admin/settings/users" },
-    { label: "User Profiles", value: profileCount ?? 0, href: "/admin/settings/users" },
+    { label: "Restaurants", value: restaurantCount ?? 0, target: "3", status: (restaurantCount ?? 0) >= 3 ? "ok" : "warn", href: "/admin/settings?section=users" },
+    { label: "User Profiles", value: profileCount ?? 0, href: "/admin/settings?section=users" },
     { label: "Delivery Dates", value: deliveryDateCount ?? 0, href: "/admin/availability" },
-    { label: "Deliveries Logged", value: deliveryCount ?? 0, target: "~351", status: (deliveryCount ?? 0) >= 340 ? "ok" : "warn", href: "/admin/deliveries" },
-    { label: "Delivery Line Items", value: deliveryItemCount ?? 0, target: "~3199", status: (deliveryItemCount ?? 0) >= 3000 ? "ok" : "warn", href: "/admin/deliveries" },
-    { label: "Total Delivery Value", value: formatCurrency(totalDeliveryValue), href: "/admin/reports/executive" },
+    { label: "Deliveries Logged", value: deliveryCount ?? 0, target: "~351", status: (deliveryCount ?? 0) >= 340 ? "ok" : "warn", href: "/admin/orders?view=deliveries" },
+    { label: "Delivery Line Items", value: deliveryItemCount ?? 0, target: "~3199", status: (deliveryItemCount ?? 0) >= 3000 ? "ok" : "warn", href: "/admin/orders?view=deliveries" },
+    { label: "Total Delivery Value", value: formatCurrency(totalDeliveryValue), href: "/admin/reports?section=executive" },
     { label: "First Delivery", value: deliveryRange?.delivery_date ?? "None", href: deliveryRange?.delivery_date ? `/admin/deliveries/${deliveryRange.delivery_date}` : undefined },
     { label: "Latest Delivery", value: latestDelivery?.delivery_date ?? "None", href: latestDelivery?.delivery_date ? `/admin/deliveries/${latestDelivery.delivery_date}` : undefined },
     { label: "Expenses", value: expenseCount ?? 0, target: "~109", status: (expenseCount ?? 0) >= 100 ? "ok" : "warn", href: "/admin/expenses" },
@@ -98,21 +98,7 @@ export default async function DataCheckPage() {
   const statusColor = { ok: "text-farm-green", warn: "text-pf-master-orange", missing: "text-red-500" };
 
   return (
-    <main className="pb-24">
-      <header className="page-header">
-        <div className="flex items-center gap-3">
-          <h1 className="page-title">Data Check</h1>
-        </div>
-        <p className="text-sm text-white/60">Verify imports are complete</p>
-      </header>
-      <EditorialHero
-        eyebrow="Configuration"
-        title="Data Check"
-        subtitle="Integrity checks across the database"
-        flower="alyssum"
-        backHref="/admin/settings"
-      />
-
+    <main className="mx-auto max-w-3xl pb-24">
       <div className="px-4 py-6 space-y-4">
         {/* Items by category */}
         <div className="card p-4">

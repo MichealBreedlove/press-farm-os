@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import FieldGuidePage from "@/app/admin/field-guide/page";
-import FarmPlanPage from "@/app/admin/farm-plan/page";
-import SuppliesPage from "@/app/admin/supplies/page";
-import ReconciliationPage from "@/app/admin/reconciliation/page";
-import PlanningPage from "@/app/admin/planning/page";
+import FieldGuidePage from "@/app/admin/field-guide/View";
+import FarmPlanPage from "@/app/admin/farm-plan/View";
+import SuppliesPage from "@/app/admin/supplies/View";
+import ReconciliationPage from "@/app/admin/reconciliation/View";
+import PlanningPage from "@/app/admin/planning/View";
 import { loadPlanning } from "@/lib/planning/server";
 import { requireAdmin } from "@/lib/api-auth";
 import { createAdminClient } from "@/lib/supabase/admin";

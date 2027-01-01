@@ -11,7 +11,6 @@ import { fetchAllRows } from "@/lib/fetch-all";
 import { harvestSummary, type FieldRow, type Cut } from "@/lib/reconciliation";
 import Reconciliation from "./Reconciliation";
 
-export const dynamic = "force-dynamic";
 
 async function records(today:string, preview:boolean) {
   const db=createAdminClient();

@@ -43,6 +43,6 @@ export default function Crew({work,model,setModel,results,practice,today,setWork
         </div>)}
       </article>)}
     </div>
-    {!practice&&<Link prefetch={false} href="/admin/operations?panel=crew" className="inline-flex min-h-11 items-center font-semibold text-farm-green underline">Review assignments →</Link>}
+    {!practice&&<Link prefetch={false} href="/admin/growing?section=operations&panel=crew" className="inline-flex min-h-11 items-center font-semibold text-farm-green underline">Review assignments →</Link>}
   </>;
 }

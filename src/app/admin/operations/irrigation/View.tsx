@@ -1,4 +1,3 @@
-import Link from "next/link";
 import {redirect} from "next/navigation";
 import {requireAdmin} from "@/lib/api-auth";
 import {createClient} from "@/lib/supabase/server";
@@ -9,7 +8,6 @@ import {todayPacific} from "@/lib/utils";
 import {previewOnly} from "@/lib/operations/preview";
 import WaterPlan from "./WaterPlan";
 
-export const dynamic="force-dynamic";
 async function loadZones():Promise<Zone[]|null|undefined>{
   try{
     const db=createAdminClient();
@@ -29,7 +27,6 @@ export default async function IrrigationPage(){
   const today=todayPacific();
   const [weather,initial]=await Promise.all([loadWeather(today),loadZones()]);
   return <main id="main" className="mx-auto max-w-4xl space-y-4 px-4 pb-24 pt-4 text-farm-dark">
-    <Link className="inline-flex min-h-11 items-center font-semibold underline" href="/admin/farm-plan" prefetch={false}>Back to Farm outlook</Link>
     {initial===undefined?<p role="alert">Unable to verify zone settings. Reload before planning water.</p>:
       <WaterPlan today={today} weather={weather} initial={initial} practice={previewOnly()}/>}
   </main>;

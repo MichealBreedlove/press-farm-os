@@ -36,22 +36,15 @@ export interface AdminNavSection {
   links: AdminNavLink[];
 }
 
-/**
- * The menu, regrouped 2026-12-07 at Micheal's ask ("too much everywhere"):
- * nine links in four groups. Anything with little or no use is "put away" —
- * off the menu and the home page, still listed at the bottom of Settings so
- * it can be opened or brought back. Nothing was deleted.
- */
+/** The four daily tools plus five More links. Today is the home tab. */
 export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
   {
     key: "kitchen",
     title: "Kitchen",
     eyebrow: "What the chefs order",
     links: [
-      { href: "/admin/orders", label: "Orders", icon: "ClipboardList", flower: "squash-blossom", description: "Today's orders · explore history" },
-      { href: "/admin/availability", label: "Availability", icon: "Leaf", flower: "calendula", description: "What's ready to harvest" },
-      { href: "/admin/deliveries", label: "Deliveries", icon: "PackageOpen", flower: "marigold", description: "Log & history" },
-      { href: "/admin/weekly-update", label: "Weekly Update", icon: "Newspaper", flower: "alyssum", description: "Chef email · Mondays from 4 PM Pacific" },
+      { href: "/admin/orders", label: "Orders", icon: "ClipboardList", flower: "squash-blossom", description: "Orders, history and deliveries", matches: ["/admin/deliveries"] },
+      { href: "/admin/availability", label: "Availability", icon: "Leaf", flower: "calendula", description: "Delivery dates and weekly updates", matches: ["/admin/weekly-update"] },
     ],
   },
   {
@@ -60,7 +53,6 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
     eyebrow: "The work and the ground",
     links: [
       { href: "/admin/calendar", label: "Calendar", icon: "CalendarDays", flower: "anise-hyssop", description: "Orders, tasks, plantings and harvest by day" },
-      { href: "/admin/meeting", label: "Meeting Documents", icon: "Printer", flower: "bachelor-button", description: "P&L, maps and planting calendar, ready to print" },
       { href: "/admin/tasks", label: "Tasks", icon: "CheckSquare", flower: "borage", description: "Today's farm work" },
       {
         href: "/admin/growing",
@@ -68,7 +60,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
         icon: "Sprout",
         flower: "pea-flower",
         description: "Planting calendar · planter boxes · seeds · microgreens",
-        matches: ["/admin/farm-plan", "/admin/field-guide", "/admin/supplies", "/admin/reconciliation", "/admin/produce", "/admin/operations", "/admin/planning", "/admin/crop-plan", "/admin/planter-boxes", "/admin/microgreens", ...(SEEDS_ENABLED ? ["/admin/seeds"] : [])],
+        matches: ["/admin/forecast-review", "/admin/farm-plan", "/admin/field-guide", "/admin/supplies", "/admin/reconciliation", "/admin/produce", "/admin/operations", "/admin/planning", "/admin/crop-plan", "/admin/planter-boxes", "/admin/microgreens", ...(SEEDS_ENABLED ? ["/admin/seeds"] : [])],
       },
     ],
   },
@@ -78,7 +70,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
     eyebrow: "By the numbers",
     links: [
       { href: "/admin/expenses", label: "Expenses", icon: "Receipt", flower: "chive-blossom", description: "Costs and receipts" },
-      { href: "/admin/reports", label: "Reports", icon: "BarChart3", flower: "green-leaf", description: "Revenue & P&L" },
+      { href: "/admin/reports", label: "Reports", icon: "BarChart3", flower: "green-leaf", description: "Finances, farm performance, crops and meetings", matches: ["/admin/meeting"] },
     ],
   },
   {
@@ -86,7 +78,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
     title: "Setup",
     eyebrow: "Catalog, people, configuration",
     links: [
-      { href: "/admin/settings", label: "Settings", icon: "Settings", flower: "fennel", description: "Items, users, email, tools", hideFrom: ["settings"] },
+      { href: "/admin/settings", label: "Settings", icon: "Settings", flower: "fennel", description: "Users, email, data checks and other tools", hideFrom: ["settings"] },
       { href: "/admin/items", label: "Items", icon: "Carrot", flower: "nasturtium", description: "Catalog, prices, photos and growing details" },
       { href: "/admin/items/tools", label: "Catalog Tools", icon: "Sparkles", flower: "nasturtium", description: "Review, photos, import / export, AI helpers", hideFrom: ["sheet", "dashboard"], matches: ["/admin/items/review", "/admin/items/photos", "/admin/items/data", "/admin/items/audit", "/admin/items/bulk-fill"] },
       { href: "/admin/settings/users", label: "Users", icon: "Users", flower: "pansy", description: "Invite chefs, manage accounts, assign restaurants", hideFrom: ["sheet", "dashboard"] },
@@ -112,11 +104,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
   },
 ];
 
-/**
- * The five fixed tabs on the admin bottom bar — Micheal's pick, 2026-12-07:
- * Growing is one tap away; Deliveries moved into the More sheet. The More
- * sheet lists only what is NOT on the bar, so nothing appears twice.
- */
+/** Five daily tabs, with the remaining destinations in More. */
 export const ADMIN_TABS: { href: string; label: string; icon: string }[] = [
   { href: "/admin/dashboard", label: "Today", icon: "Home" },
   { href: "/admin/tasks", label: "Tasks", icon: "CheckSquare" },
@@ -149,6 +137,7 @@ export function adminNavFor(surface: AdminSurface): AdminNavSection[] {
  */
 export function resolveActiveHref(pathname: string): string | null {
   const candidates: { path: string; href: string }[] = [
+    { path: "/admin/briefing", href: "/admin/dashboard" },
     ...ADMIN_TABS.map((t) => ({ path: t.href, href: t.href })),
     ...ADMIN_NAV_SECTIONS.flatMap((s) =>
       s.links.flatMap((l) => [{ path: l.href, href: l.href }, ...(l.matches ?? []).map((m) => ({ path: m, href: l.href }))]),

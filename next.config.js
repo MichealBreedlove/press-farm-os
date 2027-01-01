@@ -2,6 +2,19 @@
 const nextConfig = {
   reactStrictMode: true,
 
+  // Exact paths only. Next forwards existing filters, dates and print flags.
+  // Child URLs (such as a signed delivery or a meeting printout) stay separate.
+  async redirects() {
+    const workspaces = require("./src/lib/admin-workspaces.json");
+    return Object.entries(workspaces).flatMap(([name, workspace]) =>
+      workspace.groups.flatMap(group => group.views.filter(view => view.from).map(view => ({
+        source: "/admin/" + view.from,
+        destination: "/admin/" + name + "?" + workspace.param + "=" + view.id,
+        permanent: false,
+      })))
+    );
+  },
+
   // Admin-uploaded item photos live in this project's Supabase storage
   // bucket. Listing the host lets next/image serve them as 64px/40px
   // thumbnails on the order form and receiver instead of the full upload.

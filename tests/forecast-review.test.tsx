@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import ForecastPage from "@/app/admin/forecast-review/page";
+import ForecastPage from "@/app/admin/forecast-review/View";
 import ForecastSample from "@/app/about/phase-10/ForecastSample";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";

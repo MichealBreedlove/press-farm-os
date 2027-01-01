@@ -1,11 +1,10 @@
-import { ReportTabs } from "@/components/admin/ReportTabs";
+import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { AutoPrint } from "@/components/shared/AutoPrint";
 import { PrintButton } from "@/components/shared/PrintButton";
-import { EditorialHero } from "@/components/shared/EditorialHero";
 import { farmerPayForRange, LEGACY_FARMER_PAY_RATES } from "@/lib/farmer-pay";
 import { todayPacific } from "@/lib/utils";
 
@@ -51,8 +50,8 @@ export default async function AdminIncomeStatementPage({ searchParams }: Props) 
   const { year: yearParam, quarter: quarterParam } = await searchParams;
 
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const auth = await requireAdmin(supabase);
+  if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
 
   const admin = createAdminClient();
   const now = new Date();
@@ -162,31 +161,26 @@ export default async function AdminIncomeStatementPage({ searchParams }: Props) 
 
   return (
     <main className="pb-24 bg-farm-cream min-h-screen">
-      <header className="page-header no-wordmark print-hide">
+      <header className="mx-auto max-w-5xl px-4 pt-3 text-farm-dark print-hide">
         <div className="flex items-center gap-2">
-          <Link href="/admin/reports" className="text-white/70 hover:text-white">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-          </Link>
-          <h1 className="page-title flex-1">Income Statement</h1>
+          <h2 className="font-display text-xl flex-1">Income Statement</h2>
           <PrintButton />
         </div>
 
-        <div className="flex items-center justify-between mt-2">
+        <div className="flex flex-wrap items-center justify-between mt-2">
           <Link
-            href={`/admin/reports/income?year=${prevQ.year}&quarter=${prevQ.quarter}`}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-white/70 hover:text-white"
+            href={`/admin/reports?section=income&year=${prevQ.year}&quarter=${prevQ.quarter}`}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-farm-green hover:text-farm-dark"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
             </svg>
           </Link>
-          <span className="text-sm font-semibold text-white">Q{quarter} {year}</span>
+          <span className="text-sm font-semibold text-farm-dark">Q{quarter} {year}</span>
           <Link
-            href={isCurrentQ ? "#" : `/admin/reports/income?year=${nextQ.year}&quarter=${nextQ.quarter}`}
+            href={isCurrentQ ? "#" : `/admin/reports?section=income&year=${nextQ.year}&quarter=${nextQ.quarter}`}
             className={`min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors ${
-              isCurrentQ ? "text-white/30 pointer-events-none" : "text-white/70 hover:text-white"
+              isCurrentQ ? "text-stone-400 pointer-events-none" : "text-farm-green hover:text-farm-dark"
             }`}
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -196,16 +190,6 @@ export default async function AdminIncomeStatementPage({ searchParams }: Props) 
         </div>
       </header>
       <AutoPrint />
-      <div className="print-hide">
-        <EditorialHero
-          eyebrow="By the Numbers"
-          title="Income Statement"
-          subtitle="Quarterly P&L · margins · benchmarks"
-          flower="calendula"
-          backHref="/admin/reports"
-        />
-      </div>
-      <ReportTabs active="income" />
 
       {!hasData ? (
         <div className="px-4 py-12 text-center text-sm text-farm-muted">
