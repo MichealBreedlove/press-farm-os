@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect, notFound } from "next/navigation";
 import { EditorialHero } from "@/components/shared/EditorialHero";
+import { todayPacific } from "@/lib/utils";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import { SeedDetailClient } from "./SeedDetailClient";
 import { flowerImageForName } from "@/lib/flower-images";
@@ -77,6 +78,7 @@ export default async function SeedDetailPage({ params }: PageProps) {
 
       <div className="px-4 py-4 max-w-2xl mx-auto">
         <SeedDetailClient
+          currentYear={Number(todayPacific().slice(0, 4))}
           seed={seed as SeedWithItem}
           seedsPerUnit={lotRow?.seeds_per_unit != null ? Number(lotRow.seeds_per_unit) : null}
           sowings={(sowings ?? []) as SeedSowingWithPlanting[]}

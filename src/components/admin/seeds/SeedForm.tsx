@@ -31,6 +31,7 @@ interface InitialValues {
 }
 
 interface Props {
+  currentYear: number;
   mode: "create" | "edit";
   items: ItemOption[];
   initial?: InitialValues;
@@ -38,9 +39,7 @@ interface Props {
   unitLocked?: boolean;
 }
 
-const CURRENT_YEAR = new Date().getFullYear();
-
-export function SeedForm({ mode, items, initial, seedId, unitLocked = false }: Props) {
+export function SeedForm({ currentYear, mode, items, initial, seedId, unitLocked = false }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -207,11 +206,11 @@ export function SeedForm({ mode, items, initial, seedId, unitLocked = false }: P
         <Field label="Packed for year">
           <input
             type="number"
-            min={CURRENT_YEAR - 10}
-            max={CURRENT_YEAR + 2}
+            min={currentYear - 10}
+            max={currentYear + 2}
             value={packedForYear}
             onChange={(e) => setPackedForYear(e.target.value)}
-            placeholder={String(CURRENT_YEAR)}
+            placeholder={String(currentYear)}
             className="input-field"
           />
         </Field>

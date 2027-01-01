@@ -52,7 +52,7 @@ const EMAIL_FIELDS = [
   },
 ];
 
-export function EmailSettingsClient({ settings, farmId }: { settings: Record<string, string>; farmId: string }) {
+export function EmailSettingsClient({ settings, farmId, today }: { settings: Record<string, string>; farmId: string; today: string }) {
   const router = useRouter();
   const [form, setForm] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
@@ -123,15 +123,15 @@ export function EmailSettingsClient({ settings, farmId }: { settings: Record<str
   }
 
   // Quarterly send selector — defaults to the most recent COMPLETED quarter.
-  const now = new Date();
-  const currentQuarter = Math.floor(now.getMonth() / 3) + 1; // 1–4
+  const [currentYear, currentMonth] = today.split("-").map(Number);
+  const currentQuarter = Math.ceil(currentMonth / 3);
   const defaultQuarter = currentQuarter === 1 ? 4 : currentQuarter - 1;
-  const defaultQYear = currentQuarter === 1 ? now.getFullYear() - 1 : now.getFullYear();
+  const defaultQYear = currentQuarter === 1 ? currentYear - 1 : currentYear;
   const [quarter, setQuarter] = useState<number>(defaultQuarter);
   const [quarterYear, setQuarterYear] = useState<number>(defaultQYear);
-  const yearOptions = [now.getFullYear(), now.getFullYear() - 1, now.getFullYear() - 2];
-  const [annualYear, setAnnualYear] = useState<number>(now.getFullYear() - 1);
-  const annualIsPartial = annualYear === now.getFullYear();
+  const yearOptions = [currentYear, currentYear - 1, currentYear - 2];
+  const [annualYear, setAnnualYear] = useState<number>(currentYear - 1);
+  const annualIsPartial = annualYear === currentYear;
 
   function set(key: string, value: string) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -453,7 +453,7 @@ export function EmailSettingsClient({ settings, farmId }: { settings: Record<str
               >
                 {yearOptions.map((y) => (
                   <option key={y} value={y}>
-                    {y}{y === now.getFullYear() ? " (so far)" : ""}
+                    {y}{y === currentYear ? " (so far)" : ""}
                   </option>
                 ))}
               </select>

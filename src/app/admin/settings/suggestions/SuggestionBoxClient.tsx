@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { FARM_TIMEZONE } from "@/lib/utils";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -115,7 +116,7 @@ export function SuggestionBoxClient({ suggestions, farmId }: { suggestions: Sugg
                     </span>
                     <span className="text-xs text-farm-muted">{s.author}</span>
                     <span className="text-xs text-farm-muted/60">
-                      {new Date(s.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                      {new Date(s.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: FARM_TIMEZONE })}
                     </span>
                     {s.source === "email_reply" && (
                       s.inbound_message_id ? (

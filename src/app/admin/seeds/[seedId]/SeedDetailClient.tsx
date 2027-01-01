@@ -19,6 +19,7 @@ interface PlantingOption {
 }
 
 interface Props {
+  currentYear: number;
   /** Seeds in one of the lot's unit (seeds per gram…), when entered. */
   seedsPerUnit: number | null;
   seed: SeedWithItem;
@@ -27,8 +28,6 @@ interface Props {
   items: { id: string; name: string; category: string }[];
   plantings: PlantingOption[];
 }
-
-const CURRENT_YEAR = new Date().getFullYear();
 
 function formatQty(n: number, unit: string) {
   const rounded = Number.isInteger(n) ? n.toString() : n.toFixed(2).replace(/\.?0+$/, "");
@@ -44,7 +43,7 @@ function formatDate(iso: string | null | undefined) {
   });
 }
 
-export function SeedDetailClient({ seed, seedsPerUnit, sowings, germTests, items, plantings }: Props) {
+export function SeedDetailClient({ currentYear, seed, seedsPerUnit, sowings, germTests, items, plantings }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +75,7 @@ export function SeedDetailClient({ seed, seedsPerUnit, sowings, germTests, items
   const onHand = seed.on_hand ?? 0;
   const hasSowings = sowings.length > 0;
   const exhausted = seed.status === "exhausted" || seed.status === "discarded";
-  const age = seed.packed_for_year != null ? CURRENT_YEAR - seed.packed_for_year : null;
+  const age = seed.packed_for_year != null ? currentYear - seed.packed_for_year : null;
 
   function deleteSowing(id: string) {
     if (!confirm("Delete this sowing record? On-hand quantity will be recomputed.")) return;
@@ -246,6 +245,7 @@ export function SeedDetailClient({ seed, seedsPerUnit, sowings, germTests, items
         ) : (
           <div className="px-5 pb-5">
             <SeedForm
+              currentYear={currentYear}
               mode="edit"
               unitLocked={hasSowings}
               seedId={seed.id}
