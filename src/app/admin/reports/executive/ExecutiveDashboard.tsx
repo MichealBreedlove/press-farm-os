@@ -26,7 +26,7 @@ const YC: Record<string, string> = { "2024": "#9ca3af", "2025": "#00774A", "2026
 function yc(y: string) { return YC[y] ?? "#6b7280"; }
 
 // ── Main dashboard ──────────────────────────────────
-export default function ExecutiveDashboard({ data }: { data: ExecutiveData }) {
+export default function ExecutiveDashboard({ data, today }: { data: ExecutiveData; today: string }) {
   const fy = data.annualSummaries;
   const byYear: Record<string, (typeof fy)[0]> = {};
   for (const a of fy) byYear[a.year] = a;
@@ -63,7 +63,7 @@ export default function ExecutiveDashboard({ data }: { data: ExecutiveData }) {
             <p className="text-[7px] text-farm-muted tracking-wider uppercase">Executive Summary</p>
           </div>
           <p className="text-[7px] text-farm-muted">
-            Generated {new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
+            Generated {new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}
           </p>
         </div>
       </div>

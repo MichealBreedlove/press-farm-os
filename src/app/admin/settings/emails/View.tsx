@@ -1,3 +1,4 @@
+import { todayPacific } from "@/lib/utils";
 import { requireAdmin } from "@/lib/api-auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -22,7 +23,7 @@ export default async function EmailSettingsPage() {
   return (
     <main className="mx-auto max-w-3xl pb-24">
       <div className="px-4 py-6">
-        <EmailSettingsClient settings={settingsMap} farmId={farmId} />
+        <EmailSettingsClient settings={settingsMap} farmId={farmId} today={todayPacific()} />
       </div>
     </main>
   );

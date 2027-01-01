@@ -174,7 +174,7 @@ export default function ReportsDashboard({
       {/* YTD summary */}
       <div className="card p-4">
         <p className="text-sm font-semibold text-farm-dark/80 mb-3">
-          Year-to-Date {new Date().getFullYear()}
+          Year-to-Date {currentMonth.slice(0, 4)}
         </p>
         <div className="space-y-2">
           <div className="flex justify-between">

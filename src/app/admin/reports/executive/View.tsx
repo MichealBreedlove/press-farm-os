@@ -388,7 +388,7 @@ export default async function AdminExecutiveReportsPage() {
       </header>
       <AutoPrint />
 
-      <ExecutiveDashboard data={execData} />
+      <ExecutiveDashboard data={execData} today={today} />
     </main>
   );
 }

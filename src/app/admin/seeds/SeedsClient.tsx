@@ -8,17 +8,16 @@ import type { SeedWithItem } from "@/types";
 import { SEED_STATUS_LABELS, type SeedStatus } from "@/lib/constants";
 
 interface Props {
+  currentYear: number;
   seeds: SeedWithItem[];
   stats: { active: number; low: number; exhausted: number; oldSeed: number };
 }
 
 type StatusFilter = "all" | SeedStatus | "low";
 
-const CURRENT_YEAR = new Date().getFullYear();
-
-function ageBadge(packed: number | null | undefined) {
+function ageBadge(packed: number | null | undefined, currentYear: number) {
   if (packed == null) return null;
-  const age = CURRENT_YEAR - packed;
+  const age = currentYear - packed;
   if (age <= 0) return null;
   if (age === 1) {
     return (
@@ -68,7 +67,7 @@ function formatQty(n: number, unit: string) {
   return `${rounded} ${unit}`;
 }
 
-export function SeedsClient({ seeds, stats }: Props) {
+export function SeedsClient({ seeds, stats, currentYear }: Props) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -94,7 +93,7 @@ export function SeedsClient({ seeds, stats }: Props) {
       }
       if (categoryFilter !== "all" && s.item?.category !== categoryFilter) return false;
       if (oldOnly) {
-        if (s.packed_for_year == null || s.packed_for_year > CURRENT_YEAR - 2) return false;
+        if (s.packed_for_year == null || s.packed_for_year > currentYear - 2) return false;
       }
       if (needle) {
         const hay = `${s.variety} ${s.item?.name ?? ""} ${s.supplier ?? ""}`.toLowerCase();
@@ -102,7 +101,7 @@ export function SeedsClient({ seeds, stats }: Props) {
       }
       return true;
     });
-  }, [seeds, search, statusFilter, categoryFilter, oldOnly]);
+  }, [seeds, search, statusFilter, categoryFilter, oldOnly, currentYear]);
 
   return (
     <div className="space-y-4">
@@ -214,7 +213,7 @@ export function SeedsClient({ seeds, stats }: Props) {
                     {!exhausted && needsDeliveryCheck(s.notes) && (
                       <span className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">Check delivery</span>
                     )}
-                    {ageBadge(s.packed_for_year)}
+                    {ageBadge(s.packed_for_year, currentYear)}
                     {s.latest_germ_pct != null && (
                       <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium tracking-wide bg-blue-50 text-blue-700 border border-blue-100">
                         Germ {Number(s.latest_germ_pct).toFixed(0)}%

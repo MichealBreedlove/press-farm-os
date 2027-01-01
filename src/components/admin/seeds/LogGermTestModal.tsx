@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { todayPacific } from "@/lib/utils";
 
 interface Props {
   seedId: string;
@@ -11,7 +12,7 @@ interface Props {
 export function LogGermTestModal({ seedId, onClose, onSuccess }: Props) {
   const [pending, startTransition] = useTransition();
   const [pct, setPct] = useState("");
-  const [testedOn, setTestedOn] = useState(new Date().toISOString().slice(0, 10));
+  const [testedOn, setTestedOn] = useState(() => todayPacific());
   const [seedsTested, setSeedsTested] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);

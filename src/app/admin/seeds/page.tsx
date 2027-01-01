@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { EditorialHero } from "@/components/shared/EditorialHero";
 import { GrowingTabs } from "@/components/admin/GrowingTabs";
+import { todayPacific } from "@/lib/utils";
 import { SEEDS_ENABLED } from "@/lib/constants";
 import { activeSeedLot, lowSeedLot } from "@/lib/seed-lots";
 import { SeedsClient } from "./SeedsClient";
@@ -31,7 +32,7 @@ export default async function AdminSeedsPage() {
   const activeCount = seeds.filter(activeSeedLot).length;
   const lowCount = seeds.filter(lowSeedLot).length;
   const exhaustedCount = seeds.filter((s) => s.status === "exhausted").length;
-  const currentYear = new Date().getFullYear();
+  const currentYear = Number(todayPacific().slice(0, 4));
   const oldSeedCount = seeds.filter(
     (s) => activeSeedLot(s) && s.packed_for_year != null && s.packed_for_year <= currentYear - 2,
   ).length;
@@ -72,6 +73,7 @@ export default async function AdminSeedsPage() {
           Check seed and supply reorder alerts
         </Link>
         <SeedsClient
+          currentYear={currentYear}
           seeds={seeds}
           stats={{ active: activeCount, low: lowCount, exhausted: exhaustedCount, oldSeed: oldSeedCount }}
         />
