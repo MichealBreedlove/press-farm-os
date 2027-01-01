@@ -86,7 +86,10 @@ describe("consolidated delivery and item views", () => {
     const build = db.from.getMockImplementation()!;
     db.from.mockImplementation(table => {
       const query = build(table);
-      if (table === "items") query.then = resolve => Promise.resolve({ data: null, error: "offline" }).then(resolve);
+      if (table === "items") {
+        const failure = { data: null, error: "offline" };
+        query.then = (resolve: (value: typeof failure) => void) => Promise.resolve(failure).then(resolve);
+      }
       return query;
     });
     await expect(Items({ searchParams: Promise.resolve({ window: "quarter" }) })).rejects.toThrow("Could not load all delivery items");
