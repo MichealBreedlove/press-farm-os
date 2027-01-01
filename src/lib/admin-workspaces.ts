@@ -1,4 +1,5 @@
 import directory from "./admin-workspaces.json";
+import { exploreQuery } from "./admin-order-links";
 
 export type Workspace = keyof typeof directory;
 export type Params = Record<string, string | string[] | undefined>;
@@ -10,7 +11,7 @@ type Group = {title: string; views: View[]};
 const filterKeys: Partial<Record<Workspace, string[]>> = {
   growing: ["panel", "view", "run", "week", "start", "basis", "option"],
   reports: ["period", "view", "page", "days", "week", "live", "year", "quarter", "window", "category"],
-  orders: ["month", "period", "restaurant", "q", "from", "to"],
+  orders: ["month"],
 };
 
 export function sectionFor(name: Workspace, query: Params, active?: string) {
@@ -20,6 +21,9 @@ export function sectionFor(name: Workspace, query: Params, active?: string) {
   const group = groups.find(g => g.views.some(v => v.id === requested)) ?? groups[0];
   const view = group.views.find(v => v.id === requested) ?? group.views[0];
   const href = (item: View) => {
+    if (item === view && name === "orders" && view.id === "explore") {
+      return "/admin/orders?" + exploreQuery(query);
+    }
     const params = new URLSearchParams();
     if (item !== groups[0].views[0]) params.set(param, item.id);
     if (item === view) {
