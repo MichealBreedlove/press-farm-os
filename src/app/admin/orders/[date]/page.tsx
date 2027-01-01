@@ -1,3 +1,5 @@
+import { orderListHref } from "@/lib/admin-order-links";
+import type { Params } from "@/lib/admin-workspaces";
 import { previewOnly } from "@/lib/operations/preview";
 import { sheetRevision } from "@/lib/field/revision";
 import { buildHandoffs, extraDestinations } from "@/lib/field/handoffs";
@@ -25,6 +27,7 @@ import type { OrderStatus, OrderAudit } from "@/types";
 
 interface AdminOrdersByDatePageProps {
   params: Promise<{ date: string }>;
+  searchParams: Promise<Params>;
 }
 
 /**
@@ -32,8 +35,9 @@ interface AdminOrdersByDatePageProps {
  *
  * Shows all orders for the date, item-by-item, with shortage highlighting.
  */
-export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDatePageProps) {
+export default async function AdminOrdersByDatePage({ params, searchParams }: AdminOrdersByDatePageProps) {
   const { date } = await params;
+  const backHref = orderListHref(date, await searchParams);
   const supabase = await createClient();
 
   const admin = createAdminClient();
@@ -110,7 +114,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
   if (orderError || deliveryError || !ordersRaw || !deliveriesRaw || !user) return (
     <main id="main" className="p-6">
       <p role="alert">Could not confirm the orders and delivery status. Reload this day before packing.</p>
-      <Link href="/admin/orders" className="block py-4 underline">Return to orders</Link>
+      <Link href={backHref} className="block py-4 underline">Return to orders</Link>
     </main>
   );
   const locked = new Set<string>(deliveriesRaw.filter((d:any) => d.closed_at || d.status === "finalized" || d.status === "closed").map((d:any) => d.restaurant_id));
@@ -213,7 +217,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Link
-              href="/admin/orders"
+              href={backHref}
               className="min-h-[44px] min-w-[44px] flex items-center justify-center text-white/70 hover:text-white -ml-2"
               aria-label="Back to orders"
             >
@@ -230,7 +234,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
           title="Harvest & Packing"
           subtitle={`${restaurantsInPlay.length} restaurant${restaurantsInPlay.length !== 1 ? "s" : ""} ordering for this date`}
           flower="squash-blossom"
-          backHref="/admin/orders"
+          backHref={backHref}
         />
       </div>
 
@@ -273,7 +277,7 @@ export default async function AdminOrdersByDatePage({ params }: AdminOrdersByDat
             <p className="text-xs text-amber-700 mt-1 leading-relaxed">
               The &quot;Finish &amp; Send to Receiver&quot; button needs at least one active
               receiver account.{" "}
-              <Link href="/admin/settings/users" className="underline font-medium">
+              <Link href="/admin/settings" className="underline font-medium">
                 Invite a receiver
               </Link>
               {" "}so they get today&apos;s incoming summary by email.

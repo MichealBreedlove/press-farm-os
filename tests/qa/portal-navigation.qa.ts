@@ -75,6 +75,23 @@ test("tapping the current page in More releases the scroll lock", async ({page})
   await expect(page).toHaveURL(/\/admin\/calendar$/);
 });
 
+test("nested tools select their visible destination in the short menu", async ({ page }) => {
+  for (const [path, label] of [
+    ["items/audit", "Items"], ["reports/labor-efficiency", "Reports"], ["notes", "Settings"],
+  ]) {
+    await page.goto(fixture + "?view=nav&area=" + path);
+    const more = page.getByRole("button", { name: "More", exact: true });
+    await expect(more).toHaveAttribute("aria-current", "true");
+    await more.click();
+    const menu = page.getByRole("navigation", { name: "More tools" });
+    await expect(menu.getByRole("link")).toHaveCount(5);
+    await expect(menu.locator('[aria-current="page"]')).toHaveAccessibleName(label);
+  }
+  await page.goto(fixture + "?view=nav&area=inbox/archived");
+  await expect(page.getByRole("link", { name: "Tasks" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "More", exact: true })).not.toHaveAttribute("aria-current", "true");
+});
+
 for (const width of [320, 1280]) {
   test("admin sections fit at " + width + "px and only show related choices", async ({page}) => {
     await page.setViewportSize({width, height: 780});

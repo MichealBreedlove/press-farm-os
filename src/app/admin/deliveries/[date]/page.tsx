@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { deliveryListHref } from "@/lib/admin-order-links";
+import type { Params } from "@/lib/admin-workspaces";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import DeliveryLogForm from "./DeliveryLogForm";
@@ -7,10 +9,13 @@ import { resolveOrderUnitPrice } from "@/lib/pricing";
 
 export default async function AdminDeliveryLogPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ date: string }>;
+  searchParams: Promise<Params>;
 }) {
   const { date } = await params;
+  const { month } = await searchParams;
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) redirect("/admin/orders?view=deliveries");
 
@@ -132,7 +137,7 @@ export default async function AdminDeliveryLogPage({
         title="Log Delivery"
         subtitle="Record actual quantities + bonus items per restaurant"
         flower="marigold"
-        backHref="/admin/orders?view=deliveries"
+        backHref={deliveryListHref(date, month)}
       />
 
       <DeliveryLogForm

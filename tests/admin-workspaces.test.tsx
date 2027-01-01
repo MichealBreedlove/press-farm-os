@@ -41,6 +41,26 @@ describe("admin sections", () => {
     }
   });
 
+  it("keeps filters on the current section and group without passing them to siblings", () => {
+    const query = { period: "2026-11", view: "activity", page: "2", print: "1" };
+    const html = renderToStaticMarkup(<AdminSections name="reports" active="operations" query={query} />);
+    const filtered = 'href="/admin/reports?section=operations&amp;period=2026-11&amp;view=activity&amp;page=2"';
+    expect(html.split(filtered)).toHaveLength(3);
+    expect(html).toContain('href="/admin/reports?section=performance"');
+    expect(html).not.toContain("print=1");
+    const stock = renderToStaticMarkup(<AdminSections name="growing" active="supplies" query={{view:"sowings"}} />);
+    expect(stock).toContain('href="/admin/growing?section=supplies&amp;view=sowings"');
+    expect(stock).toContain('href="/admin/growing?section=counts"');
+  });
+
+  it("uses the first repeated search filter consistently on the active Explore link", () => {
+    const query = { q: ["peas & mint", "pepper"], period: ["custom", "week"], month: "2026-11" };
+    const html = renderToStaticMarkup(<AdminSections name="orders" active="explore" query={query} />);
+    expect(html).toContain('href="/admin/orders?view=explore&amp;period=custom&amp;q=peas+%26+mint"');
+    expect(html).not.toContain("month=");
+    expect(html).not.toContain("pepper");
+  });
+
   it("keeps report and planting filters separate from the chosen section", async () => {
     const query = {period:"2026-10",view:"activity",page:"2",print:"1"};
     expect(await filters({...query,section:"operations"})).toEqual(query);

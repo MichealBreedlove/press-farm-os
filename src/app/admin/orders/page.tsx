@@ -83,7 +83,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
             groups.size === 0 ? <p>No pending orders in this period.</p> :
             Array.from(groups, ([date, rows]) => (
               <section key={date} className="card p-4 space-y-2">
-                <Link className="font-semibold underline" href={`/admin/orders/${date}`}>{formatDeliveryDate(date)} · 1 order</Link>
+                <Link className="font-semibold underline" href={`/admin/orders/${date}?view=pending&when=${when}`}>{formatDeliveryDate(date)} · 1 order</Link>
                 <ul className="space-y-1">{rows.map(o => <li key={o.id}>{o.restaurant?.name ?? "Restaurant"} · Submitted</li>)}</ul>
               </section>
             ))}
@@ -98,7 +98,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
         <header className="page-header sticky top-0 z-30">
           <h1 className="page-title">Orders</h1>
         </header>
-        <OrdersViewSwitch view="explore" />
+        <OrdersViewSwitch view="explore" query={sp} />
         <ExplorerView searchParams={sp} />
       </main>
     );

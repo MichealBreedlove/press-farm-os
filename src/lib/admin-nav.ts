@@ -148,3 +148,18 @@ export function resolveActiveHref(pathname: string): string | null {
     .sort((a, b) => b.path.length - a.path.length)[0];
   return hit?.href ?? null;
 }
+
+const visibleHrefs = [
+  ...ADMIN_TABS.map(tab => tab.href),
+  ...adminSheetSections().flatMap(section => section.links.map(link => link.href)),
+];
+
+/** The directory can select a specific tool. The shortened bar needs its visible parent. */
+export function resolveBottomNavHref(pathname: string): string | null {
+  const active = resolveActiveHref(pathname);
+  if (!active) return null;
+  // Chef replies share the Tasks badge and are linked from Tasks.
+  if (active === "/admin/inbox") return "/admin/tasks";
+  // Standalone tools without a parent tab live under Settings.
+  return visibleHrefs.find(href => active === href || active.startsWith(href + "/")) ?? "/admin/settings";
+}

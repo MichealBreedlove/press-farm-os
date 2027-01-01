@@ -41,7 +41,9 @@ describe("consolidated delivery and item views", () => {
     expect(html).toContain("1 delivery logged");
     expect(html).not.toContain("Finalize Month");
     expect(html).not.toContain("2026-12-31");
-    expect(html).toContain("/admin/orders?view=deliveries");
+    expect(html).toContain('href="/admin/orders?view=deliveries&amp;month=2026-11"');
+    expect(html).toContain('href="/admin/deliveries/2026-11-30?month=2026-11"');
+    expect(html).toContain('href="/admin/orders?view=deliveries"');
   });
 
   it("counts every delivery in a busy month and ignores malformed month filters", async () => {
