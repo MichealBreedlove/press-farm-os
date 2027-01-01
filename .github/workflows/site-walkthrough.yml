@@ -63,7 +63,7 @@ jobs:
             const tables={profiles:[profile],farms:[farm],restaurants:[R],restaurant_users:['chef','events','reset'].includes(role)?[{user_id:profile.id,restaurant_id:R.id,restaurants:R,restaurant:R}]:[],
               delivery_dates:[{id:id(9),date:D,ordering_open:true,day_of_week:'custom'}],items:[I],availability_items:[A],orders:[O],order_items:[L],farm_tasks:[T],
               inbound_messages:[{id:id(10),from_email:'chef@example.test',subject:'Test reply',text_body:'Sample',received_at:now,status:'read',extraction_status:'skipped'}],
-              seeds:[{id:id(11),farm_id:farm.id,name:'Basil',crop_name:'Basil',packed_for_year:2025,status:'active',quantity_on_hand:2,quantity_unit:'seeds',quantity_purchased:3,quantity_used:1,on_hand:2,quantity_remaining:2,crop:'Basil',variety:'Basil',item:I,unit:'packets'}]};
+              seeds:[{id:id(11),farm_id:farm.id,name:'Basil',crop_name:'Basil',packed_for_year:2025,status:'active',quantity_on_hand:2,quantity_unit:'seeds',initial_quantity:3,quantity_purchased:3,quantity_used:1,on_hand:2,quantity_remaining:2,crop:'Basil',variety:'Basil',item:I,unit:'packets'}]};
             tables.seeds_with_on_hand=tables.seeds;
             const rows=tables[u.pathname.split('/').at(-1)]??[];
             res.setHeader('Content-Range',rows.length?'0-0/1':'*/0');
@@ -105,6 +105,7 @@ jobs:
                 try {
                   const r=await page.goto(base+path);
                   await page.waitForTimeout(350);
+                  await page.getByText('Loading…',{exact:true}).first().waitFor({state:'hidden'});
                   const body=(await page.locator('body').innerText()).trim();
                   const actual=new URL(page.url()).pathname;
                   assert.equal(r?.status(),200);
@@ -112,6 +113,18 @@ jobs:
                   assert.ok(body.length>8&&!/This page could not be found|Something went wrong|Application error|No restaurant found|^Loading[.…]*$|Internal Server Error/i.test(body),body.slice(0,120));
                   if(path.includes('/inbox/'))assert.match(body,/Test reply|Sample/);
                   if(path.includes('/orders/')||path.includes('/history/'))assert.match(body,/Basil/i);
+                  if(path==='/admin/seeds/'+id(11)){
+                    await page.getByRole('button',{name:/View . edit fields/i}).click();
+                    assert.equal(await page.locator('input[placeholder="2026"],input[placeholder="2027"]').first().inputValue(),'2025');
+                    console.log('CHECK Seed edit with original packed year');
+                  }
+                  if(path.includes('/order?edit=')){
+                    await page.getByRole('button',{name:/Review Changes/i}).click();
+                    await page.getByRole('heading',{name:'Review Changes'}).waitFor();
+                    assert.match(await page.locator('body').innerText(),/Basil/i);
+                    console.log('CHECK Chef draft reached review with original line');
+                  }
+                  if(name==='events')assert.match(body,/Place an Event Order/i);
                   assert.deepEqual(errors,[]);
                   visits++;
                   console.log('PASS',name,path,body.replace(/\s+/g,' ').slice(0,65));
