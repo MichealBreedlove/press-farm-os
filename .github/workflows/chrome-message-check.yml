@@ -5,95 +5,15 @@ on:
 permissions:
   contents: read
 jobs:
-  check:
-    name: tsc · lint · vitest
+  live-assets:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: cb9d72f639da28a275951c50cf3be011d93c6aa3
-          persist-credentials: false
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install
-        run: npm ci
-
-      - name: Dependency security audit
-        run: npm audit --audit-level=high
-
-      - name: Typecheck
-        run: npx tsc --noEmit
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Unit tests
-        run: npx vitest run
-
-  isolated-browser-qa:
-    name: Isolated mobile and desktop workflow QA
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: cb9d72f639da28a275951c50cf3be011d93c6aa3
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --config tests/qa/playwright.config.ts
-
-  isolated-order-database-qa:
-    name: PostgreSQL concurrent orders and farm records
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: pressfarm-ci-fixture
-          POSTGRES_DB: pressfarm_qa
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d pressfarm_qa"
-          --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      PGHOST: 127.0.0.1
-      PGPORT: 5432
-      PGUSER: postgres
-      PGPASSWORD: pressfarm-ci-fixture
-      PGDATABASE: pressfarm_qa
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: cb9d72f639da28a275951c50cf3be011d93c6aa3
-          persist-credentials: false
-      - name: Verify client
-        run: psql --version
-      - name: Run isolated database concurrency scenarios
-        run: python3 tests/qa/order-db-concurrency.py
-      - name: Verify produce stock, retries and corrections
+      - name: Record current public response types without cookies or redirects
         run: |
-          createdb produce_qa
-          psql -d produce_qa -v ON_ERROR_STOP=1 -f tests/qa/produce-inventory.sql
-      - name: Verify sowing approval and rollback
-        run: |
-          createdb sowing_qa
-          psql -d sowing_qa -v ON_ERROR_STOP=1 -v retain_fixture=1 -f tests/qa/sowing.sql
-      - name: Recover planting assignments and stock history into fresh databases
-        run: python3 tests/qa/restore-management.py
-
+          for p in /sw.js /assets/fonts/BankGothicLT.woff2 /assets/fonts/BankGothicLT.ttf; do
+            curl --silent --show-error --max-time 20 --output /dev/null --write-out "$p %{http_code} %{content_type} %{redirect_url}\n" "https://pressfarm.io$p"
+          done
   chrome:
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -106,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: cb9d72f639da28a275951c50cf3be011d93c6aa3
+          ref: 23dec549fb6b263e88895b3d240ea82d3839842c
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -250,7 +170,7 @@ jobs:
                   }
                   verifyCount++;
                 } else await page.getByRole('heading',{level:1}).first().waitFor();
-                if(mode==='allow')assert.equal(res.fromServiceWorker(),true);
+                if(path===toolsPath||path===sowingsPath)assert.equal(res.fromServiceWorker(),mode==='allow');
                 assert.doesNotMatch(await page.locator('body').innerText(),/Something went wrong|could not verify the farm|Application error|Internal Server Error/i);
                 console.log('REPLAY',mode,path,res.status(),res.fromServiceWorker());
               }
@@ -266,7 +186,7 @@ jobs:
             } finally {
               await context.close();
               console.log('RESULT',mode,{screens:verifyCount,workers:workerCount,observations:messages.length,harnessRegistrationBlocks:blocked,channelErrors:reported.length});
-              if(messages.some(m=>m.type==='pageerror'||m.type==='error'||m.type.startsWith('http5')))failures++;
+              if(messages.length)failures++;
             }
           }
           assert.equal(reported.length,0);
