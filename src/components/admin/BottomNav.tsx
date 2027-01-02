@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -59,10 +59,26 @@ const MENU_LINKS = adminSheetSections().flatMap(s =>
 );
 
 interface BottomNavProps {
+  /** Stream both counts after the page and navigation become usable. */
+  counts?: Promise<[number, number]>;
   /** Unread chef replies contribute to the Tasks badge. */
   inboxUnreadCount?: number;
   /** Count of open tasks due today/overdue — badge on the Tasks tab. */
   tasksOpenCount?: number;
+}
+
+function TaskBadge({ counts, inboxUnreadCount = 0, tasksOpenCount = 0 }: BottomNavProps) {
+  const [unread, tasks] = counts ? use(counts) : [inboxUnreadCount, tasksOpenCount];
+  const badge = unread + tasks;
+  if (badge <= 0) return null;
+  return (
+    <span
+      className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-red-500 text-white text-[9px] font-semibold flex items-center justify-center leading-none"
+      aria-label={`${badge} open`}
+    >
+      {badge > 9 ? "9+" : badge}
+    </span>
+  );
 }
 
 export function BottomNav(props: BottomNavProps) {
@@ -72,11 +88,7 @@ export function BottomNav(props: BottomNavProps) {
   return <RouteNav key={pathname} pathname={pathname} {...props} />;
 }
 
-function RouteNav({
-  pathname,
-  inboxUnreadCount = 0,
-  tasksOpenCount = 0,
-}: BottomNavProps & { pathname: string }) {
+function RouteNav({ pathname, ...badgeProps }: BottomNavProps & { pathname: string }) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -106,12 +118,6 @@ function RouteNav({
   const activeHref = resolveBottomNavHref(pathname);
   const isActive = (href: string) => href === activeHref;
   const inMore = MENU_LINKS.some(link => isActive(link.href));
-
-  const badgeFor = (href: string) => {
-    // Chef email replies are reached from Tasks (the Inbox is off the menu), so unread ones count there.
-    if (href === "/admin/tasks" && tasksOpenCount + inboxUnreadCount > 0) return tasksOpenCount + inboxUnreadCount;
-    return 0;
-  };
 
   return (
     <>
@@ -174,7 +180,6 @@ function RouteNav({
         <div className="flex items-stretch h-[var(--admin-nav-h)]">
           {NAV_ITEMS.map(({ label, Icon, href }) => {
             const active = !menuOpen && isActive(href);
-            const badge = badgeFor(href);
             return (
               <Link
                 key={href}
@@ -189,13 +194,10 @@ function RouteNav({
               >
                 <div className="relative">
                   <Icon className="w-5 h-5" strokeWidth={active ? 2.5 : 1.5} />
-                  {badge > 0 && (
-                    <span
-                      className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-red-500 text-white text-[9px] font-semibold flex items-center justify-center leading-none"
-                      aria-label={`${badge} open`}
-                    >
-                      {badge > 9 ? "9+" : badge}
-                    </span>
+                  {href === "/admin/tasks" && (
+                    <Suspense fallback={null}>
+                      <TaskBadge {...badgeProps} />
+                    </Suspense>
                   )}
                 </div>
                 <span className="admin-nav-label">{label}</span>
