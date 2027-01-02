@@ -21,9 +21,13 @@ export function season(today: string) {
 
 /** Use the same lots and remaining amounts as the stock panel. Never
  * interpret a failed count or a truncated read as an empty shelf. */
-export async function loadSeedPlanning(db: Db, farm: string, today: string, lots: SeedLot[]) {
+export async function loadSeedPlanning(
+  db: Db, farm: string, today: string, inventoryLots: SeedLot[] | Promise<SeedLot[] | null>,
+) {
   const range = season(today);
-  const [rows,catalog,factors,layout] = await Promise.all([
+  // The plan reads are independent of inventory. Only reconcile once the
+  // same verified lots used by the stock editor have arrived.
+  const [rows,catalog,factors,layout,lots] = await Promise.all([
     fetchAllRows<Planned>((lo,hi) => db.from("plantings").select("*,seed_sowings(seed_id,amount_used)")
       .eq("farm_id",farm).gte("sow_date",range.start).lte("sow_date",range.end).order("id").range(lo,hi)),
     fetchAllRows<Crop>((lo,hi)=> db.from("items")
@@ -32,8 +36,9 @@ export async function loadSeedPlanning(db: Db, farm: string, today: string, lots
     fetchAllRows<Factor>((lo,hi)=> db.from("seeds").select("id,seeds_per_unit")
       .eq("farm_id",farm).order("id").range(lo,hi)),
     db.from("farm_settings").select("value").eq("farm_id",farm).eq("key","field_layout").maybeSingle(),
+    inventoryLots,
   ]);
-  if (rows.error || catalog.error || factors.error || layout.error) throw new Error("Seed plan unavailable");
+  if (!lots || rows.error || catalog.error || factors.error || layout.error) throw new Error("Seed plan unavailable");
   const perUnit = new Map(factors.data.map(f=>[f.id,f.seeds_per_unit]));
   const shelf: PlanLot[] = lots.filter(l=>l.status!=="exhausted" && l.status!=="discarded").map(l=>{
     if (!l.itemId || !l.unit || l.quantity == null || !Number.isFinite(l.quantity) || l.quantity < 0 || !perUnit.has(l.id))

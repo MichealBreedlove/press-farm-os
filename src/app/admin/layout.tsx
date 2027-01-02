@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { BottomNav } from "@/components/admin/BottomNav";
+import { adminFarmIds } from "@/lib/admin-farms";
 import { getOpenTaskCount } from "@/lib/tasks/queries";
 import type { Profile } from "@/types";
 
@@ -50,8 +51,7 @@ export default async function AdminLayout({
     getInboxUnreadCount(admin),
     (async () => {
       try {
-        const { data: farms } = await admin.from("farms").select("id").limit(1);
-        const farmId = farms?.[0]?.id;
+        const { first: farmId } = await adminFarmIds();
         return farmId ? await getOpenTaskCount(admin, farmId) : 0;
       } catch {
         return 0; // migration 062 not applied yet
