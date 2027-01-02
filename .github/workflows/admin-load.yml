@@ -1,7 +1,7 @@
 name: Admin performance and signed-in regression checks
 on:
   push:
-    branches: ['qa/admin-load-7c10ec2']
+    branches: ['qa/admin-load-723d307']
 permissions:
   contents: read
 jobs:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7c10ec2b3892a3f18cb7ab0045e1e7baf8e0076c
+          ref: 723d307700ea63f667f3d42d7422d073f3b83988
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -52,7 +52,7 @@ jobs:
           const id = n => '10000000-0000-4000-8000-'+String(n).padStart(12,'0');
           const now = new Date().toISOString();
           const D = new Date(Date.now()+3*86400000).toISOString().slice(0,10);
-          let role='public';
+          let role='public', fault='';
           let measuring=false,start=0,reads=[],prefetches=[];
           const server = createServer(async (req,res)=>{
             const u = new URL(req.url,base);
@@ -87,6 +87,11 @@ jobs:
             Object.assign(tables.seeds[0],{item_id:I.id,seeds_per_unit:1,is_low:false,notes:null});
             if(measuring)tables.seeds=Array.from({length:150},(_,n)=>({...tables.seeds[0],id:id(1000+n),variety:'Lot '+n}));
             tables.seeds_with_on_hand=tables.seeds;
+            if(fault==='seed-read' && u.pathname.endsWith('/seeds_with_on_hand'))return send({message:'Inventory unavailable'},400);
+            if(fault==='ambiguous-farm' && u.pathname.endsWith('/farms')){
+              res.setHeader('Content-Range','0-0/2');
+              return send([farm]);
+            }
             const rows=tables[u.pathname.split('/').at(-1)]??[];
             res.setHeader('Content-Range',rows.length?'0-0/1':'*/0');
             return send(req.headers.accept?.includes('vnd.pgrst.object')?(rows[0]??null):rows);
@@ -172,6 +177,19 @@ jobs:
                     await control.click();
                     assert.equal(await control.getAttribute('aria-pressed'),'true');
                   }
+                  assert.equal(await page.locator('section[aria-label="Inventory"]').count(),0);
+                  const click=async name=>page.getByRole('button',{name,exact:true}).click();
+                  await click('Stock counts');
+                  await page.getByText(/Lot 149/).first().waitFor();
+                  await click('Add supply');
+                  const draft=page.getByPlaceholder('e.g. Potting mix');
+                  await draft.fill('Draft compost');
+                  await click('Order list');
+                  await click('Sowings');
+                  await click('Stock counts');
+                  assert.equal(await draft.inputValue(),'Draft compost');
+                  await click('Sowings');
+                  console.log('CHECK Stock loads on first use and keeps drafts',mode,path);
                   verifyCount++;
                 } else await page.getByRole('heading',{level:1}).first().waitFor();
                 if(path===toolsPath||path===sowingsPath)assert.equal(res.fromServiceWorker(),mode==='allow');
@@ -183,12 +201,19 @@ jobs:
               await page.goForward();
               await page.waitForURL(u=>u.pathname==='/admin/dashboard');
               assert.equal(verifyCount,6);
+              for (fault of ['seed-read','ambiguous-farm']){
+                await page.goto(base+sowingsPath);
+                await page.getByText(fault==='seed-read'?/Could not confirm the seed plan/:/Could not verify the farm/).first().waitFor();
+                assert.equal(await page.getByRole('heading',{name:'Sowings by date'}).count(),0);
+                console.log('CHECK Incomplete inventory blocked',mode,fault);
+              }
+              fault='';
               assert.equal(workerCount>0,mode==='allow');
             } catch(e){
               failures++;
               console.log('REPLAY FAIL',mode,source,String(e).slice(0,430),(await page.locator('body').innerText()).slice(0,260));
             } finally {
-              measuring=false;
+              measuring=false; fault='';
               await context.close();
               console.log('RESULT',mode,{screens:verifyCount,workers:workerCount,observations:messages.length,harnessRegistrationBlocks:blocked,channelErrors:reported.length});
               if(messages.length)failures++;
