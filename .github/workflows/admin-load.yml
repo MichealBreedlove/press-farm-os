@@ -1,23 +1,28 @@
-name: Admin performance and signed-in regression checks
+name: Compare time to visible admin headings against production with local fixtures
 on:
   push:
-    branches: ['qa/admin-load-7c10ec2']
+    branches: ['qa/admin-frame-723d307']
 permissions:
   contents: read
 jobs:
   chrome:
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [7c10ec2b3892a3f18cb7ab0045e1e7baf8e0076c, 723d307700ea63f667f3d42d7422d073f3b83988]
+    name: Compare ${{ matrix.revision }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
       NEXT_PUBLIC_SUPABASE_ANON_KEY: local-test-only
       SUPABASE_SERVICE_ROLE_KEY: local-service-test-only
-      VERCEL_ENV: preview
+      VERCEL_ENV: production
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7c10ec2b3892a3f18cb7ab0045e1e7baf8e0076c
+          ref: ${{ matrix.revision }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -118,6 +123,20 @@ jobs:
             const context=await browser.newContext({serviceWorkers:mode,timezoneId:'America/Los_Angeles',viewport:{width:1365,height:900}});
             const page=await context.newPage();
             page.setDefaultTimeout(15000);
+            // Record the first visible heading in the renderer, independent of
+            // Playwright polling, transport latency and page.goto completion.
+            await page.addInitScript(()=>{
+              const wanted=location.pathname==='/admin/items/tools'?'Catalog tools':
+                new URL(location.href).searchParams.get('view')==='sowings'?'Sowings by date':null;
+              if(!wanted)return;
+              const check=()=>{
+                const h=Array.from(document.querySelectorAll('h1,h2')).find(h=>h.textContent===wanted);
+                if(h && h.getClientRects().length && getComputedStyle(h).visibility==='visible'){
+                  performance.mark('qa-heading');
+                }else if(performance.now()<15000) requestAnimationFrame(check);
+              };
+              requestAnimationFrame(check);
+            });
             page.on('request',req=>{if(measuring&&req.url().includes('_rsc='))prefetches.push(new URL(req.url()).pathname)});
             let source='sign-in',workerCount=0,blocked=0,verifyCount=0;
             const messages=[];
@@ -144,7 +163,8 @@ jobs:
               const active=await page.evaluate(()=>navigator.serviceWorker.controller?.scriptURL||'');
               assert.equal(active,mode==='allow'?base+'/sw.js':'');
               console.log('CONTROL',mode,active||'no controller');
-              for (const path of adminSteps) {
+              for (const path of [...adminSteps,toolsPath,sowingsPath,toolsPath,sowingsPath]) {
+                await page.waitForLoadState('networkidle');
                 source=path;
                 measuring=path===toolsPath||path.includes('sowings');reads=[];prefetches=[];start=Date.now();
                 const res=await page.goto(base+path);
@@ -153,7 +173,9 @@ jobs:
                   const visible=Date.now()-start;
                   const metrics=await page.evaluate(()=>{const n=performance.getEntriesByType('navigation')[0];return [n.responseStart,n.responseEnd,n.domContentLoadedEventEnd,n.decodedBodySize,document.querySelectorAll('main *').length,document.querySelectorAll('[hidden] *').length].map(Math.round)});
                   await page.waitForTimeout(450);
-                  console.log('TIMING',mode,path,JSON.stringify({visible,metrics,reads,prefetches}));
+                  const frame=await page.evaluate(()=>Math.round(performance.getEntriesByName('qa-heading')[0]?.startTime));
+                  assert.ok(frame>0);
+                  console.log('TIMING',mode,path,JSON.stringify({visible,frame,metrics,reads,prefetches}));
                   measuring=false;
                 }
                 assert.equal(res.status(),200);
@@ -178,11 +200,12 @@ jobs:
                 assert.doesNotMatch(await page.locator('body').innerText(),/Something went wrong|could not verify the farm|Application error|Internal Server Error/i);
                 console.log('REPLAY',mode,path,res.status(),res.fromServiceWorker());
               }
+              await page.goto(base+'/admin/dashboard');
               await page.goBack();
               await page.getByRole('heading',{name:'Sowings by date'}).waitFor();
               await page.goForward();
               await page.waitForURL(u=>u.pathname==='/admin/dashboard');
-              assert.equal(verifyCount,6);
+              assert.equal(verifyCount,10);
               assert.equal(workerCount>0,mode==='allow');
             } catch(e){
               failures++;
@@ -195,117 +218,6 @@ jobs:
             }
           }
           assert.equal(reported.length,0);
-          role='public';
-          for(const [name,paths] of Object.entries(scenarios)){
-            const context=await browser.newContext({timezoneId:'America/Los_Angeles',viewport:{width:390,height:844},serviceWorkers:'block'});
-            const page=await context.newPage();
-            page.setDefaultTimeout(12000);
-            let errors=[];
-            page.on('pageerror',e=>errors.push(e.message.slice(0,200)));
-            page.on('console',m=>{if(m.type()==='error'&&/Hydrat|React error/i.test(m.text()))errors.push(m.text().slice(0,200))});
-            try {
-              if(name!=='public'){
-                await page.goto(base+'/login');
-                await page.getByLabel(/email or username/i).fill(name+'@example.test');
-                await page.locator('#password').fill('local-testing-only');
-                await page.getByRole('button',{name:/sign in/i}).click();
-                await page.waitForURL(url=>url.pathname===paths[0]);
-                console.log('LAND',name,new URL(page.url()).pathname);
-              }
-                if(name==='admin'){
-                  const directory=JSON.parse(readFileSync('src/lib/admin-workspaces.json','utf-8'));
-                  let aliases=0;
-                  for(const [area,section] of Object.entries(directory))for(const group of section.groups)for(const view of group.views){
-                    if(!view.from)continue;
-                    const response=await context.request.get(base+'/admin/'+view.from+'?period=2026-11',{maxRedirects:0});
-                    assert.equal(response.status(),307);
-                    const next=new URL(response.headers().location,base);
-                    assert.equal(next.pathname,'/admin/'+area);
-                    assert.equal(next.searchParams.get(section.param),view.id);
-                    assert.equal(next.searchParams.get('period'),'2026-11');
-                    aliases++;
-                  }
-                  assert.equal(aliases,26);
-                  console.log('CHECK All 26 prior admin paths preserved destination and filters');
-                }
-              for(const p of paths){
-                const [path,expected]=Array.isArray(p)?p:[p,p.split('?')[0]];
-                try {
-                  const r=await page.goto(base+path);
-                  await page.waitForTimeout(350);
-                  await page.getByText('Loading…',{exact:true}).first().waitFor({state:'hidden'});
-                  const body=(await page.locator('body').innerText()).trim();
-                  const actual=new URL(page.url()).pathname;
-                  assert.equal(r?.status(),200);
-                  assert.equal(actual,expected);
-                  assert.ok(body.length>8&&!/This page could not be found|Something went wrong|Application error|No restaurant found|^Loading[.…]*$|Internal Server Error/i.test(body),body.slice(0,120));
-                  if(path.includes('/inbox/'))assert.match(body,/Test reply|Sample/);
-                  if(path.includes('/orders/')||path.includes('/history/'))assert.match(body,/Basil/i);
-                  if(path.startsWith('/admin/orders?view=explore')){
-                    const activeSearch=await page.getByRole('link',{name:'Explore',exact:true}).first().getAttribute('href');
-                    assert.deepEqual(new URL(activeSearch,base).searchParams.getAll('q'),['Basil']);
-                  }
-                  if(path.startsWith('/admin/orders?view=pending')){
-                    const link=page.locator('a[href="/admin/orders/'+D+'?view=pending&when=upcoming"]').first();
-                    await link.click();
-                    const back=page.getByRole('link',{name:'Back to orders',exact:true}).first();
-                    assert.equal(await back.getAttribute('href'),'/admin/orders?view=pending&when=upcoming');
-                    console.log('CHECK Pending orders keep the period after opening an order');
-                  }
-                  if(path==='/admin/orders/'+D){
-                    assert.equal(await page.getByRole('link',{name:'Back to orders',exact:true}).first().getAttribute('href'),'/admin/orders?date='+D);
-                  }
-                  if(path.includes('/orders/explorer?')){
-                    assert.equal(new URL(page.url()).searchParams.get('view'),'explore');
-                    const activeSearch=await page.getByRole('link',{name:'Explore',exact:true}).first().getAttribute('href');
-                    assert.deepEqual(new URL(activeSearch,base).searchParams.getAll('q'),['Basil']);
-                    const open=page.getByRole('link',{name:/Open order day/}).first();
-                    await page.locator('details').filter({hasText:'Open order day'}).first().locator('summary').click();
-                    await open.click();
-                    await page.waitForURL(u=>u.pathname==='/admin/orders/'+D);
-                    const back=page.getByRole('link',{name:'Back to orders',exact:true}).first();
-                    await back.click();
-                    await page.waitForURL(u=>u.pathname==='/admin/orders'&&u.searchParams.get('view')==='explore'&&u.searchParams.get('q')==='Basil');
-                    console.log('CHECK Old Explore bookmark through harvest and back to filtered list');
-                  }
-                  if(path.startsWith('/admin/reports/expenses?'))assert.equal(new URL(page.url()).searchParams.get('month'),'2026-11');
-                  if(path.includes('/deliveries?month=')){
-                    await page.locator('a[href="/admin/deliveries/2026-11-30?month=2026-11"]').first().click();
-                    await page.waitForURL(u=>u.pathname==='/admin/deliveries/2026-11-30');
-                    await page.locator('a[href="/admin/orders?view=deliveries&month=2026-11"]').first().click();
-                    await page.waitForURL(u=>u.pathname==='/admin/orders'&&u.searchParams.get('view')==='deliveries'&&u.searchParams.get('month')==='2026-11');
-                    await page.getByText(/November 2026 Total/i).first().waitFor();
-                    console.log('CHECK Historical delivery detail returns to its month');
-                  }
-                  if(path==='/admin/items/tools'){
-                    const more=page.getByRole('button',{name:'More',exact:true});
-                    assert.equal(await more.getAttribute('aria-current'),'true');
-                    await more.click();
-                    assert.equal(await page.getByRole('dialog').getByRole('link',{name:'Items',exact:true}).getAttribute('aria-current'),'page');
-                    await page.getByRole('button',{name:'Close menu'}).first().click();
-                    console.log('CHECK Catalog tools use the Items menu link');
-                  }
-                  if(path==='/admin/seeds/'+id(11)){
-                    await page.getByRole('button',{name:/View . edit fields/i}).click();
-                    assert.equal(await page.locator('input[placeholder="2026"],input[placeholder="2027"]').first().inputValue(),'2025');
-                    console.log('CHECK Seed edit with original packed year');
-                  }
-                  if(path.includes('/order?edit=')){
-                    await page.getByRole('button',{name:/Review Changes/i}).click();
-                    await page.getByRole('heading',{name:'Review Changes'}).waitFor();
-                    assert.match(await page.locator('body').innerText(),/Basil/i);
-                    console.log('CHECK Chef draft reached review with original line');
-                  }
-                  if(name==='events')assert.match(body,/Place an Event Order/i);
-                  assert.deepEqual(errors,[]);
-                  visits++;
-                  console.log('PASS',name,path,body.replace(/\s+/g,' ').slice(0,65));
-                }catch(e){failures++;console.log('FAIL',name,path,String(e).slice(0,320),errors)}
-                errors=[];
-              }
-            }catch(e){failures++;console.log('LOGIN FAIL',name,String(e).slice(0,300),page.url(),(await page.locator('body').innerText()).slice(0,240),errors)}
-            finally{await context.close()}
-          }
           }finally{await browser.close();server.close()}
           console.log({visits,failures});
           if(failures)process.exitCode=1;
