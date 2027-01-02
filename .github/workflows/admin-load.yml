@@ -1,7 +1,7 @@
 name: Admin performance and signed-in regression checks
 on:
   push:
-    branches: ['qa/admin-load-1a6553c']
+    branches: ['qa/admin-load-60f8211']
 permissions:
   contents: read
 jobs:
@@ -12,12 +12,12 @@ jobs:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
       NEXT_PUBLIC_SUPABASE_ANON_KEY: local-test-only
       SUPABASE_SERVICE_ROLE_KEY: local-service-test-only
-      VERCEL_ENV: preview
+      VERCEL_ENV: production
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1a6553ce5bd025458b8ee0317e98551b265cc492
+          ref: 60f82113e2237eca8661da4710d99c3fc89d0356
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -213,6 +213,7 @@ jobs:
               assert.equal(await badge.count(),0);
               await page.getByRole('button',{name:'More',exact:true}).click({timeout:3000});
               await page.getByRole('dialog').waitFor({timeout:3000});
+              await page.waitForTimeout(1100);
               releaseBadge();
               await badge.waitFor();
               assert.equal(await page.getByRole('dialog').isVisible(),true);
@@ -356,5 +357,7 @@ jobs:
           for i in {1..45}; do curl --silent --fail http://127.0.0.1:3000/login > /dev/null && break; sleep 1; done
           SMOKE_BASE_URL=http://127.0.0.1:3000 npm run test:smoke
           node walkthrough.mjs
+          grep -F '[pressfarm-admin-latency]' /tmp/front.log
+          grep -E '\[pressfarm-admin-latency\].*"stage":"nav.inbox".*"durationMs":' /tmp/front.log
       - if: failure()
         run: tail -n 60 /tmp/front.log || true
