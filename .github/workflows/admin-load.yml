@@ -1,4 +1,4 @@
-name: Admin performance and signed-in regression checks
+name: Admin latency diagnostics and signed-in regression checks
 on:
   push:
     branches: ['qa/admin-load-60f8211']
