@@ -1,3 +1,4 @@
+import { timeAdminStage } from "@/lib/admin-latency";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -45,11 +46,11 @@ export default async function AdminLayout({
   // independently without delaying the page or the rest of the menu.
   const admin = createAdminClient();
   const badges = Promise.all([
-    getInboxUnreadCount(admin),
+    timeAdminStage("nav.inbox", () => getInboxUnreadCount(admin)),
     (async () => {
       try {
         const { first: farmId } = await adminFarmIds();
-        return farmId ? await getOpenTaskCount(admin, farmId) : 0;
+        return farmId ? await timeAdminStage("nav.tasks", () => getOpenTaskCount(admin, farmId)) : 0;
       } catch {
         return 0; // migration 062 not applied yet
       }
@@ -58,17 +59,17 @@ export default async function AdminLayout({
 
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await timeAdminStage("layout.session", () => supabase.auth.getUser());
 
   if (!user) {
     redirect("/login");
   }
 
-  const { data: profileRaw } = await supabase
+  const { data: profileRaw } = await timeAdminStage("layout.profile", () => supabase
     .from("profiles")
     .select("role, is_active")
     .eq("id", user.id)
-    .single();
+    .single());
   const profile = profileRaw as Pick<Profile, "role" | "is_active"> | null;
 
   if (!profile || profile.role !== "admin" || !profile.is_active) {

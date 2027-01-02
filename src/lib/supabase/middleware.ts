@@ -1,3 +1,4 @@
+import { timeAdminStage } from "@/lib/admin-latency";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@/types/database";
@@ -35,11 +36,13 @@ export async function updateSession(request: NextRequest) {
   // is deliberate: getSession() trusts the cookie payload without verifying
   // the JWT against Supabase Auth, so a forged cookie would pass. The cost is
   // one auth round-trip per matched request.
+  const { pathname } = request.nextUrl;
+  const adminPath = pathname === "/admin" || pathname.startsWith("/admin/");
   const {
     data: { user },
-  } = await supabase.auth.getUser();
-
-  const { pathname } = request.nextUrl;
+  } = await (adminPath
+    ? timeAdminStage("middleware.session", () => supabase.auth.getUser())
+    : supabase.auth.getUser());
 
   // Public routes that don't require auth.
   // /api/v1/* is the documented external read-only API; each route self-gates

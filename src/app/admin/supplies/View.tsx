@@ -1,3 +1,4 @@
+import { timeAdminStage } from "@/lib/admin-latency";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { adminFarmIds } from "@/lib/admin-farms";
@@ -13,18 +14,18 @@ import { SEEDS_ENABLED } from "@/lib/constants";
 import Supplies from "./Supplies";
 
 async function loadSupplies(db: ReturnType<typeof createAdminClient>, id: string, today: string) {
-  const inventory = loadInventory(db, id).catch(() => null);
+  const inventory = timeAdminStage("supplies.inventory", () => loadInventory(db, id)).catch(() => null);
   const lots = inventory.then(data => data && !data.seedIssue ? data.seeds : null);
   const [counts, planning, terms] = await Promise.all([
     inventory,
-    SEEDS_ENABLED ? loadSeedPlanning(db, id, today, lots).catch(() => null) : null,
-    SEEDS_ENABLED ? loadPacketTerms(db, id).catch(() => null) : null,
+    SEEDS_ENABLED ? timeAdminStage("supplies.planning", () => loadSeedPlanning(db, id, today, lots)).catch(() => null) : null,
+    SEEDS_ENABLED ? timeAdminStage("supplies.packetTerms", () => loadPacketTerms(db, id)).catch(() => null) : null,
   ]);
   return { inventory: counts, planning, packetBook: counts && !counts.seedIssue ? terms : null };
 }
 
 export default async function SuppliesPage({searchParams}:{searchParams?:Promise<{view?:string|string[]}>}) {
-  const auth = await requireAdmin(await createClient());
+  const auth = await timeAdminStage("supplies.authorization", async () => requireAdmin(await createClient()));
   if (!auth.ok) redirect(auth.response.status === 401 ? "/login" : "/order");
   const db = createAdminClient();
   const today = todayPacific();

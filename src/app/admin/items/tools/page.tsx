@@ -1,3 +1,4 @@
+import { timeAdminStage } from "@/lib/admin-latency";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -17,7 +18,7 @@ const TOOLS: { href: string; title: string; blurb: string }[] = [
 
 export default async function CatalogToolsPage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user } } = await timeAdminStage("catalog.session", () => supabase.auth.getUser());
   if (!user) redirect("/login");
 
   return (
