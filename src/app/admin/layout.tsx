@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { BottomNav } from "@/components/admin/BottomNav";
+import { adminFarmIds } from "@/lib/admin-farms";
 import { getOpenTaskCount } from "@/lib/tasks/queries";
 import type { Profile } from "@/types";
 
@@ -39,19 +40,15 @@ export default async function AdminLayout({
 }) {
   const supabase = await createClient();
 
-  // The two nav badges don't depend on who is signed in, so they start now
-  // and run alongside the sign-in check instead of after it. This layout is
-  // the last thing every admin page waits for; in series it added four
-  // round-trips to the database (2–4 s on a slow day, measured 2026-11-30).
-  // Nothing is shown from them unless the admin check below passes.
-  // Tolerant to the tables not existing yet (returns 0).
+  // Start badge reads alongside sign-in. Only pass their result to the
+  // navigation after confirming the active admin. Slow counts can finish
+  // independently without delaying the page or the rest of the menu.
   const admin = createAdminClient();
   const badges = Promise.all([
     getInboxUnreadCount(admin),
     (async () => {
       try {
-        const { data: farms } = await admin.from("farms").select("id").limit(1);
-        const farmId = farms?.[0]?.id;
+        const { first: farmId } = await adminFarmIds();
         return farmId ? await getOpenTaskCount(admin, farmId) : 0;
       } catch {
         return 0; // migration 062 not applied yet
@@ -78,13 +75,11 @@ export default async function AdminLayout({
     redirect("/order");
   }
 
-  const [inboxUnreadCount, tasksOpenCount] = await badges;
-
   return (
     <div className="min-h-screen bg-farm-cream">
       {/* Main content — padded bottom for bottom nav */}
       <div className="pb-20">{children}</div>
-      <BottomNav inboxUnreadCount={inboxUnreadCount} tasksOpenCount={tasksOpenCount} />
+      <BottomNav counts={badges} />
     </div>
   );
 }

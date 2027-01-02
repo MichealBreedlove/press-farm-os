@@ -195,10 +195,10 @@ export default function InventoryPanel({ data,site,preview,onChange,onSaving }: 
         </p>}
         {!seeds.length && !!supplies.length && <p>No seed lots match this view.</p>}
         {seeds.map(s => <div key={s.id} className="flex flex-wrap justify-between gap-2 border-b border-stone-100 py-3">
-          {preview ? <span>{s.name}</span> : <Link href={"/admin/seeds/" + s.id} className={link}>{s.name}</Link>}
+          {preview ? <span>{s.name}</span> : <Link prefetch={false} href={"/admin/seeds/" + s.id} className={link}>{s.name}</Link>}
           <b>{s.quantity == null ? "Count unknown" : qty(s.quantity) + " " + s.unit}{s.status==="exhausted" ? " · Used up" : lowSeed(s) ? " · Low" : ""}{s.checkDelivery && " · Check delivery"}</b>
         </div>)}
-        {!preview && <Link href="/admin/seeds" className={link}>Manage seed lots and counts →</Link>}
+        {!preview && <Link prefetch={false} href="/admin/seeds" className={link}>Manage seed lots and counts →</Link>}
       </div>}
     </section>
   );

@@ -41,6 +41,9 @@ export default function Supplies({initial, practice=false, sowings=false, packet
 }) {
   const [inventory,setInventory] = useState<InventoryData | null>(initial.inventory);
   const [tab,setTab] = useState(sowings && SEEDS_ENABLED ? "Sowings" : orders && SEEDS_ENABLED ? "Order list" : "Stock counts");
+  // Don't render every lot on a direct visit to Sowings or the order list.
+  // Once opened, leave the editor mounted so tab switches preserve drafts.
+  const [stockOpened, setStockOpened] = useState(tab === "Stock counts");
   const [busy,setBusy] = useState(false);
   const current = inventory ?? initial.inventory;
   const stock = inventorySummary(current,"all");
@@ -65,7 +68,7 @@ export default function Supplies({initial, practice=false, sowings=false, packet
 
   return <main id="main" className="mx-auto max-w-3xl space-y-4 px-4 pb-24 pt-5 text-farm-dark [overflow-wrap:anywhere]">
     {!practice && SEEDS_ENABLED && <nav aria-label="Seed orders" className="flex flex-wrap gap-x-5 text-sm font-semibold text-farm-green-dark print:hidden">
-      <Link className="inline-flex min-h-11 items-center underline" href="/admin/seeds/order">Seed order from the plan</Link>
+      <Link className="inline-flex min-h-11 items-center underline" href="/admin/seeds/order" prefetch={false}>Seed order from the plan</Link>
     </nav>}
     <header>
       <h1 className="text-2xl font-semibold">Seeds &amp; supplies</h1>
@@ -80,7 +83,10 @@ export default function Supplies({initial, practice=false, sowings=false, packet
     <div className={"grid rounded-xl bg-stone-200 p-1 print:hidden "+(SEEDS_ENABLED?"grid-cols-3":"grid-cols-2")}>
       {["Stock counts","Order list",...(SEEDS_ENABLED?["Sowings"]:[])].map(label=>
         <button type="button" key={label} disabled={busy} aria-pressed={tab===label}
-          onClick={()=>setTab(label)} className={"min-h-11 rounded-lg px-1 text-sm font-semibold disabled:opacity-60 " +
+          onClick={() => {
+            if (label === "Stock counts") setStockOpened(true);
+            setTab(label);
+          }} className={"min-h-11 rounded-lg px-1 text-sm font-semibold disabled:opacity-60 " +
             (tab===label ? "bg-farm-green-dark text-white" : "text-farm-dark")}>{label}</button>)}
     </div>
 
@@ -99,10 +105,9 @@ export default function Supplies({initial, practice=false, sowings=false, packet
         </ul>
         {!practice && <Link className="inline-flex min-h-11 items-center underline" href="/admin/crop-plan" prefetch={false}>Check the planting calendar</Link>}
       </details>}
-    {/* Keep the editor mounted so checking the list never discards a draft. */}
-    <div hidden={tab!=="Stock counts"}>
+    {stockOpened && <div hidden={tab!=="Stock counts"}>
       <InventoryPanel data={current} site="all" preview={practice} onChange={setInventory} onSaving={setBusy} />
-    </div>
+    </div>}
     {tab==="Sowings" && !!initial.plan && !seedIssue &&
       <SowingPrep plan={initial.plan} today={initial.today} rangeEnd={initial.rangeEnd} practice={practice}/>}
     {tab==="Order list" && <div className="space-y-4">

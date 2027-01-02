@@ -28,7 +28,7 @@ export default async function CatalogToolsPage() {
       <EditorialHero eyebrow="Catalog" title="Catalog Tools" subtitle="Review, photos, import and export, AI helpers" flower="nasturtium" backHref="/admin/items" />
       <div className="px-4 py-4 max-w-3xl mx-auto space-y-2">
         {TOOLS.map((t) => (
-          <Link key={t.href} href={t.href} className="card-interactive flex items-center justify-between gap-3 px-4 py-4 min-h-[64px]">
+          <Link key={t.href} href={t.href} prefetch={false} className="card-interactive flex items-center justify-between gap-3 px-4 py-4 min-h-[64px]">
             <span className="min-w-0">
               <span className="block text-sm font-semibold text-farm-dark">{t.title}</span>
               <span className="block text-xs text-farm-muted mt-0.5">{t.blurb}</span>

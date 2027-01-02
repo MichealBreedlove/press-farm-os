@@ -38,6 +38,7 @@ export function EditorialHero({
           // aligned where the old 32px box sat.
           <Link
             href={backHref}
+            prefetch={false}
             className="min-w-[44px] min-h-[44px] flex items-center justify-center text-farm-muted hover:text-farm-dark -mt-2 -ml-3 text-xl"
             aria-label="Back"
           >
