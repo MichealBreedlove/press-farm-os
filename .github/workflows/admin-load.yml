@@ -279,6 +279,14 @@ jobs:
                   await page.getByText('Loading…',{exact:true}).first().waitFor({state:'hidden'});
                   const body=(await page.locator('body').innerText()).trim();
                   const actual=new URL(page.url()).pathname;
+                  if(name==='public' && /^\/about\/phase-(7|8|9|10)$/.test(path)){
+                    assert.equal(r?.status(),404);
+                    assert.equal(actual,expected);
+                    assert.deepEqual(errors,[]);
+                    visits++;
+                    console.log('PASS production hides preview-only route',path);
+                    continue;
+                  }
                   assert.equal(r?.status(),200);
                   assert.equal(actual,expected);
                   assert.ok(body.length>8&&!/This page could not be found|Something went wrong|Application error|No restaurant found|^Loading[.…]*$|Internal Server Error/i.test(body),body.slice(0,120));
